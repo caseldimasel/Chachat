@@ -3,7 +3,7 @@ import { route, act, api, navigate, rerender, render, S, store, esc, icon, logo,
 import { CONFIG } from '../shared/config.js';
 import { zoneById, ZONES, TASKS, taskById, PRIORITIES } from '../shared/catalog.js';
 import { expandSpec } from '../shared/schedule.js';
-import { fmtTime, fmtSlot, fmtDayNum, durLabel, durShort, daysLabel, addDays, weekday, localParts, fmtDateLong, fmtDateShort, fmtStamp, cap, localToMs, isHoliday, dayNameByIdx, DAY_INITIALS, diffDays } from '../shared/time.js';
+import { dayShort, parseDate, fmtTime, fmtSlot, fmtDayNum, durLabel, durShort, daysLabel, addDays, weekday, localParts, fmtDateLong, fmtDateShort, fmtStamp, cap, localToMs, isHoliday, dayNameByIdx, DAY_INITIALS, diffDays } from '../shared/time.js';
 import { draft, saveDraft, specOf, refMonday, todayStr, clearSearchCache, proCard, reviewCard } from './search.js';
 
 // ───────── 13 · Acceso ─────────
@@ -61,14 +61,15 @@ function requireLogin(motivo, next = loc().pathname + loc().search) {
 route('/mensajes', async () => {
   if (!S.me) return { title: 'Mensajes', header: `<header class="appbar"><h1 style="margin-left:12px">Mensajes</h1></header>`, body: `<div class="pad empty"><p class="big">Tus conversaciones aparecerán aquí</p><p class="muted">Puedes explorar sin cuenta. Para escribir te pediremos entrar.</p><a class="btn primary" style="margin-top:16px" href="/acceso?motivo=${encodeURIComponent('Entra para ver tus mensajes')}&next=/mensajes">Entrar</a></div>` };
   const { conversations } = await api('/conversations');
-  const body = `<div class="pad">${conversations.length ? conversations.map((c) => `<a class="list-item" href="/mensajes/${c.id}">${avatar(c, 52)}<span class="grow"><span class="row between"><b>${esc(c.title)}</b><span class="xs muted">${c.last ? fmtStamp(c.last.at) : ''}</span></span><span class="small ${c.unread ? 'bold' : 'muted'}" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.last ? `${c.last.mine ? 'Tú: ' : ''}${esc(c.last.text)}` : 'Sin mensajes'}</span>${c.blocked ? '<span class="chip bad xs">Bloqueada</span>' : ''}</span>${c.unread ? `<span class="chip" style="background:var(--frambuesa);color:#fff" aria-label="${c.unread} sin leer">${c.unread}</span>` : ''}</a>`).join('') : `<div class="empty"><p class="big">Sin conversaciones todavía</p><p class="muted">Escribe desde un perfil para resolver dudas antes de reservar.</p></div>`}</div>`;
+  const body = `<div class="pad">${conversations.length ? conversations.map((c) => `<a class="list-item" href="/mensajes/${c.id}">${avatar(c, 52)}<span class="grow"><span class="row between"><b>${esc(c.title)}</b><span class="xs muted">${c.last ? fmtStamp(c.last.at) : ''}</span></span><span class="small ${c.unread ? 'bold' : 'muted'}" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.last ? `${c.last.mine ? 'Tú: ' : ''}${esc(c.last.text)}` : 'Sin mensajes'}</span>${c.blocked ? '<span class="chip bad xs">Bloqueada</span>' : ''}</span>${c.unread ? `<span class="chip" style="background:var(--frambuesa);color:#fff" aria-label="${c.unread} sin leer">${c.unread}</span>` : ''}</a>`).join('') : `<div class="empty"><p class="big">Aún no has escrito a nadie</p><p class="muted">Elige a una persona y escríbele para conoceros. Es gratis y no te compromete.</p>${S.me.activeMode === 'pro' ? '' : '<a class="btn primary" style="margin-top:16px" href="/buscar">Ver quién limpia cerca de ti</a>'}</div>`}</div>`;
   return { title: 'Mensajes', header: `<header class="appbar"><h1 style="margin-left:12px">Mensajes</h1><a class="icon-btn" href="/avisos" aria-label="Avisos${S.me.unreadNotifs ? `, ${S.me.unreadNotifs} sin leer` : ''}">${icon('bell')}${S.me.unreadNotifs ? `<span class="dot">${S.me.unreadNotifs}</span>` : ''}</a></header>`, body };
 });
-const SUGGESTIONS = ['¿Puedes traer productos?', '¿Te viene bien que haya un gato en casa?', '¿Podemos empezar por el baño?', '¿Qué necesitas que prepare antes de que llegues?'];
+const SUGGESTIONS = ['Hola, me gustaría conocerte', '¿Tienes hueco esta semana?', '¿Traes tú los productos?', 'Tengo mascota, ¿te importa?', '¿Cuántas horas necesitas para mi casa?', '¿Podemos empezar por el baño?'];
+const SUGGESTIONS_PRO = ['¡Hola! Encantada, cuéntame cómo es tu casa', '¿Qué día te viene mejor?', '¿Tienes productos o llevo los míos?', '¿Cuántos metros tiene la casa?'];
 const pendingMsgs = {};
-function composer(key, convId, profileId) {
+function composer(key, convId, profileId, { pro = false, cta = '' } = {}) {
   const draftTxt = store.get(`ch.draft.${key}`) || '';
-  return `<div class="composer"><div class="suggest" role="group" aria-label="Preguntas sugeridas (se copian al cuadro, no se envían)">${SUGGESTIONS.map((s) => `<button class="chip line" data-act="suggest" data-t="${esc(s)}">${esc(s)}</button>`).join('')}</div>
+  return `<div class="composer">${cta}<div class="suggest" role="group" aria-label="Frases rápidas (se copian al cuadro, no se envían)">${(pro ? SUGGESTIONS_PRO : SUGGESTIONS).map((s) => `<button class="chip line" data-act="suggest" data-t="${esc(s)}">${esc(s)}</button>`).join('')}</div>
   <form data-submit="sendMsg" data-key="${esc(key)}" data-conv="${esc(convId || '')}" data-profile="${esc(profileId || '')}"><button type="button" class="icon-btn" data-act="chatMenu" data-conv="${esc(convId || '')}" aria-label="Más opciones" style="color:var(--frambuesa)">${icon('plus')}</button><label class="sr-only" for="msg">Mensaje</label><textarea id="msg" name="text" rows="1" placeholder="Escribe un mensaje" data-input="draftSave" data-key="${esc(key)}">${esc(draftTxt)}</textarea><button class="btn primary sm" aria-label="Enviar">${icon('send')}<span>Enviar</span></button></form></div>`;
 }
 act('suggest', (el) => { const t = document.getElementById('msg'); t.value = el.dataset.t; t.focus(); store.set(`ch.draft.${t.dataset.key}`, t.value); announce('Pregunta copiada. Pulsa Enviar para mandarla.'); });
@@ -118,11 +119,16 @@ route('/mensajes/nuevo', async ({ query }) => {
       navigate(`/mensajes/${ex.id}${query.propuesta ? '?propuesta=1' : ''}`, { replace: true }); return { body: '' };
     }
   }
-  const d = draft();
   const recovered = S.me && store.get(`ch.draft.p.${p.id}`);
-  const body = `<div data-pname="${esc(p.firstName)}"></div><div class="pinned">${esc(p.displayName)} · ${esc(d.tasks.map((t) => taskById(t)?.short).join(', '))} · ${esc(zoneById(d.zoneId)?.name || '')} ${specOf(d).type !== 'none' ? `· ${esc(fmtSlot(expandSpec(specOf(d))[0] || specOf(d)))}` : ''}</div>
-    <div class="chat">${recovered ? `<p class="sys">Tu mensaje sigue aquí. Pulsa «Enviar» cuando quieras.</p>` : `<p class="sys">Empieza la conversación con ${esc(p.firstName)}. No compartas teléfonos ni direcciones hasta tener una visita confirmada.</p>`}</div>`;
-  return { title: p.displayName, appbarTitle: p.displayName, body, tabs: false, footer: composer(`p.${p.id}`, null, p.id), mainClass: 'with-action' };
+  const st = p.stats || {};
+  const body = `<div data-pname="${esc(p.firstName)}"></div>
+    <div class="chat"><div class="meet">${portrait(p, 128)}<h2>${esc(p.firstName)}</h2>
+      <p class="muted">${esc(p.areas.map((a) => a.name).slice(0, 2).join(' · '))} · <b class="num" style="color:var(--tinta)">${money(p.rateCents)}</b> la hora</p>
+      ${st.avg ? `<p class="small">★ ${(Math.round(st.avg * 10) / 10).toFixed(1).replace('.', ',')} · ${st.reviewCount} ${st.reviewCount === 1 ? 'opinión' : 'opiniones'}</p>` : '<span class="chip new xs">Nueva en Chachat</span>'}
+      <p style="margin-top:8px">${recovered ? 'Tu mensaje sigue aquí. Pulsa «Enviar» cuando quieras.' : `Escribe a ${esc(p.firstName)} para conoceros. Pregúntale lo que quieras: escribir es gratis y no te compromete.`}</p>
+      <p class="xs muted">Por seguridad, no compartas teléfono ni dirección hasta tener una visita confirmada.</p></div></div>`;
+  const head = `<header class="appbar"><button class="icon-btn" data-act="back" data-fallback="/p/${p.id}" aria-label="Volver">${icon('back')}</button><a class="chat-head" href="/p/${p.id}">${portrait(p, 44)}<span><b>${esc(p.firstName)}</b><span class="small">Ver su perfil</span></span></a></header>`;
+  return { title: p.displayName, header: head, body, tabs: false, footer: composer(`p.${p.id}`, null, p.id), mainClass: 'with-action' };
 });
 route('/mensajes/:id', async ({ params, query }) => {
   const r = await api(`/conversations/${params.id}`);
@@ -135,7 +141,11 @@ route('/mensajes/:id', async ({ params, query }) => {
   const body = `<div data-pname="${esc(c.title)}"></div>${pin}<div class="chat" id="chatList" aria-live="polite">${msgs || `<p class="sys">Sin mensajes. Pregunta lo que necesites antes de reservar.</p>`}${recovered ? '<p class="sys">Tu mensaje sigue en el cuadro de texto. Pulsa «Enviar» para mandarlo.</p>' : ''}
     ${saved ? `<div class="card" style="margin-top:8px"><p class="bold">Propuesta guardada</p><p class="small">${expandSpec(saved.spec).length} ${expandSpec(saved.spec).length === 1 ? 'visita' : 'visitas'}. No se envía hasta que lo pidas.</p><button class="btn primary sm" style="margin-top:8px" data-act="sendSavedProposal" data-conv="${c.id}">Enviar como propuesta</button></div>` : ''}
     ${c.blocked ? `<p class="sys">Conversación bloqueada${c.blockedByMe ? ' por ti. <button class="link-btn" data-act="unblock" data-conv="' + c.id + '">Desbloquear</button>' : ''}</p>` : ''}</div>`;
-  return { title: c.title, header: `<header class="appbar"><button class="icon-btn" data-act="back" data-fallback="/mensajes" aria-label="Volver">${icon('back')}</button>${avatar(c, 36)}<h1>${esc(c.title)}</h1><button class="icon-btn" data-act="chatMenu" data-conv="${c.id}" aria-label="Opciones de la conversación">${icon('more')}</button></header>`, body, tabs: false, footer: c.blocked ? '' : composer(`c.${c.id}`, c.id), mainClass: 'with-action', noFocus: true, mount: () => {
+  const who = c.isClient ? r.profile : { firstName: c.firstName, lastInitial: '', hue: c.hue };
+  const head = `<header class="appbar"><button class="icon-btn" data-act="back" data-fallback="/mensajes" aria-label="Volver">${icon('back')}</button>${c.isClient ? `<a class="chat-head" href="/p/${c.profileId}">${portrait(who, 44)}<span><b>${esc(who.firstName)}</b><span class="small">Ver su perfil</span></span></a>` : `<span class="chat-head">${avatar(c, 44)}<span><b>${esc(c.title)}</b><span class="small">Cliente</span></span></span>`}<button class="icon-btn" data-act="chatMenu" data-conv="${c.id}" aria-label="Más opciones">${icon('more')}</button></header>`;
+  const open = s && ['enviada', 'contrapropuesta'].includes(s.status);
+  const cta = `<div class="chat-cta"><button class="btn ${open ? 'secondary' : 'primary'}" data-act="proposeVisit" data-conv="${c.id}">${icon('calendar', 'sm')} ${open ? 'Cambiar la propuesta' : c.isClient ? `Pedir visita a ${esc(who.firstName)}` : 'Proponer una visita'}</button></div>`;
+  return { title: c.title, header: head, body, tabs: false, footer: c.blocked ? '' : composer(`c.${c.id}`, c.id, null, { pro: !c.isClient, cta }), mainClass: 'with-action', noFocus: true, mount: () => {
     window.scrollTo(0, document.body.scrollHeight);
     const n = r.messages.length;
     const iv = setInterval(async () => {
@@ -176,21 +186,40 @@ act('chatMenu', (el) => {
   p.el.querySelector('[data-x="block"]')?.addEventListener('click', async () => { if (!await confirmDlg('¿Bloquear esta conversación?')) return; await api(`/conversations/${conv}/block`, { method: 'POST' }); p.close(); rerender(); });
 });
 act('unblock', async (el) => { await api(`/conversations/${el.dataset.conv}/block`, { method: 'POST', body: { unblock: true } }); rerender(); });
+act('proposeVisit', (el) => proposalPanel(el.dataset.conv));
 function proposalPanel(conv) {
   const d = draft();
-  const date = addDays(todayStr(), 2);
-  const p = panel(`<h2>Crear propuesta</h2><form data-p><label class="field"><span class="lbl">Fecha</span><input class="input" type="date" name="date" value="${date}" min="${todayStr()}" required/></label>
-    <div class="row" style="gap:8px"><label class="field grow"><span class="lbl">Inicio</span><input class="input" type="time" name="start" step="1800" value="10:00" required/></label><label class="field grow"><span class="lbl">Duración</span><select class="input" name="dur">${[60, 90, 120, 150, 180, 240].map((m) => `<option value="${m}" ${m === 120 ? 'selected' : ''}>${durShort(m)}</option>`).join('')}</select></label></div>
-    <fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">Tareas</legend>${TASKS.map((t) => `<label class="check" style="min-height:40px;padding:4px 0"><input type="checkbox" name="tasks" value="${t.id}" ${d.tasks.includes(t.id) ? 'checked' : ''}/> ${esc(t.name)}</label>`).join('')}</fieldset>
-    <p class="small muted">El total se calcula con la tarifa de la profesional. Lo verás en la tarjeta antes de que nadie acepte.</p>
-    <button class="btn primary block" style="margin-top:12px">Enviar propuesta</button></form>`, { label: 'Crear propuesta' });
-  p.el.querySelector('form').onsubmit = async (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    const [h, mi] = fd.get('start').split(':').map(Number);
-    try { await api(`/conversations/${conv}/proposals`, { method: 'POST', body: { spec: { type: 'once', date: fd.get('date'), start: h * 60 + mi, dur: Number(fd.get('dur')) }, tasks: fd.getAll('tasks') } }); p.close(); rerender(); }
-    catch (err) { toast(err.message); }
-  };
+  const today = todayStr();
+  const days = Array.from({ length: 14 }, (_, k) => addDays(today, k + 1));
+  const sel = { date: d.freq === 'once' && d.once.date > today ? d.once.date : null, start: d.freq === 'once' && d.once.start != null ? d.once.start : null, dur: d.once.dur || 120, tasks: new Set(d.tasks?.length ? d.tasks : ['habitual']) };
+  const HOURS = [480, 540, 600, 660, 720, 900, 960, 1020, 1080];
+  const DURS = [[60, '1 h'], [120, '2 h'], [180, '3 h'], [240, '4 h'], [300, '5 h']];
+  const html = () => `<h2>¿Cuándo quieres la visita?</h2><p class="small muted">La otra persona la acepta o te propone otro momento. No se cobra nada hasta que la visita termina.</p>
+    <h3 class="ask-h">Día</h3><div class="pick-row">${days.map((date, k) => `<button type="button" class="pick ${sel.date === date ? 'on' : ''}" aria-pressed="${sel.date === date}" data-k="date" data-v="${date}">${k === 0 ? 'Mañana' : `${cap(dayShort(date))} ${parseDate(date).d}`}</button>`).join('')}</div>
+    <h3 class="ask-h">Hora de inicio</h3><div class="pick-grid">${HOURS.map((t) => `<button type="button" class="pick ${sel.start === t ? 'on' : ''}" aria-pressed="${sel.start === t}" data-k="start" data-v="${t}">${fmtTime(t)}</button>`).join('')}</div>
+    <h3 class="ask-h">¿Cuántas horas?</h3><div class="pick-row">${DURS.map(([v, l]) => `<button type="button" class="pick ${sel.dur === v ? 'on' : ''}" aria-pressed="${sel.dur === v}" data-k="dur" data-v="${v}">${l}</button>`).join('')}</div>
+    <h3 class="ask-h">¿Qué hay que hacer?</h3><div class="row wrap">${TASKS.map((t) => `<button type="button" class="pick ${sel.tasks.has(t.id) ? 'on' : ''}" aria-pressed="${sel.tasks.has(t.id)}" data-k="task" data-v="${t.id}">${esc(t.short)}</button>`).join('')}</div>
+    <p class="bold" style="margin-top:16px">${sel.date && sel.start != null ? `${esc(cap(fmtDateLong(sel.date)))}, de ${fmtTime(sel.start)} a ${fmtTime(sel.start + sel.dur)}` : 'Elige día y hora'}</p>
+    <button class="btn primary block xl" data-k="send" style="margin-top:12px" ${sel.date && sel.start != null && sel.tasks.size ? '' : 'disabled'}>Enviar propuesta</button><button class="btn ghost block" data-close>Ahora no</button>`;
+  const p = panel(html(), { label: 'Proponer una visita' });
+  p.el.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-k]'); if (!b) return;
+    const k = b.dataset.k;
+    if (k === 'date') sel.date = b.dataset.v;
+    else if (k === 'start') sel.start = Number(b.dataset.v);
+    else if (k === 'dur') sel.dur = Number(b.dataset.v);
+    else if (k === 'task') { if (sel.tasks.has(b.dataset.v)) sel.tasks.delete(b.dataset.v); else sel.tasks.add(b.dataset.v); }
+    else if (k === 'send') {
+      try { await api(`/conversations/${conv}/proposals`, { method: 'POST', body: { spec: { type: 'once', date: sel.date, start: sel.start, dur: sel.dur }, tasks: [...sel.tasks] } }); p.close(); toast('Propuesta enviada'); rerender(); }
+      catch (err) { toast(err.message); }
+      return;
+    }
+    const y = p.el.querySelector('.pick-row')?.scrollLeft || 0;
+    const inner = p.el.querySelector('.panel');
+    inner.innerHTML = '<div class="grab" aria-hidden="true"></div>' + html();
+    const row = p.el.querySelector('.pick-row'); if (row) row.scrollLeft = y;
+    p.el.querySelector(`[data-k="${k}"][data-v="${b.dataset.v}"]`)?.focus();
+  });
 }
 act('sendSavedProposal', async (el) => {
   const b = store.sget('ch.booking');

@@ -64,7 +64,7 @@ const fri = addDays(ref, 4);
 try {
   await step('A1 · Inicio con cabecera rosa, logotipo y hoja de búsqueda', async () => {
     await page.goto(base + '/'); await wait(800);
-    await expectText('¿Cuándo te viene bien?');
+    await expectText('Limpieza en casa, con alguien de confianza');
     await expectText('Ofrecer mis servicios');
     await shot('01-inicio');
   });
@@ -72,17 +72,14 @@ try {
     await click('a[href^="/buscar/zona"]');
     await page.fill('#zq', 'chamb'); await wait(300);
     await click('[data-act=pickZone]');
-    await click('[data-act=stepNext]');
-    await page.getByText('Una vez o cada semana').first().click(); await wait();
-    await click('[data-act=setFreq][data-v=once]');
-    await click('[data-act=stepNext]');
-    await click(`[data-act=pickDate][data-date="${fri}"]`);
-    await click('[data-act=pickStart][data-t="1020"]');
-    await expectText('De 17:00 a 18:00 · 1 hora');
-    await click('[data-act=stepNext]');
+    await click('[data-act=stepNext]'); await wait(600);
+    await click(`[data-act=homeDay][data-date="${fri}"]`);
+    await click('[data-act=homeHour][data-t="1020"]');
+    await click('[data-act=homeDur][data-v="60"]');
+    if ((await page.locator('[data-act=homeDur][data-v="60"]').getAttribute('aria-pressed')) !== 'true') throw new Error('No se marca la duración');
   });
   await step('A3 · Resultados: Ana a 18 € por visita', async () => {
-    await page.getByRole('button', { name: 'Buscar profesionales' }).click(); await wait(1000);
+    await click('[data-act=homeGo]'); await wait(1000);
     await expectText('Ana P.');
     await expectText('18 € por visita');
     if ((await overflow()) > 0) throw new Error('Desbordamiento horizontal en resultados');
@@ -104,7 +101,7 @@ try {
     await shot('04-perfil');
   });
   await step('A7 · Mensaje como invitada se recupera tras entrar', async () => {
-    await page.getByText('Escribir').first().click(); await wait(800);
+    await click('.action-bar a[href^="/mensajes/nuevo"]'); await wait(800);
     await page.fill('#msg', '¿Podemos empezar por el baño?');
     await click('button[aria-label=Enviar]');
     await page.fill('main input', 'marina@ejemplo.test'); await page.keyboard.press('Enter'); await wait(800);
@@ -122,7 +119,7 @@ try {
   });
   await step('A8 · Solicitud: dónde, resumen y envío (0 € ahora)', async () => {
     await page.goto(base + '/p/ana'); await wait(900);
-    await click('.action-bar .btn.primary'); await wait(800);
+    await click('[data-act=startBooking]'); await wait(800);
     await click('.action-bar .btn.primary'); await wait(1000);
     await expectText('Enviar solicitud · 0 € ahora');
     await shot('06-resumen');
@@ -207,7 +204,7 @@ try {
     await expectText('Si puedes cambiar la hora');
     await expectText('Puede 7 de 8 fechas');
     await page.getByText('Ver con este cambio').first().click(); await wait(1000);
-    await click('.action-bar .btn.primary'); await wait(800);
+    await click('[data-act=startBooking]'); await wait(800);
     await click('.action-bar .btn.primary'); await wait(1000);
     await expectText('8 visitas en 4 semanas');
     await expectText('240 €');

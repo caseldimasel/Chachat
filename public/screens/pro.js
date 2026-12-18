@@ -5,7 +5,7 @@ import { ZONES, zoneById, TASKS, taskById, LANGUAGES } from '../shared/catalog.j
 import { visitBreakdown } from '../shared/money.js';
 import { fmtTime, fmtSlot, fmtDayNum, durLabel, durShort, daysLabel, addDays, weekday, localParts, fmtDateLong, fmtDateShort, fmtStamp, cap, DAY_INITIALS, dayNameByIdx, dayShortByIdx, mondayOf, localToMs, parseTime } from '../shared/time.js';
 import { bookingDetail, changePanel, cancelPanel } from './booking.js';
-import { draft, saveDraft, todayStr, refMonday, proCard } from './search.js';
+import { draft, saveDraft, todayStr, refMonday, proCard, personCard } from './search.js';
 
 function needLogin(motivo) {
   if (S.me) return true;
@@ -41,17 +41,22 @@ async function saveProfile(patch, { next } = {}) {
 // ───────── 26 · Entrada profesional ─────────
 route('/profesional', async () => {
   const mine = S.me?.roles?.includes('pro') ? await myProfile() : null;
-  const body = `<section class="hero" style="padding-bottom:40px"><div class="top">${logo({ width: 130 })}<a class="hero-link" href="/buscar">Busco ayuda</a></div>
-    <div class="row" style="margin-top:18px;gap:16px">${portrait({ firstName: 'Elena', lastInitial: 'R', hue: 330 }, 88)}<h1 style="margin:0;font-size:28px">Elige dónde trabajas, cuándo y cuánto cobras</h1></div></section>
+  const ex = { id: 'mercedes', firstName: 'Mercedes', lastInitial: 'A', photo: 'demo:mercedes', rateCents: 1750, stats: { avg: 4.9, reviewCount: 42 }, areas: [{ name: 'Pozuelo de Alarcón' }, { name: 'Somosaguas' }] };
+  const body = `<section class="hero" style="padding-bottom:40px"><div class="top">${logo({ width: 130 })}<a class="hero-link" href="/buscar">Busco limpieza</a></div>
+    <h1 style="margin-top:18px">¿Limpias casas? Consigue clientes cerca de ti</h1><p class="lead">Tú pones tu precio, tu zona y tus horarios. Las familias te escriben directamente.</p></section>
   <div class="pad section">
-    <p class="xs muted bold">Ficha de ejemplo terminada</p>
-    <div style="margin-top:8px">${proCard({ id: 'ejemplo', displayName: 'Elena R.', firstName: 'Elena', lastInitial: 'R', hue: 330, rateCents: 1600, stats: { avg: 4.9, reviewCount: 38 }, zone: { label: 'Trabaja en Chamberí' }, experienceYears: 6, coverage: { ok: 8, flex: 0, total: 8 }, quote: 'Me gusta empezar por la cocina y dejar los baños para el final.', perVisitCents: 3200, totalCents: 25600, why: ['Ejemplo ilustrativo'], video: null }, null, {})}</div>
-    <div class="card section"><h2 class="h3">Cómo funciona</h2><ol class="timeline" style="margin-top:12px">
-      <li><span class="dotc"></span><div><b>Recibes una solicitud</b><p class="small muted">Con barrio, tareas, fechas y lo que recibirás. Puedes aceptar, proponer otro horario o rechazar. Sin penalizaciones por decir que no.</p></div></li>
-      <li><span class="dotc"></span><div><b>Si aceptas, se reserva el importe</b><p class="small muted">El cliente no paga hasta que la visita termina y la confirma.</p></div></li>
-      <li><span class="dotc"></span><div><b>Cobras después de cada visita</b><p class="small muted">Verás el importe pendiente, disponible y transferido por separado. Comisión en la demo: ${CONFIG.money.commissionPct} %.</p></div></li></ol></div>
-    <div class="stack section">${mine ? (mine.profile.status === 'draft' ? `<a class="btn primary block" href="${STEPS.find(([h]) => h.endsWith(mine.profile.draftStep))?.[0] || '/profesional/presentacion'}">Continuar mi perfil</a>` : `<a class="btn primary block" href="/profesional/hoy">Ir a Hoy</a>`) : `<button class="btn primary block" data-act="startPro">Crear mi perfil</button>`}</div>
-    <p class="xs muted center" style="margin-top:8px">Guardamos un borrador después de cada paso.</p></div>`;
+    <div class="stack">${mine ? (mine.profile.status === 'draft' ? `<a class="btn primary block xl" href="${STEPS.find(([h]) => h.endsWith(mine.profile.draftStep))?.[0] || '/profesional/presentacion'}">Continuar mi perfil</a>` : `<a class="btn primary block xl" href="/profesional/hoy">Ir a Hoy</a>`) : `<button class="btn primary block xl" data-act="startPro">Crear mi perfil gratis</button>`}<p class="small muted center">Unos 10 minutos. Guardamos lo que hagas en cada paso.</p></div>
+    <div class="card section"><h2 class="h3">Cuatro pasos y publicas tu perfil</h2><ol class="steps-big">
+      <li><b>Tu foto y tu nombre</b><span class="small muted">Una foto tuya sonriendo, con buena luz. Es lo primero que ven.</span></li>
+      <li><b>Lo que haces y tu precio por hora</b><span class="small muted">Limpieza, plancha, cristales… Tú decides cuánto cobras.</span></li>
+      <li><b>Dónde trabajas</b><span class="small muted">Tu barrio y hasta dónde te desplazas.</span></li>
+      <li><b>Qué días y horas puedes</b><span class="small muted">Solo te llegarán peticiones en esos huecos.</span></li></ol></div>
+    <div class="section"><p class="xs muted bold">Así te verán las familias (ejemplo)</p><div class="people" style="grid-template-columns:minmax(0,220px)">${personCard(ex)}</div></div>
+    <div class="card section"><h2 class="h3">Cómo trabajas con Chachat</h2><ol class="timeline" style="margin-top:12px">
+      <li><span class="dotc"></span><div><b>Te escriben y os conocéis</b><p class="small muted">Por el chat, sin compartir tu teléfono. Respondes cuando puedas.</p></div></li>
+      <li><span class="dotc"></span><div><b>Aceptas la visita, o propones otro día</b><p class="small muted">Decir que no no tiene ninguna penalización.</p></div></li>
+      <li><span class="dotc"></span><div><b>Cobras después de cada visita</b><p class="small muted">La familia paga cuando terminas y lo confirma. En esta versión los pagos son de prueba y Chachat no cobra comisión.</p></div></li></ol></div>
+    <div class="stack section">${mine ? (mine.profile.status === 'draft' ? `<a class="btn primary block xl" href="${STEPS.find(([h]) => h.endsWith(mine.profile.draftStep))?.[0] || '/profesional/presentacion'}">Continuar mi perfil</a>` : `<a class="btn primary block xl" href="/profesional/hoy">Ir a Hoy</a>`) : `<button class="btn primary block xl" data-act="startPro">Crear mi perfil gratis</button>`}</div></div>`;
   return { title: 'Ofrecer mis servicios', header: '', body, tabs: S.me?.activeMode === 'pro' ? 'pro' : undefined };
 });
 act('startPro', async () => {
@@ -68,22 +73,24 @@ route('/profesional/presentacion', async () => {
   if (!m) { navigate('/profesional', { replace: true }); return { body: '' }; }
   const p = m.profile;
   const body = `<form class="pad section" data-submit="savePresentation">${p.status === 'draft' ? stepNav('/profesional/presentacion') : ''}
-    <div class="row" style="gap:16px">${portrait(p, 88)}<div><label class="btn soft sm" style="cursor:pointer">${icon('plus', 'sm')} ${p.photo ? 'Cambiar foto' : 'Subir foto (opcional)'}<input type="file" accept="image/jpeg,image/png" data-change="uploadPhoto" class="sr-only"/></label>${p.photo ? '<button type="button" class="link-btn small" data-act="removePhoto">Quitar foto</button>' : ''}<p class="xs muted" style="margin-top:4px">Luz natural y mirada a cámara. Quitamos la ubicación de la foto. Si no subes ninguna, mostraremos tus iniciales.</p></div></div>
+    <h2 class="h3">Tu foto</h2><p class="small muted" style="margin:4px 0 10px">Con foto te escriben muchas más familias: es lo primero que ven.</p><div class="row" style="gap:16px">${portrait(p, 120)}<div><label class="btn ${p.photo ? 'soft' : 'primary'}" style="cursor:pointer">${icon('image', 'sm')} ${p.photo ? 'Cambiar foto' : 'Subir mi foto'}<input type="file" accept="image/jpeg,image/png" data-change="uploadPhoto" class="sr-only"/></label>${p.photo ? '<button type="button" class="link-btn small" data-act="removePhoto">Quitar foto</button>' : ''}<p class="xs muted" style="margin-top:4px">Luz natural y mirada a cámara. Quitamos la ubicación de la foto. Si no subes ninguna, mostraremos tus iniciales.</p></div></div>
     <div class="row" style="gap:8px"><label class="field grow"><span class="lbl">Nombre público</span><input class="input" name="firstName" value="${esc(p.firstName)}" required maxlength="30"/></label><label class="field" style="width:96px"><span class="lbl">Inicial</span><input class="input" name="lastInitial" value="${esc(p.lastInitial)}" maxlength="1"/></label></div>
     <label class="field"><span class="lbl">Años de experiencia</span><input class="input" type="number" min="0" max="60" name="experienceYears" value="${p.experienceYears}"/><span class="hint">Aparecerá como «declarado por ti», separado de tu historial en ${esc(CONFIG.brand.name)}.</span></label>
     <fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">Idiomas</legend><div class="row wrap">${LANGUAGES.map((l) => `<label class="chip line" style="min-height:40px"><input type="checkbox" name="languages" value="${l}" ${p.languages.includes(l) ? 'checked' : ''}/> ${l}</label>`).join('')}</div></fieldset>
-    <label class="field"><span class="lbl">Edad pública (opcional)</span><input class="input" type="number" min="18" max="99" name="age" value="${p.age ?? ''}" placeholder="Prefiero no mostrarla"/><span class="hint">Solo si quieres publicarla. No se usa para ordenar ni filtrar.</span></label>
+    <label class="field"><span class="lbl">Preséntate en dos o tres frases</span><span class="hint">Por ejemplo: quién eres, cuánto tiempo llevas limpiando casas y qué se te da mejor.</span><textarea class="input" name="bio" id="bio" required minlength="20">${esc(p.bio)}</textarea></label>
+    <details class="more section"><summary>Más detalles (opcional)</summary>
     <div class="card flat section"><p class="bold">Te ayudamos a escribir tu presentación</p><p class="small muted">Responde y generamos un borrador solo con lo que digas.</p>
       <label class="field"><span class="lbl">¿En qué tareas tienes más experiencia?</span><input class="input" id="qa1" placeholder="Ej.: limpieza habitual y plancha"/></label>
       <label class="field"><span class="lbl">¿Cómo organizas una primera visita?</span><input class="input" id="qa2" placeholder="Ej.: Pregunto qué urge y empiezo por ahí"/></label>
       <label class="field"><span class="lbl">¿Qué necesitas que prepare la familia?</span><input class="input" id="qa3" placeholder="Ej.: Que me diga dónde están los productos"/></label>
       <button type="button" class="btn secondary block" style="margin-top:12px" data-act="draftBio">Generar borrador</button></div>
-    <label class="field"><span class="lbl">Presentación breve</span><textarea class="input" name="bio" id="bio" required minlength="20">${esc(p.bio)}</textarea></label>
     <label class="field"><span class="lbl">Así trabajo (en primera persona)</span><textarea class="input" name="howIWork">${esc(p.howIWork)}</textarea></label>
     <label class="field"><span class="lbl">Una frase para tu tarjeta</span><input class="input" name="quote" value="${esc(p.quote)}" maxlength="120" placeholder="Me gusta empezar por la cocina…"/></label>
+    <label class="field"><span class="lbl">Edad pública (opcional)</span><input class="input" type="number" min="18" max="99" name="age" value="${p.age ?? ''}" placeholder="Prefiero no mostrarla"/><span class="hint">Solo si quieres publicarla. No se usa para ordenar ni filtrar.</span></label>
     <section class="section" aria-labelledby="ph-h"><h2 id="ph-h" class="h3">Fotos de tus trabajos (opcional)</h2><p class="small muted" style="margin-top:4px">Hasta 6 fotos de casas terminadas: cocina, baño, ropa planchada… Sin personas, fotos familiares ni datos de la vivienda. Quitamos la ubicación de las fotos al subirlas.</p>
       <div class="gallery" style="margin-top:12px">${(p.gallery || []).filter((g) => g.src).map((g) => `<figure><div class="ph"><img src="${esc(g.src)}" alt="${esc(g.caption || 'Foto de un trabajo')}" style="width:100%;height:100%;object-fit:cover;border-radius:14px"/></div><figcaption class="row between">${esc(g.caption || 'Sin descripción')}<button type="button" class="link-btn small" data-act="removeWork" data-id="${g.id}" aria-label="Quitar foto ${esc(g.caption)}">Quitar</button></figcaption></figure>`).join('')}</div>
       ${(p.gallery || []).filter((g) => g.src).length < 6 ? `<label class="btn soft block" style="cursor:pointer;margin-top:12px">${icon('image', 'sm')} Añadir foto<input type="file" accept="image/jpeg,image/png" data-change="uploadWork" class="sr-only"/></label>` : ''}</section>
+    </details>
     <div id="formErr"></div></form>`;
   return { title: 'Tu presentación', body, actionBar: `<div class="btns"><button class="btn primary" data-act="submitForm">Guardar y continuar</button></div>` };
 });

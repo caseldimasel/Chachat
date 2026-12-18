@@ -22,6 +22,17 @@ Aplicado sobre el proyecto existente sin tocar modelo de datos, permisos, rutas,
 - Se quitan los vídeos: el perfil muestra fotos de los trabajos (hasta 6) que sube la profesional desde «Tu presentación».
 - El mapa cubre ya del oeste de Majadahonda a Retiro.
 
+## Más fácil y más personal
+
+- Portada en una sola pantalla: dónde, qué día, a qué hora y cuántas horas, con botones grandes (sin pantallas intermedias). Debajo, las personas de la zona con su foto y un botón «Escribir a …».
+- Solo limpieza del hogar: desaparece el selector de servicio; las tareas (a fondo, plancha, cristales…) se eligen al pedir la visita.
+- Perfil: «Escribir a …» es el botón principal; pedir visita queda como segundo paso.
+- Chat: cabecera con la foto y el nombre de la persona, presentación al empezar, frases rápidas en una sola fila y botón grande «Pedir visita a …» con día, hora y horas en botones.
+- Si nadie puede en esa fecha, se muestran las personas que trabajan cerca para preguntarles directamente.
+- Texto base de 17 px y botones de 52–60 px, pensados también para personas mayores.
+- Alta profesional: portada explicada en cuatro pasos, la foto primero y lo opcional plegado en «Más detalles».
+- Fotos de banco de imágenes con licencia (aportadas por el cliente) en Lorena, Yolanda y Mercedes; siguen marcadas como perfiles de ejemplo.
+
 ## Provisional (falta material del paquete de diseño)
 
 Solo ha llegado la imagen de portada. Para cerrar el rediseño hacen falta:

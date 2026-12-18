@@ -1,6 +1,6 @@
 // API de Chachat. Cada lectura y escritura comprueba permisos en servidor.
 import { CONFIG } from '../public/shared/config.js';
-import { zoneById, taskById, TASKS } from '../public/shared/catalog.js';
+import { zoneById, taskById, TASKS, distanceKm } from '../public/shared/catalog.js';
 import { expandSpec } from '../public/shared/schedule.js';
 import { visitBreakdown, sumBreakdowns, fmtMoney } from '../public/shared/money.js';
 import { localParts, localToMs, addDays, fmtSlot, fmtTime, fmtDayNum, durLabel, weekday, mondayOf, fmtDateLong } from '../public/shared/time.js';
@@ -427,6 +427,17 @@ route('GET', '/api/me/public-data', (c) => {
 // ── Zonas
 route('POST', '/api/search', (c) => _runSearch(c.db, c.body, c.now));
 
+// Portada: profesionales publicadas, primero las de la zona elegida y las que tienen foto.
+route('GET', '/api/featured', (c) => {
+  const zone = zoneById(c.query?.zone);
+  const list = c.db.profiles.filter((p) => p.status === 'published').map((p) => {
+    const near = zone ? Math.min(...p.areas.map((a) => (zoneById(a) ? distanceKm(zone, zoneById(a)) : 99))) : 0;
+    return { p, near, pub: publicProfile(c.db, p) };
+  });
+  list.sort((a, b) => (zone ? Math.round(a.near) - Math.round(b.near) : 0) || (b.p.photo ? 1 : 0) - (a.p.photo ? 1 : 0) || b.pub.stats.reviewCount - a.pub.stats.reviewCount);
+  return { profiles: list.slice(0, Number(c.query?.limit) || 8).map((x) => ({ ...x.pub, nearKm: zone ? Math.round(x.near * 10) / 10 : null })) };
+});
+
 // ── Perfiles públicos
 route('GET', '/api/profiles/:id', (c) => {
   const p = profileOf(c.db, c.params.id);
@@ -523,7 +534,7 @@ function convView(db, user, cv) {
   const last = msgs[msgs.length - 1];
   const reqs = db.requests.filter((r) => r.clientId === cv.clientId && r.profileId === cv.profileId).sort((a, b) => b.createdAt - a.createdAt);
   return {
-    id: cv.id, profileId: cv.profileId, title: isClient ? proName(p) : firstName(db, cv.clientId), hue: isClient ? p.hue : 200, isClient,
+    id: cv.id, profileId: cv.profileId, title: isClient ? proName(p) : firstName(db, cv.clientId), hue: isClient ? p.hue : 200, isClient, photo: isClient ? p.photo || null : null, firstName: isClient ? p.firstName : firstName(db, cv.clientId), lastInitial: isClient ? p.lastInitial : '',
     last: last ? { text: last.kind === 'proposal' ? 'Propuesta enviada' : last.text, at: last.at, mine: last.senderId === user.id, status: last.status || 'enviado' } : null,
     unread: msgs.filter((m) => m.senderId !== user.id && m.at > (cv.lastRead?.[user.id] || 0)).length, blocked: cv.blockedBy.length > 0, blockedByMe: cv.blockedBy.includes(user.id),
     latestRequestId: reqs[0]?.id || null,

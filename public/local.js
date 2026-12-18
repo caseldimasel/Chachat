@@ -2,15 +2,16 @@
 // y los datos se guardan en el navegador (localStorage), o en memoria si no hay.
 import { createHandler } from '../server/api.js';
 
-const KEY = 'ch.localdb';
+// Al cambiar los datos iniciales se cambia la clave: los navegadores con datos antiguos empiezan de cero.
+const KEY = 'ch.localdb.v3';
+const OLD_KEYS = ['ch.localdb'];
 let mem = null;
 const store = {
   get db() { return mem; },
   set db(v) { mem = v; },
   load() {
     try { const s = localStorage.getItem(KEY); mem = s ? JSON.parse(s) : null; } catch { mem = null; }
-    // Datos guardados con una versión anterior (sin los perfiles de Pozuelo): se vuelve a los datos iniciales.
-    if (mem && !mem.profiles?.some((p) => p.id === 'lorena')) { mem = null; try { localStorage.removeItem('ch.token'); } catch { /* nada */ } }
+    try { if (!mem && OLD_KEYS.some((k) => localStorage.getItem(k))) { OLD_KEYS.forEach((k) => localStorage.removeItem(k)); localStorage.removeItem('ch.token'); } } catch { /* sin almacenamiento */ }
     return mem;
   },
   save() { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch { /* sin almacenamiento: queda en memoria */ } },

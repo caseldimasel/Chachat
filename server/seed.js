@@ -25,7 +25,7 @@ const REVIEW_TEXTS = [
 ];
 const RESPONSES = ['¡Gracias! Me alegra que todo quedara a tu gusto.', 'Gracias por contarlo. La próxima vez empiezo por los dormitorios.', 'Un placer trabajar en tu casa.'];
 
-const DEMO_PHOTOS = { ana: 'demo:ana' };
+const DEMO_PHOTOS = { ana: 'demo:ana', lorena: 'demo:lorena', yolanda: 'demo:yolanda', mercedes: 'demo:mercedes' };
 
 export function buildSeed(nowMs) {
   const today = localParts(nowMs).date;
