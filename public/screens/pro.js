@@ -1,5 +1,5 @@
 // Pantallas de quien ofrece su trabajo y recorrido de relación estable.
-import { route, act, api, navigate, rerender, S, store, esc, icon, logo, avatar, portrait, stars, money, toast, panel, announce, nowMs, setToken, loadMe, busy, statusText, defaultHome, fileUrl } from '../core.js';
+import { route, act, api, navigate, rerender, S, store, esc, icon, logo, avatar, portrait, stars, money, toast, panel, announce, nowMs, setToken, loadMe, busy, statusText, defaultHome, fileUrl, confirmDlg, askText, loc } from '../core.js';
 import { CONFIG } from '../shared/config.js';
 import { ZONES, zoneById, TASKS, taskById, LANGUAGES } from '../shared/catalog.js';
 import { visitBreakdown } from '../shared/money.js';
@@ -9,7 +9,7 @@ import { draft, saveDraft, todayStr, refMonday, proCard } from './search.js';
 
 function needLogin(motivo) {
   if (S.me) return true;
-  store.sset('ch.after', location.pathname);
+  store.sset('ch.after', loc().pathname);
   navigate(`/acceso?motivo=${encodeURIComponent(motivo)}`);
   return false;
 }
@@ -258,7 +258,7 @@ route('/profesional/publicar', async () => {
 act('verify', async (el) => { await api('/pro/verify', { method: 'POST', body: { type: el.dataset.k } }); toast(el.dataset.k === 'identity' ? 'Enviado a revisión (simulada)' : 'Comprobación simulada válida'); rerender(); });
 act('addRef', async (f, data) => { if (!data.text) return; await api('/pro/references', { method: 'POST', body: { text: data.text } }); rerender(); });
 act('publishPro', async () => { try { await api('/pro/publish', { method: 'POST' }); toast('¡Perfil publicado!'); navigate('/profesional/hoy'); } catch (e) { toast(e.message); rerender(); } });
-act('pausePro', async () => { if (!confirm('¿Pausar tu perfil? Dejarás de aparecer en búsquedas nuevas. Tus visitas confirmadas se mantienen.')) return; const r = await api('/pro/pause', { method: 'POST' }); toast(`Perfil pausado. Mantienes ${r.keptVisits} visitas confirmadas.`); rerender(); });
+act('pausePro', async () => { if (!await confirmDlg('¿Pausar tu perfil? Dejarás de aparecer en búsquedas nuevas. Tus visitas confirmadas se mantienen.')) return; const r = await api('/pro/pause', { method: 'POST' }); toast(`Perfil pausado. Mantienes ${r.keptVisits} visitas confirmadas.`); rerender(); });
 act('resumePro', async () => { try { await api('/pro/pause', { method: 'POST', body: { resume: true } }); toast('Perfil reactivado'); rerender(); } catch (e) { toast(e.message); } });
 
 // ───────── 32 · Hoy ─────────
@@ -338,7 +338,7 @@ act('proAccept', async (el) => {
   });
   rerender();
 });
-act('proReject', async (el) => { if (!confirm('¿Rechazar la solicitud? No hay penalización.')) return; await api(`/requests/${el.dataset.id}/reject`, { method: 'POST', body: {} }); toast('Rechazada'); rerender(); });
+act('proReject', async (el) => { if (!await confirmDlg('¿Rechazar la solicitud? No hay penalización.')) return; await api(`/requests/${el.dataset.id}/reject`, { method: 'POST', body: {} }); toast('Rechazada'); rerender(); });
 act('sendCounter', async (f, data) => {
   const r = await api(`/requests/${f.dataset.id}`);
   const fd = new FormData(f);
@@ -479,7 +479,7 @@ function readStable() {
 }
 act('stableLive', () => { const s = readStable(); store.sset('ch.stable', s); rerender(); });
 act('sendStable', async (el) => {
-  if (!S.me) { store.sset('ch.after', location.pathname + location.search); return navigate(`/acceso?motivo=${encodeURIComponent('Entra para enviar tu propuesta de condiciones')}`); }
+  if (!S.me) { store.sset('ch.after', loc().pathname + loc().search); return navigate(`/acceso?motivo=${encodeURIComponent('Entra para enviar tu propuesta de condiciones')}`); }
   const terms = store.sget('ch.stable') || readStable();
   try { const r = await api('/continuity', { method: 'POST', body: { profileId: el.dataset.id, terms } }); navigate(`/continuidad/${r.continuity.id}`); }
   catch (e) { toast(e.message); }

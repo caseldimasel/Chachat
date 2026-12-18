@@ -2,12 +2,21 @@
 import { CONFIG } from './shared/config.js';
 import { fmtMoney } from './shared/money.js';
 
+// Almacenamiento del navegador; si no está disponible (marcos aislados), en memoria.
+function safeStorage(kind) {
+  try { const st = window[kind]; st.setItem('ch.probe', '1'); st.removeItem('ch.probe'); return st; } catch {
+    const m = new Map();
+    return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => { m.delete(k); }, clear: () => m.clear() };
+  }
+}
+export const LS = safeStorage('localStorage');
+export const SS = safeStorage('sessionStorage');
 export const nowMs = () => Date.now() + (S.offsetMs || 0);
 export const S = {
   me: null,
   config: null,
   demo: null,
-  favs: new Set(JSON.parse(localStorage.getItem('ch.favs') || '[]')),
+  favs: new Set((() => { try { return JSON.parse(LS.getItem('ch.favs') || '[]'); } catch { return []; } })()),
   online: navigator.onLine,
 };
 
@@ -16,19 +25,27 @@ export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&a
 export const attr = (o) => Object.entries(o).filter(([, v]) => v != null && v !== false).map(([k, v]) => (v === true ? k : `${k}="${esc(v)}"`)).join(' ');
 export const money = fmtMoney;
 export const store = {
-  get: (k, d = null) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  set: (k, v) => localStorage.setItem(k, JSON.stringify(v)),
-  del: (k) => localStorage.removeItem(k),
-  sget: (k, d = null) => { try { const v = sessionStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  sset: (k, v) => sessionStorage.setItem(k, JSON.stringify(v)),
-  sdel: (k) => sessionStorage.removeItem(k),
+  get: (k, d = null) => { try { const v = LS.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set: (k, v) => { try { LS.setItem(k, JSON.stringify(v)); } catch {} },
+  del: (k) => LS.removeItem(k),
+  sget: (k, d = null) => { try { const v = SS.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  sset: (k, v) => { try { SS.setItem(k, JSON.stringify(v)); } catch {} },
+  sdel: (k) => SS.removeItem(k),
 };
 export const uidLocal = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
 
 // ───────── API ─────────
 export class ApiError extends Error { constructor(status, data) { super(data?.error || 'Error'); this.status = status; this.data = data || {}; } }
+export const LOCAL = !!window.CHACHAT_LOCAL;
+const localMod = () => import('./local.js');
 export async function api(path, { method = 'GET', body } = {}) {
   const token = store.get('ch.token');
+  if (LOCAL) {
+    const { localFetch } = await localMod();
+    const out = await localFetch(method, `/api${path}`, token ? { authorization: `Bearer ${token}` } : {}, body);
+    if (out.status >= 400) throw new ApiError(out.status, out.json);
+    return out.json;
+  }
   let res;
   try {
     res = await fetch(`/api${path}`, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -38,6 +55,16 @@ export async function api(path, { method = 'GET', body } = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
+}
+// Archivos (PDF, borradores, adjuntos): en la versión local se abren dentro de la página.
+export async function openLocalFile(href) {
+  const { localFetch } = await localMod();
+  const out = await localFetch('GET', href, {}, null);
+  if (!out.raw) return toast(out.json?.error || 'No se ha podido abrir el archivo');
+  const url = URL.createObjectURL(new Blob([out.raw], { type: out.type }));
+  const isImg = out.type.startsWith('image/');
+  const p = panel(`<h2>${esc(out.filename)}</h2><div class="filebox">${isImg ? `<img src="${url}" alt="${esc(out.filename)}" style="max-width:100%">` : `<iframe src="${url}" title="${esc(out.filename)}" style="width:100%;height:62vh;border:1px solid var(--line,#ddd);border-radius:12px;background:#fff"></iframe>`}</div><p class="small muted" style="margin-top:10px">Versión de demostración en el navegador: aquí no se pueden descargar archivos; se muestran dentro de la página.${out.type === 'application/pdf' ? ' Si tu navegador no muestra el PDF, todos los datos están también en la pantalla anterior.' : ''}</p><button type="button" class="btn secondary block" style="margin-top:12px" data-close>Cerrar</button>`, { label: out.filename, onClose: () => URL.revokeObjectURL(url) });
+  return p;
 }
 export const fileUrl = (path) => `/api${path}${path.includes('?') ? '&' : '?'}token=${encodeURIComponent(store.get('ch.token') || '')}`;
 
@@ -72,11 +99,19 @@ export function match(path) {
   return null;
 }
 let renderSeq = 0;
+// En la versión local la ruta vive en el fragmento (#/buscar?…): la página no tiene servidor.
+export function loc() {
+  if (!LOCAL) return { pathname: location.pathname, search: location.search };
+  const h = location.hash.slice(1);
+  const u = new URL(h.startsWith('/') ? h : '/', 'http://x');
+  return { pathname: u.pathname, search: u.search };
+}
+const toUrl = (to) => (LOCAL ? '#' + to : to);
 export function navigate(to, { replace = false, keepScroll = false } = {}) {
   const cur = history.state || {};
   history.replaceState({ ...cur, scroll: window.scrollY }, '', location.href);
-  if (replace) history.replaceState({ scroll: 0, depth: cur.depth || 0 }, '', to);
-  else history.pushState({ scroll: 0, depth: (cur.depth || 0) + 1 }, '', to);
+  if (replace) history.replaceState({ scroll: 0, depth: cur.depth || 0 }, '', toUrl(to));
+  else history.pushState({ scroll: 0, depth: (cur.depth || 0) + 1 }, '', toUrl(to));
   render({ scroll: keepScroll ? window.scrollY : 0 });
 }
 export const goBack = (fallback) => (history.state?.depth > 0 ? history.back() : navigate(fallback || defaultHome(), { replace: true }));
@@ -88,7 +123,7 @@ export const act = (name, fn) => { actions[name] = fn; };
 let current = null;
 export async function render({ scroll = null, silent = false } = {}) {
   const seq = ++renderSeq;
-  const url = new URL(location.href);
+  const url = new URL(loc().pathname + loc().search, 'http://x');
   const m = match(url.pathname) || match('/404');
   current = { ...m, query: Object.fromEntries(url.searchParams), path: url.pathname };
   const app = document.getElementById('app');
@@ -102,7 +137,7 @@ export async function render({ scroll = null, silent = false } = {}) {
     } catch (e) {
       clearTimeout(t);
       if (seq !== renderSeq) return;
-      if (e instanceof ApiError && e.status === 401) { store.sset('ch.after', location.pathname + location.search); return navigate(`/acceso?motivo=${encodeURIComponent('Entra para continuar')}`, { replace: true }); }
+      if (e instanceof ApiError && e.status === 401) { store.sset('ch.after', loc().pathname + loc().search); return navigate(`/acceso?motivo=${encodeURIComponent('Entra para continuar')}`, { replace: true }); }
       paint({ title: 'Algo no ha ido bien', body: errorBlock(e) }, m.r);
     }
   }
@@ -129,6 +164,9 @@ export function announce(msg) {
 // Delegación de eventos
 document.addEventListener('click', (e) => {
   const a = e.target.closest('a[href]');
+  if (LOCAL && a && a.getAttribute('href').startsWith('#')) { e.preventDefault(); document.getElementById(a.getAttribute('href').slice(1))?.focus(); return; }
+  if (LOCAL && a && a.getAttribute('href').startsWith('/api/')) { e.preventDefault(); openLocalFile(a.getAttribute('href')); return; }
+  if (LOCAL && a && a.getAttribute('href').startsWith('/') && !a.target) { e.preventDefault(); navigate(a.getAttribute('href')); return; }
   if (a && a.origin === location.origin && !a.hasAttribute('download') && !a.target && !a.dataset.native && !e.metaKey && !e.ctrlKey) {
     if (a.getAttribute('href').startsWith('/api/')) return;
     e.preventDefault();
@@ -299,7 +337,7 @@ export const defaultHome = () => (S.me?.activeMode === 'pro' ? '/profesional/hoy
 
 export function tabbar(which) {
   const mode = which || (S.me?.activeMode === 'pro' ? 'pro' : S.me?.activeMode === 'support' ? 'support' : 'client');
-  const p = location.pathname;
+  const p = loc().pathname;
   const msgs = S.me?.unreadMsgs ? `<span class="count">${S.me.unreadMsgs}</span>` : '';
   const tabs = mode === 'pro'
     ? [['/profesional/hoy', 'sun', 'Hoy'], ['/profesional/agenda', 'agenda', 'Agenda'], ['/profesional/solicitudes', 'inbox', 'Solicitudes'], ['/mensajes', 'chat', 'Mensajes', msgs], ['/profesional/perfil', 'user', 'Perfil']]
@@ -368,3 +406,19 @@ export const statusText = {
   incident: { abierta: 'Abierta', en_revision: 'En revisión', pendiente_info: 'Pendiente de información', resuelta: 'Resuelta' },
   payout: { pendiente: 'Pendiente', disponible: 'Disponible', enviada: 'Enviada', confirmada: 'Confirmada', fallida: 'Fallida' },
 };
+
+// Diálogos propios (sustituyen a confirm/prompt, que algunos marcos bloquean).
+export function confirmDlg(question, { ok = 'Sí, continuar', cancel = 'Cancelar' } = {}) {
+  return new Promise((resolve) => {
+    let done = false;
+    const p = panel(`<p class="bold" style="margin:4px 0 16px">${esc(question)}</p><div class="row"><button type="button" class="btn ghost grow" data-close>${esc(cancel)}</button><button type="button" class="btn primary grow" data-ok>${esc(ok)}</button></div>`, { label: question, onClose: () => { if (!done) resolve(false); } });
+    p.el.querySelector('[data-ok]').addEventListener('click', () => { done = true; p.close(); resolve(true); });
+  });
+}
+export function askText(question, { ok = 'Aceptar', cancel = 'Cancelar' } = {}) {
+  return new Promise((resolve) => {
+    let done = false;
+    const p = panel(`<form><label class="field"><span class="lbl">${esc(question)}</span><textarea class="input" name="t" rows="3" required></textarea></label><div class="row" style="margin-top:12px"><button type="button" class="btn ghost grow" data-close>${esc(cancel)}</button><button class="btn primary grow">${esc(ok)}</button></div></form>`, { label: question, onClose: () => { if (!done) resolve(null); } });
+    p.el.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); const v = e.target.t.value.trim(); if (!v) return; done = true; p.close(); resolve(v); });
+  });
+}

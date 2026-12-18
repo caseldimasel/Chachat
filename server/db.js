@@ -23,8 +23,4 @@ export function createStore(file) {
   };
 }
 
-let counter = Date.now() % 100000;
-export function uid(prefix) {
-  counter += 1;
-  return `${prefix}_${counter.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-}
+export { uid } from './uid.js';

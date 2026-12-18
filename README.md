@@ -18,6 +18,10 @@ También puedes restablecer la demo desde la propia aplicación: barra superior 
 
 Los datos se guardan en `data/db.json` (no se versiona). Las fechas de la demo se calculan respecto al **próximo lunes**, así que el escenario siempre está en el futuro.
 
+### Versión solo en el navegador
+
+`web/index.html` carga la misma aplicación sin servidor: la lógica de `server/api.js` se ejecuta en la página y los datos se guardan en el navegador (localStorage, o en memoria si no está disponible). Las rutas van en el fragmento (`#/buscar`), `confirm`/`prompt` se sustituyen por diálogos propios y los archivos (recibo PDF, borradores, adjuntos) se abren dentro de la página en lugar de descargarse. Se sirve publicando `web/index.html` como `index.html` junto a `public/` y los módulos de `server/` que no usan Node (`api`, `availability`, `seed`, `pdf`, `uid`, `bytes`). `npm run e2e:web` recorre las pruebas A y B en este modo.
+
 ## Cuentas de prueba
 
 Pulsa el botón de la derecha en la barra **«Demo · Datos ficticios»** para abrir el selector de cuentas. Está fuera de la navegación normal y no existe en producción (`NODE_ENV=production`).

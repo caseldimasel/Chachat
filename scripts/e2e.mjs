@@ -2,6 +2,7 @@
 // con capturas para revisión y comprobaciones de maquetación.
 // Uso: npm run e2e        (arranca su propio servidor con una base temporal)
 //      npm run capturas   (igual, y guarda las capturas en docs/capturas)
+//      npm run e2e:web    (la versión sin servidor de web/index.html, con los datos en el navegador)
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,9 +19,24 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHOTS = process.argv.includes('--capturas');
 const outDir = path.join(root, 'docs', 'capturas');
 if (SHOTS) fs.mkdirSync(outDir, { recursive: true });
+const LOCAL = process.argv.includes('--web');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'chachat-e2e-'));
-const { server, port } = await startServer({ port: 0, dbFile: path.join(tmp, 'db.json'), quiet: true });
-const base = `http://localhost:${port}`;
+const { server, port } = LOCAL ? await staticWeb() : await startServer({ port: 0, dbFile: path.join(tmp, 'db.json'), quiet: true });
+// En la versión web la ruta va en el fragmento: /index.html#/buscar
+const base = LOCAL ? `http://localhost:${port}/index.html#` : `http://localhost:${port}`;
+async function staticWeb() {
+  const http = await import('node:http');
+  const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.svg': 'image/svg+xml' };
+  const srv = http.createServer((req, res) => {
+    const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    const file = p === '/' || p === '/index.html' ? path.join(root, 'web', 'index.html') : /^\/(public|server)\//.test(p) && !p.includes('..') ? path.join(root, p) : null;
+    if (!file || !fs.existsSync(file)) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'content-type': types[path.extname(file)] || 'application/octet-stream' });
+    fs.createReadStream(file).pipe(res);
+  });
+  await new Promise((r) => srv.listen(0, r));
+  return { server: srv, port: srv.address().port };
+}
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: SHOTS ? 2 : 1, locale: 'es-ES', timezoneId: 'Europe/Madrid' });
 const page = await ctx.newPage();
@@ -40,7 +56,9 @@ const click = async (sel) => { try { await page.locator(sel).first().click({ tim
 const demoLogin = async (userId, mode) => { await click('[data-act=openDemo]'); await click(mode ? `[data-login=${userId}][data-mode=${mode}]` : `[data-login=${userId}]`); await wait(700); };
 const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-const ref = (await (await fetch(`${base}/api/config`)).json()).demo.refMonday;
+let ref;
+if (LOCAL) { await page.goto(base + '/'); await wait(800); ref = await page.evaluate(async () => (await (await import('./public/core.js')).api('/config')).demo.refMonday); }
+else ref = (await (await fetch(`${base}/api/config`)).json()).demo.refMonday;
 const fri = addDays(ref, 4);
 
 try {
@@ -143,6 +161,14 @@ try {
     await page.getByText('Ver recibo').first().click(); await wait(900);
     await expectText('Recibo de prueba · Sin valor fiscal');
     await shot('08-recibo');
+    if (LOCAL) {
+      // Sin servidor no hay descarga: el PDF se abre dentro de la página
+      await click('a[href*="/pdf"]'); await wait(900);
+      const ok = await page.evaluate(async () => { const fr = document.querySelector('.panel iframe'); if (!fr) return 'sin panel'; const b = await (await fetch(fr.src)).text(); return b.startsWith('%PDF') ? 'ok' : 'no es PDF'; });
+      if (ok !== 'ok') throw new Error(`PDF del recibo: ${ok}`);
+      await page.screenshot({ path: path.join(tmp, 'pdf.png') }); console.log('  captura del PDF:', path.join(tmp, 'pdf.png'));
+      await click('.panel [data-close]');
+    }
     await page.goBack(); await wait(900);
   });
   await step('A13 · Una única opinión vinculada a la visita', async () => {
@@ -152,15 +178,16 @@ try {
     await click('[data-pub]'); await wait(1000);
     await expectText('Ya has publicado una opinión');
   });
-  await step('A14 · Sobrevive a una recarga (datos en el servidor)', async () => {
+  await step('A14 · Sobrevive a una recarga (datos guardados)', async () => {
     await page.reload(); await wait(1200);
     await expectText('Ya has publicado una opinión');
   });
 
   // ── Prueba B por la interfaz (calendario semanal, alternativa de Lucía, agenda)
   await step('B1 · Martes y jueves 10:00–12:00 durante 4 semanas', async () => {
-    await fetch(`${base}/api/demo/reset`, { method: 'POST' });
-    await page.goto(base + '/buscar'); await wait(600);
+    if (LOCAL) { await page.evaluate(async () => { await (await import('./public/core.js')).api('/demo/reset', { method: 'POST' }); localStorage.removeItem('ch.token'); }); await page.goto(base + '/buscar'); await page.reload(); }
+    else { await fetch(`${base}/api/demo/reset`, { method: 'POST' }); await page.goto(base + '/buscar'); }
+    await wait(600);
     await demoLogin('u_marina');
     await page.goto(base + '/buscar/frecuencia?next=%2Fbuscar%2Fcuando%3Fnext%3D%252Fresultados'); await wait(700);
     await click('[data-act=setFreq][data-v=weekly]');

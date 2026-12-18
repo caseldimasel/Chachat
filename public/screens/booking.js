@@ -1,5 +1,5 @@
 // Acceso, mensajes, reserva, visitas, pagos, ayuda, cuenta y avisos.
-import { route, act, api, navigate, rerender, render, S, store, esc, icon, logo, avatar, portrait, stars, money, toast, panel, announce, nowMs, goBack, setToken, loadMe, busy, ApiError, errorBlock, statusText, fileUrl, defaultHome, uidLocal } from '../core.js';
+import { route, act, api, navigate, rerender, render, S, store, esc, icon, logo, avatar, portrait, stars, money, toast, panel, announce, nowMs, goBack, setToken, loadMe, busy, ApiError, errorBlock, statusText, fileUrl, defaultHome, uidLocal, confirmDlg, askText, loc } from '../core.js';
 import { CONFIG } from '../shared/config.js';
 import { zoneById, ZONES, TASKS, taskById, PRIORITIES } from '../shared/catalog.js';
 import { expandSpec } from '../shared/schedule.js';
@@ -35,7 +35,7 @@ act('authStart', async (f, data) => {
     await api('/auth/start', { method: 'POST', body: { contact: data.contact } });
     store.sset('ch.contact', data.contact.trim().toLowerCase());
     store.sset('ch.marketing', !!data.marketing);
-    const q = new URLSearchParams(location.search); q.set('paso', 'codigo');
+    const q = new URLSearchParams(loc().search); q.set('paso', 'codigo');
     navigate(`/acceso?${q}`, { replace: true });
   } catch (e) { toast(e.message); document.getElementById('contact')?.setAttribute('aria-invalid', 'true'); }
 });
@@ -50,7 +50,7 @@ act('authVerify', async (f, data) => {
   } catch (e) { toast(e.message); announce(e.message); document.getElementById('code')?.setAttribute('aria-invalid', 'true'); }
 });
 act('resendCode', async (el) => { await api('/auth/start', { method: 'POST', body: { contact: store.sget('ch.contact') } }); toast('Código reenviado'); rerender(); });
-function requireLogin(motivo, next = location.pathname + location.search) {
+function requireLogin(motivo, next = loc().pathname + loc().search) {
   if (S.me) return true;
   store.sset('ch.after', next);
   navigate(`/acceso?motivo=${encodeURIComponent(motivo)}`);
@@ -80,7 +80,7 @@ act('sendMsg', async (f, data) => {
   if (!S.me) {
     store.set(`ch.draft.${key}`, text);
     const name = document.querySelector('[data-pname]')?.dataset.pname || 'esta persona';
-    store.sset('ch.after', location.pathname + location.search);
+    store.sset('ch.after', loc().pathname + loc().search);
     navigate(`/acceso?motivo=${encodeURIComponent(`Entra para enviar tu mensaje a ${name}`)}`);
     return;
   }
@@ -139,7 +139,7 @@ route('/mensajes/:id', async ({ params, query }) => {
     window.scrollTo(0, document.body.scrollHeight);
     const n = r.messages.length;
     const iv = setInterval(async () => {
-      if (!document.getElementById('chatList') || location.pathname !== `/mensajes/${c.id}`) return clearInterval(iv);
+      if (!document.getElementById('chatList') || loc().pathname !== `/mensajes/${c.id}`) return clearInterval(iv);
       try { const r2 = await api(`/conversations/${c.id}`); if (r2.messages.length !== n) { clearInterval(iv); const ta = document.getElementById('msg'); const val = ta?.value; await rerender(); const t2 = document.getElementById('msg'); if (t2 && val) t2.value = val; } } catch {}
     }, 4000);
   } };
@@ -172,8 +172,8 @@ act('chatMenu', (el) => {
     <a class="option" href="/ayuda/nueva"><span class="ic">${icon('help')}</span><span><b>Contactar con soporte</b></span></a>`, { label: 'Opciones de la conversación' });
   p.el.querySelector('[data-x="proposal"]')?.addEventListener('click', () => { p.close(); proposalPanel(conv); });
   p.el.querySelector('[data-x="file"]').addEventListener('click', () => { p.close(); panel(`<h2>Compartir archivos</h2><p>En el chat solo os veis vosotras dos y, si abres una incidencia, el equipo de soporte. Para proteger tu casa, en esta demo no se envían archivos por el chat.</p><p class="small muted" style="margin-top:8px">Si necesitas aportar un documento por un problema, hazlo desde Ayuda: allí solo lo verá soporte.</p><a class="btn secondary block" href="/ayuda/nueva" style="margin-top:12px">Ir a Ayuda</a><button class="btn ghost block" data-close>Cerrar</button>`, { label: 'Archivos' }); });
-  p.el.querySelector('[data-x="report"]')?.addEventListener('click', async () => { const reason = prompt('¿Qué ha ocurrido? (lo verá soporte)'); if (reason == null) return; const r = await api(`/conversations/${conv}/report`, { method: 'POST', body: { reason } }); p.close(); toast(r.message); });
-  p.el.querySelector('[data-x="block"]')?.addEventListener('click', async () => { if (!confirm('¿Bloquear esta conversación?')) return; await api(`/conversations/${conv}/block`, { method: 'POST' }); p.close(); rerender(); });
+  p.el.querySelector('[data-x="report"]')?.addEventListener('click', async () => { const reason = await askText('¿Qué ha ocurrido? (lo verá soporte)'); if (reason == null) return; const r = await api(`/conversations/${conv}/report`, { method: 'POST', body: { reason } }); p.close(); toast(r.message); });
+  p.el.querySelector('[data-x="block"]')?.addEventListener('click', async () => { if (!await confirmDlg('¿Bloquear esta conversación?')) return; await api(`/conversations/${conv}/block`, { method: 'POST' }); p.close(); rerender(); });
 });
 act('unblock', async (el) => { await api(`/conversations/${el.dataset.conv}/block`, { method: 'POST', body: { unblock: true } }); rerender(); });
 function proposalPanel(conv) {
@@ -197,7 +197,7 @@ act('sendSavedProposal', async (el) => {
   try { await api(`/conversations/${el.dataset.conv}/proposals`, { method: 'POST', body: { spec: b.spec, tasks: b.tasks, priorities: b.priorities } }); navigate(`/mensajes/${el.dataset.conv}`, { replace: true }); }
   catch (e) { toast(e.message); }
 });
-act('rejectReq', async (el) => { if (!confirm('¿Rechazar esta propuesta?')) return; await api(`/requests/${el.dataset.id}/reject`, { method: 'POST', body: {} }); rerender(); });
+act('rejectReq', async (el) => { if (!await confirmDlg('¿Rechazar esta propuesta?')) return; await api(`/requests/${el.dataset.id}/reject`, { method: 'POST', body: {} }); rerender(); });
 
 // ───────── Borrador de reserva ─────────
 const booking = () => store.sget('ch.booking');
@@ -409,7 +409,7 @@ route('/solicitudes/:id', async ({ params, query }) => {
     <div class="row section"><a class="btn secondary grow" href="/mensajes/${q.conversationId}">${icon('chat')} Escribir</a>${['enviada', 'contrapropuesta'].includes(q.status) ? `<button class="btn ghost" data-act="withdrawReq" data-id="${q.id}">Retirar solicitud</button>` : ''}</div>${alts}</div>`;
   return { title: 'Tu solicitud', body, backTo: '/reservas' };
 });
-act('withdrawReq', async (el) => { if (!confirm('¿Retirar la solicitud? No se ha cobrado nada.')) return; await api(`/requests/${el.dataset.id}/withdraw`, { method: 'POST' }); rerender(); });
+act('withdrawReq', async (el) => { if (!await confirmDlg('¿Retirar la solicitud? No se ha cobrado nada.')) return; await api(`/requests/${el.dataset.id}/withdraw`, { method: 'POST' }); rerender(); });
 act('acceptCounter', async (el) => {
   const r = await api(`/requests/${el.dataset.id}`);
   let homeId = r.request.homeId, payMethodId = r.payMethod?.id;

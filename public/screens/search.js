@@ -1,5 +1,5 @@
 // Pantallas de quien busca ayuda: búsqueda, resultados, mapa, perfil.
-import { route, act, api, navigate, rerender, render, S, store, esc, icon, logo, avatar, portrait, stars, money, toast, panel, announce, brushUnder, nowMs, goBack, saveFavs, busy, ApiError, errorBlock } from '../core.js';
+import { route, act, api, navigate, rerender, render, S, store, esc, icon, logo, avatar, portrait, stars, money, toast, panel, announce, brushUnder, nowMs, goBack, saveFavs, busy, ApiError, errorBlock, loc } from '../core.js';
 import { CONFIG } from '../shared/config.js';
 import { ZONES, zoneById, zoneLabel, findZones, TASKS, taskById, PRIORITIES, LANGUAGES, distanceKm } from '../shared/catalog.js';
 import { expandSpec, allDatesOfSpec } from '../shared/schedule.js';
@@ -133,11 +133,11 @@ function nextStep(q, cur) {
   return '/buscar';
 }
 function stepBar(label, btn, q, extra = '') {
-  return `<div class="sum"><span class="muted small">${label}</span>${extra}</div><div class="btns"><button class="btn primary" data-act="stepNext" data-next="${esc(nextStep(q, location.pathname))}">${btn}</button></div>`;
+  return `<div class="sum"><span class="muted small">${label}</span>${extra}</div><div class="btns"><button class="btn primary" data-act="stepNext" data-next="${esc(nextStep(q, loc().pathname))}">${btn}</button></div>`;
 }
 act('stepNext', (el) => {
   const d = draft();
-  const p = location.pathname;
+  const p = loc().pathname;
   if (p === '/buscar/zona' && !d.zoneId) { toast('Elige una zona para continuar'); document.getElementById('zq')?.focus(); return; }
   if (p === '/buscar/frecuencia' && !d.freq) { toast('Elige una opción'); return; }
   if (p === '/buscar/frecuencia' && d.freq === 'weekly' && !d.weekly.days.length) { toast('Marca al menos un día de la semana'); return; }
@@ -700,7 +700,7 @@ export function reviewCard(r) {
 }
 act('explainBadge', (el) => panel(`<h2>${esc(el.dataset.t)}</h2><p>${esc(el.dataset.x)}</p><button class="btn secondary block" data-close style="margin-top:16px">Entendido</button>`, { label: el.dataset.t }));
 act('reportReview', (el) => {
-  if (!S.me) return navigate(`/acceso?motivo=${encodeURIComponent('Entra para denunciar contenido')}&next=${encodeURIComponent(location.pathname)}`);
+  if (!S.me) return navigate(`/acceso?motivo=${encodeURIComponent('Entra para denunciar contenido')}&next=${encodeURIComponent(loc().pathname)}`);
   const p = panel(`<h2>Denunciar opinión</h2><p class="small muted">Cuéntanos qué ocurre. Soporte la revisará; no se oculta automáticamente.</p><form data-r><label class="field"><span class="lbl">Motivo</span><select class="input" name="reason"><option>Contiene datos privados</option><option>Es ofensiva</option><option>No corresponde a una visita</option><option>Otro</option></select></label><button class="btn primary block" style="margin-top:16px">Enviar denuncia</button></form>`, { label: 'Denunciar' });
   p.el.querySelector('form').onsubmit = async (e) => { e.preventDefault(); const r = await api(`/reviews/${el.dataset.id}/report`, { method: 'POST', body: { reason: new FormData(e.target).get('reason') } }); p.close(); toast(r.message); };
 });
@@ -804,7 +804,7 @@ route('/guardados', async ({ query }) => {
   return { title: 'Guardados', header: `<header class="appbar"><h1 style="margin-left:12px">Guardados</h1></header>`, body };
 });
 act('cmpToggle', (el) => {
-  const q = new URLSearchParams(location.search);
+  const q = new URLSearchParams(loc().search);
   let cmp = (q.get('comparar') || '').split(',').filter(Boolean);
   if (el.checked) { if (cmp.length >= CONFIG.booking.compareMax) { el.checked = false; toast(`Puedes comparar hasta ${CONFIG.booking.compareMax} personas`); return; } cmp.push(el.value); }
   else cmp = cmp.filter((x) => x !== el.value);

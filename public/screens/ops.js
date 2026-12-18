@@ -1,5 +1,5 @@
 // Soporte y operaciones, selector de cuentas de prueba y reloj de demo.
-import { route, act, api, navigate, rerender, render, S, store, esc, icon, logo, money, toast, panel, setToken, loadMe, statusText, defaultHome } from '../core.js';
+import { route, act, api, navigate, rerender, render, S, store, esc, icon, logo, money, toast, panel, setToken, loadMe, statusText, defaultHome, confirmDlg, askText, loc, SS } from '../core.js';
 import { CONFIG } from '../shared/config.js';
 import { fmtStamp, fmtSlot, fmtTime, localParts, addDays, fmtDateLong, cap } from '../shared/time.js';
 
@@ -21,7 +21,7 @@ act('openDemo', async () => {
       await setToken(out.token, out.user);
       p.close();
       toast(`Has entrado como ${out.user.name.split(' ')[0]} (${out.user.activeMode === 'pro' ? 'profesional' : out.user.activeMode === 'support' ? 'soporte' : 'cliente'})`);
-      const after = location.pathname === '/acceso' ? store.sget('ch.after') : null;
+      const after = loc().pathname === '/acceso' ? store.sget('ch.after') : null;
       store.sdel('ch.after');
       navigate(after || defaultHome());
     } else if (b.dataset.clock) {
@@ -33,10 +33,10 @@ act('openDemo', async () => {
       try { await api('/auth/logout', { method: 'POST' }); } catch {}
       store.del('ch.token'); S.me = null; p.close(); navigate('/buscar');
     } else if (b.dataset.reset) {
-      if (!confirm('¿Restablecer todos los datos de prueba? Se perderán las reservas creadas.')) return;
+      if (!await confirmDlg('¿Restablecer todos los datos de prueba? Se perderán las reservas creadas.')) return;
       await api('/demo/reset', { method: 'POST' });
       store.del('ch.token'); S.me = null; S.offsetMs = 0;
-      sessionStorage.clear();
+      SS.clear();
       const cfg = await api('/config'); S.demo = cfg.demo; S.offsetMs = cfg.demo?.offsetMs || 0;
       p.close(); toast('Demo restablecida'); navigate('/', { replace: true });
     }
@@ -53,7 +53,7 @@ act('demoClock', async (el) => {
 
 // ───────── 39 · Gestión (soporte) ─────────
 const needSupport = () => {
-  if (!S.me) { store.sset('ch.after', location.pathname + location.search); navigate(`/acceso?motivo=${encodeURIComponent('Acceso restringido a soporte')}`); return false; }
+  if (!S.me) { store.sset('ch.after', loc().pathname + loc().search); navigate(`/acceso?motivo=${encodeURIComponent('Acceso restringido a soporte')}`); return false; }
   if (!S.me.roles.includes('support')) return 'denied';
   return true;
 };
@@ -79,8 +79,8 @@ route('/gestion', async ({ query }) => {
   return { title: 'Gestión', body, tabs: 'support', hideBack: true };
 });
 act('opsSearch', (f, d) => navigate(`/gestion?q=${encodeURIComponent(d.q || '')}`, { replace: true }));
-act('opsVerify', async (el) => { const reason = prompt('Motivo de la decisión (queda registrado):'); if (!reason) return; await api(`/admin/profiles/${el.dataset.id}/verify`, { method: 'POST', body: { result: el.dataset.r, reason } }); toast('Decisión registrada'); rerender(); });
-act('opsReport', async (el) => { const reason = prompt('Motivo (queda registrado):'); if (!reason) return; await api(`/admin/reports/${el.dataset.id}/resolve`, { method: 'POST', body: { hide: !!el.dataset.hide, reason } }); toast('Denuncia resuelta'); rerender(); });
+act('opsVerify', async (el) => { const reason = await askText('Motivo de la decisión (queda registrado):'); if (!reason) return; await api(`/admin/profiles/${el.dataset.id}/verify`, { method: 'POST', body: { result: el.dataset.r, reason } }); toast('Decisión registrada'); rerender(); });
+act('opsReport', async (el) => { const reason = await askText('Motivo (queda registrado):'); if (!reason) return; await api(`/admin/reports/${el.dataset.id}/resolve`, { method: 'POST', body: { hide: !!el.dataset.hide, reason } }); toast('Denuncia resuelta'); rerender(); });
 act('refund', (el) => {
   const max = Number(el.dataset.max);
   const p = panel(`<h2>Devolver dinero · ${esc(el.dataset.ref)}</h2><form><label class="field"><span class="lbl">Importe (máximo ${money(max)})</span><input class="input num" type="number" name="amount" step="0.01" min="0.01" max="${(max / 100).toFixed(2)}" value="${(max / 100).toFixed(2)}" required/></label><label class="field"><span class="lbl">Motivo</span><input class="input" name="reason" required placeholder="Ej.: la visita terminó 30 minutos antes"/></label><label class="check"><input type="checkbox" name="confirm" required/> Confirmo la devolución. Se reflejará en el recibo y en los ingresos de la profesional.</label><p class="err" id="refErr"></p><button class="btn primary block" style="margin-top:12px">Devolver</button></form>`, { label: 'Devolver dinero' });
@@ -111,7 +111,7 @@ route('/gestion/incidencias/:id', async ({ params }) => {
   return { title: i.ref, body, backTo: '/gestion', tabs: 'support' };
 });
 act('opsAccess', async (el) => {
-  const reason = prompt('Justifica el acceso (mínimo 10 caracteres). Quedará registrado:');
+  const reason = await askText('Justifica el acceso (mínimo 10 caracteres). Quedará registrado:');
   if (!reason) return;
   try {
     const r = await api(`/admin/incidents/${el.dataset.id}/access`, { method: 'POST', body: { what: el.dataset.what, reason } });

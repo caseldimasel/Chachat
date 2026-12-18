@@ -6,14 +6,15 @@ import { visitBreakdown, sumBreakdowns, fmtMoney } from '../public/shared/money.
 import { localParts, localToMs, addDays, fmtSlot, fmtTime, fmtDayNum, durLabel, weekday, mondayOf, fmtDateLong } from '../public/shared/time.js';
 import { checkSlot, matchProfile, coversZone, rateFor, minFor, priceSlot, changeSentence, busyFor, ACTIVE_VISIT, windowsFor } from './availability.js';
 import { buildSeed, demoNow } from './seed.js';
-import { uid } from './db.js';
+import { uid } from './uid.js';
+import { fromBase64, toBase64, utf8, concat } from './bytes.js';
 import { receiptPdf } from './pdf.js';
 
 export class HttpError extends Error {
   constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; }
 }
 const fail = (s, m, e) => { throw new HttpError(s, m, e); };
-const demoAllowed = () => CONFIG.demo.enabled && process.env.NODE_ENV !== 'production';
+const demoAllowed = () => CONFIG.demo.enabled && (typeof process === 'undefined' || process.env?.NODE_ENV !== 'production');
 const ref = (p) => `${p}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
 
 // ───────────────────────── utilidades de dominio ─────────────────────────
@@ -326,22 +327,22 @@ export function stripJpegMetadata(buf) {
     if (buf[i] !== 0xff) break;
     const marker = buf[i + 1];
     if (marker === 0xda) { out.push(buf.subarray(i)); break; }
-    const len = buf.readUInt16BE(i + 2);
+    const len = (buf[i + 2] << 8) | buf[i + 3];
     const isMeta = marker === 0xe1 || marker === 0xed || marker === 0xe2 && false; // APP1 (EXIF/XMP, incluye GPS) y APP13 (IPTC)
     if (!isMeta) out.push(buf.subarray(i, i + 2 + len));
     i += 2 + len;
   }
-  return Buffer.concat(out);
+  return concat(out);
 }
 function parseFile(f) {
   const m = /^data:([\w/+.-]+);base64,(.*)$/.exec(f.dataUrl || '');
   if (!m) fail(400, `«${f.name}» no se ha podido leer`);
   const type = m[1];
   if (!ALLOWED[type]) fail(400, `«${f.name}»: solo se admiten JPG, PNG o PDF`);
-  let buf = Buffer.from(m[2], 'base64');
+  let buf = fromBase64(m[2]);
   if (buf.length > ALLOWED[type]) fail(400, `«${f.name}» supera el tamaño máximo (${ALLOWED[type] / 1e6} MB)`);
   if (type === 'image/jpeg') buf = stripJpegMetadata(buf);
-  return { id: uid('file'), name: String(f.name || 'archivo').slice(0, 80), type, size: buf.length, data: buf.toString('base64') };
+  return { id: uid('file'), name: String(f.name || 'archivo').slice(0, 80), type, size: buf.length, data: toBase64(buf) };
 }
 
 // ───────────────────────── rutas ─────────────────────────
@@ -1146,7 +1147,7 @@ route('POST', '/api/incidents/:id/messages', (c) => {
 route('GET', '/api/incidents/:id/files/:fid', (c) => {
   const i = incFor(c);
   const f = i.files.find((x) => x.id === c.params.fid) || fail(404, 'Archivo no encontrado');
-  return { __raw: Buffer.from(f.data, 'base64'), type: f.type, filename: f.name };
+  return { __raw: fromBase64(f.data), type: f.type, filename: f.name };
 }, { allowQueryToken: true });
 
 // ── Avisos
@@ -1434,7 +1435,7 @@ route('GET', '/api/continuity/:id/summary', (c) => {
   const p = profileOf(c.db, ct.profileId);
   const rows = Object.entries(v.terms.days).map(([d, x]) => `<tr><td>${['', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'][d]}</td><td>${fmtTime(x.start)}–${fmtTime(x.end)}</td></tr>`).join('');
   const html = `<!doctype html><meta charset="utf-8"><title>BORRADOR · Propuesta de condiciones ${ct.ref}</title><style>body{font-family:system-ui;max-width:640px;margin:40px auto;color:#32152A}h1{color:#C2185B}.b{border:3px solid #C2185B;color:#C2185B;padding:6px 12px;display:inline-block;font-weight:800;transform:rotate(-3deg)}td{padding:4px 12px;border-bottom:1px solid #eee}</style><p class="b">BORRADOR · SIN VALOR CONTRACTUAL</p><h1>Propuesta de condiciones · v${v.v}</h1><p>Referencia ${ct.ref} · ${CONFIG.brand.name} (${CONFIG.demo.label})</p><p><b>Partes:</b> ${firstName(c.db, ct.clientId)} (hogar) y ${proName(p)} (profesional)</p><p><b>Incorporación:</b> ${fmtDateLong(v.terms.startDate)}</p><table>${rows}</table><p><b>Horas semanales:</b> ${weeklyMinutes(v.terms) / 60} h</p><p><b>Tareas:</b> ${v.terms.tasks.map((t) => taskById(t)?.name).join(', ')}</p><p><b>Remuneración propuesta:</b> ${fmtMoney(v.terms.payCents)} por ${v.terms.payUnit}</p><p><b>Flexibilidad:</b> ${v.terms.flexible ? 'Sí' : 'No'}</p><p><b>Estado:</b> ${ct.status === 'pendiente_formalizacion' ? 'Acuerdo preliminar · Pendiente de formalización' : 'En revisión'}</p><p style="color:#6b4a5f">Este documento es un resumen preliminar. No sustituye a un contrato ni a los trámites que correspondan según el país y el modelo de relación, que están pendientes de definir.</p>`;
-  return { __raw: Buffer.from(html, 'utf8'), type: 'text/html; charset=utf-8', filename: `borrador-${ct.ref}.html` };
+  return { __raw: utf8(html), type: 'text/html; charset=utf-8', filename: `borrador-${ct.ref}.html` };
 }, { allowQueryToken: true });
 
 // ── Operaciones (soporte)
