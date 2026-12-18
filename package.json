@@ -1,0 +1,15 @@
+{
+  "name": "chachat",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Chachat · prototipo navegable de servicios a domicilio (demo con datos ficticios)",
+  "scripts": {
+    "start": "node server/index.js",
+    "reset": "node server/index.js --reset-only",
+    "test": "node --test tests/",
+    "capturas": "node scripts/screenshots.mjs",
+    "e2e": "node scripts/e2e.mjs"
+  },
+  "engines": { "node": ">=20" }
+}

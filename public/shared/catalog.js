@@ -1,0 +1,52 @@
+// Catálogo de zonas públicas de referencia y tareas. Las coordenadas son puntos
+// públicos aproximados (centro del barrio), nunca domicilios.
+export const ZONES = [
+  { id: 'chamberi', name: 'Chamberí', city: 'Madrid', kind: 'barrio', cps: ['28010', '28003', '28015'], lat: 40.4340, lng: -3.7030 },
+  { id: 'malasana', name: 'Malasaña', city: 'Madrid', kind: 'barrio', cps: ['28004'], lat: 40.4262, lng: -3.7052 },
+  { id: 'arguelles', name: 'Argüelles', city: 'Madrid', kind: 'barrio', cps: ['28008'], lat: 40.4300, lng: -3.7180 },
+  { id: 'salamanca', name: 'Salamanca', city: 'Madrid', kind: 'barrio', cps: ['28001', '28006'], lat: 40.4290, lng: -3.6780 },
+  { id: 'retiro', name: 'Retiro', city: 'Madrid', kind: 'barrio', cps: ['28009', '28007'], lat: 40.4110, lng: -3.6760 },
+  { id: 'chamartin', name: 'Chamartín', city: 'Madrid', kind: 'barrio', cps: ['28002', '28016'], lat: 40.4580, lng: -3.6770 },
+  { id: 'tetuan', name: 'Tetuán', city: 'Madrid', kind: 'barrio', cps: ['28020', '28039'], lat: 40.4600, lng: -3.6980 },
+  { id: 'lavapies', name: 'Lavapiés', city: 'Madrid', kind: 'barrio', cps: ['28012'], lat: 40.4085, lng: -3.7010 },
+  { id: 'arganzuela', name: 'Arganzuela', city: 'Madrid', kind: 'barrio', cps: ['28045', '28005'], lat: 40.3980, lng: -3.6960 },
+  { id: 'centro-mad', name: 'Centro', city: 'Madrid', kind: 'barrio', cps: ['28013'], lat: 40.4168, lng: -3.7038 },
+  { id: 'centro-alc', name: 'Centro', city: 'Alcobendas', kind: 'barrio', cps: ['28100'], lat: 40.5410, lng: -3.6370 },
+  { id: 'pozuelo', name: 'Pozuelo de Alarcón', city: 'Pozuelo de Alarcón', kind: 'municipio', cps: ['28223', '28224'], lat: 40.4350, lng: -3.8140 },
+];
+
+export const zoneById = (id) => ZONES.find((z) => z.id === id);
+export const zoneLabel = (z) => (z ? (z.kind === 'municipio' ? z.name : `${z.name}, ${z.city}`) : '');
+
+export function findZones(q) {
+  const n = norm(q);
+  if (!n) return [];
+  return ZONES.filter((z) => norm(z.name).includes(n) || norm(z.city).includes(n) || z.cps.some((cp) => cp.startsWith(n)));
+}
+
+export function norm(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+}
+
+export function distanceKm(a, b) {
+  const R = 6371;
+  const toR = (d) => (d * Math.PI) / 180;
+  const dLat = toR(b.lat - a.lat);
+  const dLng = toR(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toR(a.lat)) * Math.cos(toR(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+export const TASKS = [
+  { id: 'habitual', name: 'Limpieza habitual', short: 'Limpieza', icon: 'broom', includes: ['Suelos (barrer y fregar)', 'Polvo de superficies a mano', 'Superficies de cocina', 'Baño: lavabo, inodoro y ducha'], excludes: ['Interior del horno (se solicita específicamente)', 'Interior de armarios', 'Cristales exteriores'] },
+  { id: 'fondo', name: 'Limpieza a fondo', short: 'A fondo', icon: 'sparkle', includes: ['Todo lo de la limpieza habitual', 'Azulejos y juntas', 'Interior de electrodomésticos si se acuerda', 'Rodapiés y puertas'], excludes: ['Fachadas y zonas en altura', 'Tapicerías con máquina'] },
+  { id: 'plancha', name: 'Plancha', short: 'Plancha', icon: 'iron', includes: ['Planchado de ropa', 'Doblado y colocación'], excludes: ['Prendas delicadas sin indicaciones', 'Tintorería'] },
+  { id: 'colada', name: 'Colada', short: 'Colada', icon: 'shirt', includes: ['Poner y tender lavadoras', 'Recoger ropa seca'], excludes: ['Lavado a mano de prendas delicadas'] },
+  { id: 'orden', name: 'Orden', short: 'Orden', icon: 'box', includes: ['Ordenar zonas comunes', 'Armarios a la vista', 'Recoger juguetes y objetos'], excludes: ['Mudanzas y cargas pesadas'] },
+  { id: 'cristales', name: 'Cristales accesibles', short: 'Cristales', icon: 'window', includes: ['Cristales interiores', 'Ventanas accesibles desde dentro sin riesgo'], excludes: ['Cristales exteriores en altura', 'Escaleras de más de dos peldaños'] },
+];
+export const taskById = (id) => TASKS.find((t) => t.id === id);
+
+export const PRIORITIES = ['Baño', 'Cocina', 'Suelos', 'Polvo', 'Dormitorios', 'Plancha', 'Cristales', 'Orden'];
+
+export const LANGUAGES = ['Español', 'Inglés', 'Francés', 'Portugués', 'Rumano', 'Árabe', 'Tagalo'];
