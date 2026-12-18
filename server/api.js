@@ -373,6 +373,8 @@ route('POST', '/api/auth/start', (c) => {
   return { ok: true, resendInSec: 30, demoCode: demoAllowed() ? CONFIG.demo.code : undefined, note: 'Demo: no se envían SMS ni correos reales.' };
 });
 route('POST', '/api/auth/verify', (c) => {
+  // Sin proveedor de SMS/correo integrado, el código fijo solo existe en la demo.
+  if (!demoAllowed()) fail(503, 'El acceso por código está pendiente de integrar con un proveedor de SMS o correo.');
   const contact = String(c.body.contact || '').trim().toLowerCase();
   if (String(c.body.code || '').replace(/\D/g, '') !== CONFIG.demo.code) fail(400, 'El código no es correcto. Revísalo o pide uno nuevo.');
   let u = c.db.users.find((x) => x.contact === contact);

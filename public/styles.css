@@ -91,7 +91,7 @@ svg.i.sm { width: 18px; height: 18px; }
 .sheet-row .ic { width: 40px; height: 40px; border-radius: 12px; background: var(--petalo); color: var(--frambuesa); display: grid; place-items: center; flex: none; }
 .sheet-row .lbl { font-size: 13px; color: var(--ciruela-suave); font-weight: 700; }
 .sheet-row .val { font-size: 17px; font-weight: 800; }
-.sheet-row .val.empty { color: var(--ciruela-suave); font-weight: 700; }
+.sheet-row .val.is-empty { color: var(--ciruela-suave); font-weight: 700; }
 .sheet-row .chev { margin-left: auto; color: var(--ciruela-suave); }
 
 /* Botones */
@@ -341,3 +341,5 @@ details.disc > .in { padding: 0 16px 16px; }
 .seg > * { flex: 0 0 auto; }
 @media (max-width: 340px) { .seg button, .seg a { padding: 0 10px; font-size: 14px; } }
 main:focus { outline: none; }
+.sheet-row .grow br { display: none; }
+.sheet-row .lbl, .sheet-row .val { display: block; }
