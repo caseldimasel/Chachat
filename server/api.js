@@ -43,8 +43,8 @@ function badges(p) {
   const v = p.verifications || {};
   const out = [];
   if (v.contact === 'valida') out.push({ id: 'contact', label: 'Contacto confirmado', explain: 'Ha confirmado su teléfono y correo con un código.' });
-  if (v.identity === 'valida') out.push({ id: 'identity', label: 'Identidad comprobada', explain: 'Un proveedor ha comprobado su documento de identidad. En esta demo la comprobación es simulada.' });
-  if (v.payout === 'valida') out.push({ id: 'payout', label: 'Cobros configurados', explain: 'Tiene un método de cobro validado por el proveedor de pagos (simulado en la demo).' });
+  if (v.identity === 'valida') out.push({ id: 'identity', label: v.simulated ? 'Identidad comprobada (simulada)' : 'Identidad comprobada', explain: 'Un proveedor ha comprobado su documento de identidad. En esta demo la comprobación es simulada.' });
+  if (v.payout === 'valida') out.push({ id: 'payout', label: v.simulated ? 'Cobros configurados (simulado)' : 'Cobros configurados', explain: 'Tiene un método de cobro validado por el proveedor de pagos (simulado en la demo).' });
   return out;
 }
 export function publicProfile(db, p, { full = false } = {}) {

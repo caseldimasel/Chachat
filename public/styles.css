@@ -332,3 +332,8 @@ details.disc > .in { padding: 0 16px 16px; }
 .skip{position:absolute;left:-999px;top:8px;z-index:100;background:#fff;color:var(--frambuesa);padding:10px 14px;border-radius:12px;font-weight:800}
 .skip:focus{left:8px}
 .boot{min-height:100vh;background:var(--frambuesa)}
+/* Barra de acción con tres botones: la acción principal ocupa una fila propia */
+.action-bar .btns:has(> :nth-child(3)) { flex-wrap: wrap; }
+.action-bar .btns:has(> :nth-child(3)) > .btn.primary { flex: 1 1 100%; order: -1; }
+.action-bar .btns:has(> :nth-child(3)) > .btn.secondary { flex: 1 1 0; }
+.action-bar .btns .btn { min-width: 0; }

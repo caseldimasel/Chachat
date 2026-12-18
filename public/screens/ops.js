@@ -21,7 +21,9 @@ act('openDemo', async () => {
       await setToken(out.token, out.user);
       p.close();
       toast(`Has entrado como ${out.user.name.split(' ')[0]} (${out.user.activeMode === 'pro' ? 'profesional' : out.user.activeMode === 'support' ? 'soporte' : 'cliente'})`);
-      navigate(defaultHome());
+      const after = location.pathname === '/acceso' ? store.sget('ch.after') : null;
+      store.sdel('ch.after');
+      navigate(after || defaultHome());
     } else if (b.dataset.clock) {
       try {
         const out = await api('/demo/clock', { method: 'POST', body: b.dataset.clock === 'reset' ? { reset: true } : { advanceMin: Number(b.dataset.clock) } });

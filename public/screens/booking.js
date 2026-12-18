@@ -234,7 +234,7 @@ route('/reservar/hogar', async () => {
       <div id="homeErr"></div>
       <button class="btn primary block" style="margin-top:12px">Guardar esta dirección</button></form>` : h ? `<div class="card flat" style="margin-top:12px"><p class="small bold">Antes de confirmar, ${esc(m.firstName)} verá:</p><ul class="small" style="margin:6px 0 0;padding-left:20px"><li>Barrio: ${esc(h.zone)}</li><li>Ascensor: ${h.lift ? 'sí' : 'no'}</li><li>Mascotas: ${esc(h.pets || 'no hay')}</li><li>Productos: ${b.details?.products === 'profesional' ? 'los trae ella' : 'los pones tú'}</li><li>Desplazamiento estimado: no disponible en la demo</li></ul><p class="small muted" style="margin-top:6px">No verá la dirección ni las instrucciones de acceso hasta que la visita esté confirmada.</p></div>` : ''}
   </div>`;
-  return { title: 'Dónde', body, actionBar: bookingBar(b, m, `<button class="btn primary" data-act="homeNext" ${sel === 'new' ? 'disabled' : ''}>Continuar</button>`) };
+  return { title: 'Dónde', body, actionBar: bookingBar(b, m, `<button class="btn primary" data-act="homeNext" data-home="${esc(sel)}" ${sel === 'new' ? 'disabled' : ''}>Continuar</button>`) };
 });
 act('pickHome', (el) => { const b = booking(); b.homeId = el.dataset.id === 'new' ? null : el.dataset.id; if (el.dataset.id === 'new') b.homeId = 'new'; saveBooking(b); rerender(); });
 act('saveHome', async (f, data) => {
@@ -247,7 +247,7 @@ act('saveHome', async (f, data) => {
     if (e.data.field) f.querySelector(`[name="${e.data.field}"]`)?.setAttribute('aria-invalid', 'true');
   }
 });
-act('homeNext', () => { const b = booking(); if (!b.homeId || b.homeId === 'new') return toast('Elige o guarda una dirección'); navigate('/reservar/resumen'); });
+act('homeNext', (el) => { const b = booking(); if ((!b.homeId || b.homeId === 'new') && el.dataset.home !== 'new') { b.homeId = el.dataset.home; saveBooking(b); } if (!b.homeId || b.homeId === 'new') return toast('Elige o guarda una dirección'); navigate('/reservar/resumen'); });
 
 // ───────── 16 · Revisar solicitud ─────────
 route('/reservar/resumen', async () => {
@@ -282,7 +282,7 @@ route('/reservar/resumen', async () => {
       <p class="small">${esc(b.tasks.map((t) => taskById(t)?.name).join(', '))}</p>${prios.length ? `<ol class="small" style="margin:4px 0 0;padding-left:20px">${prios.map((p) => `<li>${esc(p)}</li>`).join('')}</ol>` : ''}
       <hr><div class="row between"><p class="bold">Dónde</p><a class="small" href="/reservar/hogar">Editar</a></div><p class="small">${esc(home?.alias || '')} · ${esc(home?.zone || '')}${home?.pets ? ` · ${esc(home.pets)}` : ''} · ${b.details?.products === 'profesional' ? 'Productos de la profesional' : 'Productos del hogar'}</p>
       <hr><div class="row between"><p class="bold">Cuándo</p><a class="small" href="/buscar/cuando?next=/reservar/resumen" data-act="editWhen">Editar</a></div>
-      ${isSeries ? `<p class="small">${esc(daysLabel(b.spec.days))} · ${fmtTime(s0.start)}–${fmtTime(s0.start + s0.dur)} · desde el ${esc(fmtDateLong(b.spec.startDate))}${b.spec.continuous ? ' · bloque renovable de 4 semanas' : ''}</p>
+      ${isSeries ? `<p class="small">${esc(daysLabel(b.spec.days))} · ${fmtTime(s0.start)}–${fmtTime(s0.start + s0.dur)} · desde el ${esc(fmtDateLong(b.spec.startDate))}${b.spec.continuous ? ' · bloque renovable de 4 semanas' : ''}</p>${Object.entries(b.spec.overrides || {}).map(([dt, o]) => `<p class="small badge-warn">${esc(fmtDayNum(dt))}: de ${fmtTime(o.start)} a ${fmtTime(o.start + o.dur)} (cambio que has aceptado)</p>`).join('')}
         <details style="margin-top:6px" ${removedCount ? 'open' : ''}><summary class="bold small" style="cursor:pointer;min-height:44px;color:var(--frambuesa);display:flex;align-items:center">Ver las ${ok.length} visitas</summary><ul style="list-style:none;padding:0;margin:0">${m.per.map((x) => `<li class="row between" style="padding:6px 0;border-bottom:1px solid var(--linea)"><span class="small ${x.ok ? '' : 'muted'}">${esc(fmtSlot(x))}${isHoliday(x.date) ? ' <span class="chip warn xs">Festivo</span>' : ''}</span><span class="row"><span class="small num bold">${money(x.totalCents)}</span><button class="icon-btn" data-act="removeDate" data-date="${x.date}" aria-label="Quitar ${esc(fmtDayNum(x.date))}">${icon('close')}</button></span></li>`).join('')}</ul>${removedCount ? `<p class="small muted" style="margin-top:6px">Has quitado ${removedCount} ${removedCount === 1 ? 'fecha' : 'fechas'}. <button class="link-btn small" data-act="restoreDates">Recuperar</button></p>` : ''}</details>` : `<p class="small">${esc(fmtSlot(s0))}</p>`}
       <hr><p class="bold">Qué queda fuera</p><p class="small muted">${esc(excludes.join('; '))}.</p>
       <hr><p class="bold">Condiciones</p><p class="small">${esc(CONFIG.cancellation.text)} ${esc(m.firstName)} tiene ${CONFIG.booking.requestExpiryHours} h para responder.</p>
@@ -597,6 +597,7 @@ route('/visitas/:id', async ({ params }) => {
     ${v.tasksDone?.length || v.tasksPending?.length ? `<div class="section"><h2 class="h3">Tareas</h2>${(v.tasksDone || []).map((t) => `<p class="small badge-ok">${icon('check', 'sm')} ${esc(t)}</p>`).join('')}${(v.tasksPending || []).map((t) => `<p class="small badge-warn">Pendiente: ${esc(t)}</p>`).join('')}</div>` : ''}
     <div class="row section"><a class="btn soft grow" href="/mensajes/${r.request.conversationId}">${icon('chat')} Escribir</a><a class="btn soft grow" href="/ayuda/nueva?visita=${v.id}">${icon('help')} Ayuda</a></div>
     ${isPro ? '' : `<a class="small" href="/reservas/${r.request.id}">Ver la reserva completa</a>`}
+    ${S.demo && ['confirmada', 'en_curso'].includes(v.status) ? `<div class="card flat section" style="border:1px dashed var(--ciruela-suave)"><p class="xs bold">${esc(CONFIG.demo.label)} · Reloj de prueba</p><p class="xs muted">Solo para probar el recorrido. El reloj solo avanza.</p><div class="row wrap" style="margin-top:8px"><button class="btn soft sm" data-act="demoClock" data-id="${v.id}" data-phase="before">45 min antes</button><button class="btn soft sm" data-act="demoClock" data-id="${v.id}" data-phase="start">Hora de inicio</button><button class="btn soft sm" data-act="demoClock" data-id="${v.id}" data-phase="end">Hora de fin</button></div></div>` : ''}
   </div>`;
   return { title: 'Visita', body, backTo: isPro ? '/profesional/hoy' : '/reservas' };
 });
