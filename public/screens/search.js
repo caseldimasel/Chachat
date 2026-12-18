@@ -96,7 +96,7 @@ route('/buscar', async () => {
   try { people = (await api(`/featured?limit=6${d.zoneId ? `&zone=${d.zoneId}` : ''}`)).profiles; } catch {}
   const sec = homeUI.open;
   const whereV = d.zoneId ? esc(zoneById(d.zoneId).name) : '';
-  const whenV = isWeekly ? `Cada semana · ${esc(daysLabel(d.weekly.days))}${selStart != null ? ` · ${fmtTime(selStart)}` : ''}` : selDate ? `${esc(cap(dayShortByIdx(weekday(selDate))))} ${parseDate(selDate).d} ${MES[parseDate(selDate).m - 1]}${selStart != null ? ` · ${fmtTime(selStart)}` : ''}` : '';
+  const whenV = isWeekly ? `${esc(daysLabel(d.weekly.days))} · ${fmtTime(d.weekly.start)} · ${esc(PERIODS.find(([v]) => v === periodOf(d.weekly))[1].toLowerCase())}` : d.freq === 'weekly' ? 'Cada semana: elige los días' : selDate ? `${esc(cap(dayShortByIdx(weekday(selDate))))} ${parseDate(selDate).d} ${MES[parseDate(selDate).m - 1]}${selStart != null ? ` · ${fmtTime(selStart)}` : ''}` : '';
   const row = (k, label, value, ph) => `<button class="sr ${sec === k ? 'on' : ''}" data-act="homeSec" data-s="${k}" aria-expanded="${sec === k}"><span class="k">${label}</span><span class="v ${value ? '' : 'ph'}">${value || ph}</span></button>`;
   let panelHtml = '';
   if (sec === 'where') {
@@ -105,10 +105,16 @@ route('/buscar', async () => {
     panelHtml = `<div class="sp"><input class="input big" id="hz" placeholder="Barrio o código postal" value="${esc(q)}" data-input="homeZoneQ" autocomplete="off" aria-label="Barrio o código postal"/>
       <div class="zl" id="hzl">${zoneList(list)}</div></div>`;
   } else if (sec === 'when') {
-    panelHtml = `<div class="sp">${isWeekly ? `<p class="bold">Cada semana: ${esc(daysLabel(d.weekly.days))}</p><a class="small" href="/buscar/frecuencia?next=%2Fbuscar">Cambiar días</a> · <button class="link-btn small" data-act="homeOnce">Mejor un solo día</button>`
-      : calendarHtml(homeUI.month || (selDate || addDays(todayStr(), 1)).slice(0, 7), selDate, { min: addDays(todayStr(), 1), max: addDays(todayStr(), 60), act: 'homeDay', nav: 'homeCal' })}
-      <label class="field"><span class="lbl">Hora de llegada</span><select class="input big" data-change="homeStart">${selStart == null ? '<option value="">Elige la hora</option>' : ''}${Array.from({ length: 23 }, (_, k) => 480 + k * 30).map((t) => `<option value="${t}" ${selStart === t ? 'selected' : ''}>${fmtTime(t)}</option>`).join('')}</select></label>
-      ${isWeekly ? '' : '<a class="small" href="/buscar/frecuencia?next=%2Fbuscar" style="display:inline-block;margin-top:10px">¿Cada semana?</a>'}</div>`;
+    const weekly = d.freq === 'weekly';
+    const w = d.weekly;
+    const hourSel = (cur) => `<label class="field"><span class="lbl">Hora de llegada</span><select class="input big" data-change="homeStart">${cur == null ? '<option value="">Elige la hora</option>' : ''}${Array.from({ length: 23 }, (_, k) => 480 + k * 30).map((t) => `<option value="${t}" ${cur === t ? 'selected' : ''}>${fmtTime(t)}</option>`).join('')}</select></label>`;
+    panelHtml = `<div class="sp"><div class="seg2" role="group" aria-label="Frecuencia"><button class="${weekly ? '' : 'on'}" aria-pressed="${!weekly}" data-act="homeMode" data-v="once">Un día</button><button class="${weekly ? 'on' : ''}" aria-pressed="${weekly}" data-act="homeMode" data-v="weekly">Cada semana</button></div>
+      ${weekly ? `<p class="lbl bold" style="margin-top:14px">¿Qué días?</p><div class="wd" role="group" aria-label="Días de la semana">${[1, 2, 3, 4, 5, 6, 7].map((n) => `<button class="${w.days.includes(n) ? 'on' : ''}" aria-pressed="${w.days.includes(n)}" aria-label="${dayNameByIdx(n)}" data-act="homeWd" data-v="${n}">${DAY_INITIALS[n - 1]}</button>`).join('')}</div>
+        ${hourSel(w.start)}
+        <div class="row" style="gap:8px"><label class="field grow"><span class="lbl">Empieza</span><select class="input big" data-change="homeWeekStart">${upcomingWeeks().map((m) => `<option value="${m}" ${w.startDate === m ? 'selected' : ''}>${esc(weekLabel(m))}</option>`).join('')}</select></label>
+        <label class="field grow"><span class="lbl">Durante</span><select class="input big" data-change="homePeriod">${PERIODS.map(([v, l]) => `<option value="${v}" ${periodOf(w) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+        <label class="field"><span class="lbl">¿Cada cuánto?</span><select class="input big" data-change="homeInterval"><option value="1" ${w.interval !== 2 ? 'selected' : ''}>Todas las semanas</option><option value="2" ${w.interval === 2 ? 'selected' : ''}>Una semana sí y otra no</option></select></label>`
+      : `${calendarHtml(homeUI.month || (selDate || addDays(todayStr(), 1)).slice(0, 7), selDate, { min: addDays(todayStr(), 1), max: addDays(todayStr(), 60), act: 'homeDay', nav: 'homeCal' })}${hourSel(selStart)}`}</div>`;
   } else if (sec === 'dur') {
     panelHtml = `<div class="sp"><div class="stepper" role="group" aria-label="Horas"><button class="pick" data-act="homeDur" data-d="-30" aria-label="Menos tiempo" ${selDur <= 60 ? 'disabled' : ''}>${icon('minus')}</button><b class="num">${durLabel(selDur)}</b><button class="pick" data-act="homeDur" data-d="30" aria-label="Más tiempo" ${selDur >= 480 ? 'disabled' : ''}>${icon('plus')}</button></div>
       <p class="small muted center" style="margin-top:8px">Pagas solo el tiempo real</p></div>`;
@@ -150,8 +156,17 @@ act('homeZoneQ', (el) => { homeUI.q = el.value; const l = document.getElementByI
 act('homePickZone', (el) => { const d = draft(); d.zoneId = el.dataset.zone; saveDraft(d); homeUI.q = ''; homeUI.open = d.freq === 'once' && d.once.date ? null : 'when'; rerender(); });
 act('homeCal', (el) => { homeUI.month = el.dataset.m; rerender(); });
 act('homeDay', (el) => { const d = draft(); d.freq = 'once'; d.explore = false; d.once = { ...d.once, date: el.dataset.date }; saveDraft(d); rerender(); });
+const PERIODS = [['4', '1 mes'], ['8', '2 meses'], ['12', '3 meses'], ['cont', 'Sin fecha final']];
+const periodOf = (w) => (w.continuous ? 'cont' : String(w.weeks));
+function upcomingWeeks() { const t = addDays(todayStr(), 1); const m0 = mondayOf(t); return [t, ...Array.from({ length: 7 }, (_, k) => addDays(m0, (k + 1) * 7))]; }
+function weekLabel(m) { const t = addDays(todayStr(), 1); return m <= t ? 'Esta semana' : m === addDays(mondayOf(t), 7) ? 'La semana que viene' : `Semana del ${parseDate(m).d} ${MES[parseDate(m).m - 1]}`; }
+act('homeMode', (el) => { const d = draft(); d.freq = el.dataset.v; d.explore = false; if (d.freq === 'weekly') { if (!d.weekly.startDate || d.weekly.startDate < mondayOf(addDays(todayStr(), 1))) d.weekly.startDate = upcomingWeeks()[0]; d.weekly.dur = d.weekly.dur || d.once.dur || 120; } saveDraft(d); rerender(); });
+act('homeWd', (el) => { const d = draft(); const n = Number(el.dataset.v); const w = d.weekly; w.days = w.days.includes(n) ? w.days.filter((x) => x !== n) : [...w.days, n].sort(); w.custom = false; saveDraft(d); rerender(); });
+act('homeWeekStart', (el) => { const d = draft(); d.weekly.startDate = el.value; saveDraft(d); rerender(); });
+act('homePeriod', (el) => { const d = draft(); if (el.value === 'cont') d.weekly.continuous = true; else { d.weekly.continuous = false; d.weekly.weeks = Number(el.value); } saveDraft(d); rerender(); });
+act('homeInterval', (el) => { const d = draft(); d.weekly.interval = Number(el.value); saveDraft(d); rerender(); });
 act('homeOnce', () => { const d = draft(); d.freq = 'once'; d.once = { ...d.once, date: null }; saveDraft(d); rerender(); });
-act('homeStart', (el) => { const d = draft(); const t = Number(el.value); if (!el.value) return; if (d.freq === 'weekly') d.weekly.start = t; else { d.freq = 'once'; d.once = { ...d.once, start: t }; } saveDraft(d); if (d.freq === 'weekly' || d.once.date) homeUI.open = 'dur'; rerender(); });
+act('homeStart', (el) => { const d = draft(); const t = Number(el.value); if (!el.value) return; if (d.freq === 'weekly') d.weekly.start = t; else { d.freq = 'once'; d.once = { ...d.once, start: t }; } saveDraft(d); if (d.freq !== 'weekly' && d.once.date) homeUI.open = 'dur'; rerender(); });
 act('homeDur', (el) => { const d = draft(); const k = d.freq === 'weekly' ? d.weekly : d.once; k.dur = Math.min(480, Math.max(60, (k.dur || 120) + Number(el.dataset.d))); saveDraft(d); rerender(); });
 act('homeGo', () => {
   const d = draft();
@@ -186,7 +201,7 @@ export function calendarHtml(ym, sel, { min, max, act: a, nav, attr, dayState } 
 export function personCard(p) {
   const r = p.stats?.avg ? `<span class="stars num">★ ${(Math.round(p.stats.avg * 10) / 10).toFixed(1).replace('.', ',')} <span class="muted">(${p.stats.reviewCount})</span></span>` : '<span class="chip new xs">Nueva</span>';
   return `<article class="person" aria-labelledby="pp-${p.id}"><a class="ph" href="/p/${p.id}" tabindex="-1" aria-hidden="true">${portrait(p, 0)}</a>
-    <div class="info"><h3 id="pp-${p.id}"><a href="/p/${p.id}">${esc(p.firstName)}</a></h3>${r}<p class="small muted">${esc(p.areas.map((a) => a.name).slice(0, 2).join(' · '))}</p><p class="small"><b class="num">${money(p.rateCents)}</b> la hora</p></div>
+    <div class="info"><h3 id="pp-${p.id}"><a href="/p/${p.id}">${esc(p.firstName)}</a></h3>${r}<p class="small muted">${esc(p.areas.map((a) => a.name).slice(0, 2).join(' · '))}</p><p class="small"><b class="num">${money(p.rateCents)}</b> la hora</p>${p.acceptsSeries ? `<p class="xs" style="color:var(--marca);font-weight:700">${icon('calendar', 'sm')} ${p.acceptsStable ? 'Cada semana o trabajo fijo' : 'También cada semana'}</p>` : ''}</div>
     <a class="btn primary sm block" href="/mensajes/nuevo?p=${p.id}">${icon('chat', 'sm')} Escribir a ${esc(p.firstName)}</a></article>`;
 }
 act('exploreNoDate', () => {
@@ -468,7 +483,9 @@ export function proCard(c, d, { compact = false } = {}) {
   } else fit = '<span class="muted">Sin huecos en las próximas tres semanas.</span>';
   const rate = `<span class="nowrap">${money(c.rateCents)}/h</span>`;
   const price = cov
-    ? `<b class="num">${money(c.perVisitCents)}</b> por visita · ${n > 1 ? `<span class="num">${d && d.freq === 'weekly' && d.weekly?.days?.length > 1 && !d.weekly.custom ? `${money(c.perVisitCents * d.weekly.days.length)} por semana · ` : ''}${n} visitas · ${money(c.totalCents)}</span>` : rate}`
+    ? `<b class="num">${money(c.perVisitCents)}</b> por visita · ${n > 1 ? (d && d.freq === 'weekly' && d.weekly?.days?.length && !d.weekly.custom
+      ? `<span class="num">unos ${money(Math.round(c.perVisitCents * d.weekly.days.length * 4.33 / (d.weekly.interval || 1) / 100) * 100)} al mes</span>`
+      : `<span class="num">${n} visitas · ${money(c.totalCents)}</span>`) : rate}`
     : `<b class="num">${money(c.perVisitCents)}</b> por ${durShort(c.perVisitDur)} · ${rate}`;
   const where = (c.zone?.label || '').replace(/^Trabaja en /, '');
   const exp = c.experienceYears ? `${c.experienceYears} ${c.experienceYears === 1 ? 'año' : 'años'} de experiencia` : '';

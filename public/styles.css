@@ -552,3 +552,10 @@ details.more[open] > summary::after { content: '−'; }
   .person .info { align-self: start; }
   .person .btn { align-self: end; margin-top: 0; }
 }
+.seg2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--superficie); border-radius: 14px; padding: 4px; }
+.seg2 button { min-height: 46px; border: 0; border-radius: 11px; background: none; font-weight: 700; font-size: 16px; color: var(--apoyo); cursor: pointer; }
+.seg2 button.on { background: var(--blanco); color: var(--marca); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.wd { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+.wd button { aspect-ratio: 1; min-height: 42px; border-radius: 50%; border: 2px solid var(--linea); background: var(--blanco); font-weight: 700; font-size: 16px; cursor: pointer; color: var(--tinta); }
+.wd button.on { background: var(--marca); border-color: var(--marca); color: #fff; }
+.wd button:disabled { opacity: .3; cursor: default; }

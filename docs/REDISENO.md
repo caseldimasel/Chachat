@@ -56,3 +56,11 @@ Solo ha llegado la imagen de portada. Para cerrar el rediseño hacen falta:
 - Comparación geométrica de las 39 rutas con los PNG de referencia (bloqueada por lo anterior).
 - Vista 14 (chat y propuesta formal): solo se han aplicado los tokens; la separación conversación / propuesta ya existía y no se ha reordenado.
 - El mapa sigue siendo el esquema propio del proyecto (zonas públicas), no un mapa real de teselas.
+
+## Limpieza recurrente (varios días a la semana, durante meses)
+
+- Buscador, «Cuándo»: selector **Un día / Cada semana**. En semanal se eligen los días (L M X J V S D), la hora de llegada, cuándo empieza, cuánto dura (1, 2 o 3 meses, o sin fecha final, que se renueva en bloques de 4 semanas) y cada cuánto (todas las semanas o una sí y otra no).
+- Resultados: «Puede venir las N fechas» y el precio por visita con una estimación mensual (`precio × días × 4,33`).
+- Tarjetas de persona: «Cada semana o trabajo fijo» cuando acepta series o trabajo estable.
+- Chat, «Contratar a X», con el mismo selector. Solo se pueden marcar los días de la semana en que trabaja, y las horas son las que tiene libres en todos los días elegidos. El resumen dice cuántas visitas puede hacer. Si alguna semana está ocupada, esa fecha se quita (`spec.removed`) y se avisa. Ella tiene que aceptar la solicitud.
+- Cada visita se paga después, por el tiempo real.

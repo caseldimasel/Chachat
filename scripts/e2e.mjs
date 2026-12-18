@@ -197,7 +197,7 @@ try {
     await expectText('8 visitas · 2 horas cada una');
     await shot('05-calendario-semanal');
     await click('[data-act=stepNext]'); await wait(1000);
-    await expectText('64 € por semana · 8 visitas · 256 €');
+    await expectText('unos 277 € al mes');
   });
   await step('B2 · «Ver con este cambio» y solicitud de 8 visitas · 240 €', async () => {
     // La alternativa parcial se ve en la misma lista: 7 de 8 frente a 8 de 8

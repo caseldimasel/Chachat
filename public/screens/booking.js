@@ -3,7 +3,7 @@ import { route, act, api, navigate, rerender, render, S, store, esc, icon, logo,
 import { CONFIG } from '../shared/config.js';
 import { zoneById, ZONES, TASKS, taskById, PRIORITIES } from '../shared/catalog.js';
 import { expandSpec } from '../shared/schedule.js';
-import { dayShort, parseDate, fmtTime, fmtSlot, fmtDayNum, durLabel, durShort, daysLabel, addDays, weekday, localParts, fmtDateLong, fmtDateShort, fmtStamp, cap, localToMs, isHoliday, dayNameByIdx, DAY_INITIALS, diffDays } from '../shared/time.js';
+import { dayShort, parseDate, monthName, mondayOf, fmtTime, fmtSlot, fmtDayNum, durLabel, durShort, daysLabel, addDays, weekday, localParts, fmtDateLong, fmtDateShort, fmtStamp, cap, localToMs, isHoliday, dayNameByIdx, DAY_INITIALS, diffDays } from '../shared/time.js';
 import { draft, saveDraft, specOf, refMonday, todayStr, clearSearchCache, proCard, reviewCard, calendarHtml } from './search.js';
 import { visitBreakdown } from '../shared/money.js';
 
@@ -198,43 +198,92 @@ act('chatMenu', (el) => {
 });
 act('unblock', async (el) => { await api(`/conversations/${el.dataset.conv}/block`, { method: 'POST', body: { unblock: true } }); rerender(); });
 act('proposeVisit', (el) => proposalPanel(el.dataset.conv, el.dataset.profile, el.dataset.name, !!el.dataset.client));
+const PERIODS_W = [['4', '1 mes'], ['8', '2 meses'], ['12', '3 meses'], ['cont', 'Sin fecha final']];
 async function proposalPanel(conv, profileId, name, isClient) {
   const d = draft();
-  const sel = { date: null, start: null, dur: Math.max(d.once.dur || 120, 60), tasks: new Set(d.tasks?.length ? d.tasks : ['habitual']), month: null };
-  let av = null;
-  const load = async () => { try { av = await api(`/profiles/${profileId}/availability?dur=${sel.dur}&days=60`); } catch (e) { av = { days: {}, error: e.message }; } if (sel.dur < (av.minDur || 60)) sel.dur = av.minDur; };
-  await load();
   const today = todayStr();
+  const tomorrow = addDays(today, 1);
+  const weekStarts = [tomorrow, ...[1, 2, 3].map((k) => addDays(mondayOf(tomorrow), k * 7))];
+  const sel = { mode: d.freq === 'weekly' ? 'weekly' : 'once', date: null, start: null, dur: Math.max((d.freq === 'weekly' ? d.weekly.dur : d.once.dur) || 120, 60), tasks: new Set(d.tasks?.length ? d.tasks : ['habitual']), month: null,
+    days: new Set(d.freq === 'weekly' ? d.weekly.days : []), wStart: d.freq === 'weekly' ? d.weekly.start : null, startDate: weekStarts[0], period: d.freq === 'weekly' ? (d.weekly.continuous ? 'cont' : String(Math.min(d.weekly.weeks, 12))) : '12' };
+  if (!PERIODS_W.some(([v]) => v === sel.period)) sel.period = '12';
+  let av = null;
+  const load = async () => { try { av = await api(`/profiles/${profileId}/availability?dur=${sel.dur}&days=120`); } catch (e) { av = { days: {}, error: e.message }; } if (sel.dur < (av.minDur || 60)) sel.dur = av.minDur; };
+  await load();
   const first = Object.keys(av.days).find((k) => av.days[k].length);
   if (d.freq === 'once' && d.once.date && av.days[d.once.date]?.includes(d.once.start)) { sel.date = d.once.date; sel.start = d.once.start; }
-  sel.month = (sel.date || first || addDays(today, 1)).slice(0, 7);
+  sel.month = (sel.date || first || tomorrow).slice(0, 7);
+  // Horas de inicio que encajan en todos los días de la semana elegidos (al menos una semana).
+  const wdStarts = (wd) => { const set = new Set(); for (const [date, st] of Object.entries(av.days)) if (weekday(date) === wd && date >= sel.startDate) st.forEach((t) => set.add(t)); return set; };
+  const weeklyHours = () => { const ds = [...sel.days]; if (!ds.length) return []; let cur = [...wdStarts(ds[0])]; for (const wd of ds.slice(1)) { const o = wdStarts(wd); cur = cur.filter((t) => o.has(t)); } return cur.sort((a, b) => a - b); };
+  const weeklySpec = () => ({ type: 'weekly', startDate: sel.startDate, weeks: sel.period === 'cont' ? CONFIG.booking.renewBlockWeeks : Number(sel.period), continuous: sel.period === 'cont', days: [...sel.days].sort(), start: sel.wStart, dur: sel.dur, interval: 1 });
+  const weeklyPlan = () => {
+    if (!sel.days.size || sel.wStart == null) return null;
+    const slots = expandSpec(weeklySpec());
+    const busy = slots.filter((x) => !av.days[x.date]?.includes(x.start)).map((x) => x.date);
+    return { slots, busy, ok: slots.length - busy.length };
+  };
   const html = () => {
-    const starts = sel.date ? av.days[sel.date] || [] : [];
-    const price = av.rateCents ? visitBreakdown({ rateCents: av.rateCents, durMin: sel.dur }).total : 0;
-    const ready = sel.date && sel.start != null && sel.tasks.size;
-    return `<div class="grab" aria-hidden="true"></div><h2>${isClient ? `Contratar a ${esc(name)}` : 'Proponer una visita'}</h2>
-    <p class="small muted">${isClient ? `Solo ves los días y horas en que ${esc(name)} está libre.` : 'Solo ves tus huecos libres.'}</p>
-    <div class="stepper sm" role="group" aria-label="Horas"><span class="lbl">Horas</span><button type="button" class="pick" data-k="dur" data-v="-30" ${sel.dur <= (av.minDur || 60) ? 'disabled' : ''} aria-label="Menos tiempo">${icon('minus')}</button><b class="num">${durLabel(sel.dur)}</b><button type="button" class="pick" data-k="dur" data-v="30" ${sel.dur >= 480 ? 'disabled' : ''} aria-label="Más tiempo">${icon('plus')}</button></div>
-    ${calendarHtml(sel.month, sel.date, { min: today, max: addDays(today, 59), attr: (kind, v) => kind === 'nav' ? `data-k="month" data-v="${v}"` : `data-k="date" data-v="${v}"`, dayState: (date) => (av.days[date]?.length ? 'dot' : 'off') })}
-    <p class="xs muted" style="margin-top:4px">Los días con punto tienen huecos libres.</p>
-    ${sel.date ? `<label class="field"><span class="lbl">Hora de llegada</span><select class="input big" data-k2="start">${sel.start == null ? '<option value="">Elige la hora</option>' : ''}${starts.map((t) => `<option value="${t}" ${sel.start === t ? 'selected' : ''}>${fmtTime(t)} a ${fmtTime(t + sel.dur)}</option>`).join('')}</select></label>` : ''}
+    const price1 = av.rateCents ? visitBreakdown({ rateCents: av.rateCents, durMin: sel.dur }).total : 0;
+    let body = '', ready = false, summary = '';
+    if (sel.mode === 'once') {
+      const starts = sel.date ? av.days[sel.date] || [] : [];
+      ready = sel.date && sel.start != null && sel.tasks.size;
+      body = `${calendarHtml(sel.month, sel.date, { min: today, max: addDays(today, 59), attr: (kind, v) => kind === 'nav' ? `data-k="month" data-v="${v}"` : `data-k="date" data-v="${v}"`, dayState: (date) => (av.days[date]?.length ? 'dot' : 'off') })}
+        <p class="xs muted" style="margin-top:4px">Los días con punto tienen huecos libres.</p>
+        ${sel.date ? `<label class="field"><span class="lbl">Hora de llegada</span><select class="input big" data-k2="start">${sel.start == null ? '<option value="">Elige la hora</option>' : ''}${starts.map((t) => `<option value="${t}" ${sel.start === t ? 'selected' : ''}>${fmtTime(t)} a ${fmtTime(t + sel.dur)}</option>`).join('')}</select></label>` : ''}`;
+      if (ready) summary = `<p class="bold">${esc(cap(fmtDateLong(sel.date)))} · ${fmtTime(sel.start)} a ${fmtTime(sel.start + sel.dur)}</p>${price1 ? `<p>Unos <b class="num">${money(price1)}</b> por ${durLabel(sel.dur)}</p>` : ''}`;
+    } else {
+      const hours = weeklyHours();
+      if (sel.wStart != null && !hours.includes(sel.wStart)) sel.wStart = null;
+      const plan = weeklyPlan();
+      ready = plan && plan.ok > 0 && sel.tasks.size;
+      body = `<p class="lbl bold" style="margin-top:12px">¿Qué días?</p><div class="wd" role="group" aria-label="Días de la semana">${[1, 2, 3, 4, 5, 6, 7].map((n) => { const can = wdStarts(n).size > 0; return `<button type="button" class="${sel.days.has(n) ? 'on' : ''}" aria-pressed="${sel.days.has(n)}" aria-label="${dayNameByIdx(n)}${can ? '' : ': no trabaja'}" data-k="wd" data-v="${n}" ${can ? '' : 'disabled'}>${DAY_INITIALS[n - 1]}</button>`; }).join('')}</div>
+        <p class="xs muted" style="margin-top:4px">Los días apagados son los que ${esc(name)} no trabaja.</p>
+        ${sel.days.size ? `<label class="field"><span class="lbl">Hora de llegada</span><select class="input big" data-k2="wstart">${sel.wStart == null ? `<option value="">${hours.length ? 'Elige la hora' : 'No hay una hora libre común: prueba con otros días'}</option>` : ''}${hours.map((t) => `<option value="${t}" ${sel.wStart === t ? 'selected' : ''}>${fmtTime(t)} a ${fmtTime(t + sel.dur)}</option>`).join('')}</select></label>` : ''}
+        <div class="row" style="gap:8px"><label class="field grow"><span class="lbl">Empieza</span><select class="input big" data-k2="wfrom">${weekStarts.map((m, k) => `<option value="${m}" ${sel.startDate === m ? 'selected' : ''}>${k === 0 ? 'Esta semana' : k === 1 ? 'La semana que viene' : `Semana del ${parseDate(m).d} ${esc(monthName(parseDate(m).m).slice(0, 3))}`}</option>`).join('')}</select></label>
+        <label class="field grow"><span class="lbl">Durante</span><select class="input big" data-k2="period">${PERIODS_W.map(([v, l]) => `<option value="${v}" ${sel.period === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
+      if (plan) {
+        const perMonth = price1 * sel.days.size * 4.33;
+        summary = `<p class="bold">${esc(daysLabel([...sel.days].sort()))} · ${fmtTime(sel.wStart)} a ${fmtTime(sel.wStart + sel.dur)}</p>
+          <p>${sel.period === 'cont' ? `Primeras ${plan.slots.length} visitas (se renueva cada 4 semanas)` : `${plan.slots.length} visitas`}${price1 ? ` · unos <b class="num">${money(Math.round(perMonth / 100) * 100)}</b> al mes` : ''}</p>
+          ${plan.busy.length ? `<p class="small" style="margin-top:4px">${icon('alert', 'sm')} ${esc(name)} puede ${plan.ok} de ${plan.slots.length}. Quitamos ${plan.busy.length === 1 ? 'el' : 'los'} ${plan.busy.map((x) => `${parseDate(x).d} ${monthName(parseDate(x).m).slice(0, 3)}`).join(', ')} porque ya está ocupada.</p>` : `<p class="small badge-ok">${icon('check', 'sm')} Puede venir todas las semanas</p>`}`;
+      }
+    }
+    return `<div class="grab" aria-hidden="true"></div><h2>${isClient ? `Contratar a ${esc(name)}` : 'Proponer visitas'}</h2>
+    <div class="seg2" role="group" aria-label="Frecuencia" style="margin-top:12px"><button type="button" class="${sel.mode === 'once' ? 'on' : ''}" aria-pressed="${sel.mode === 'once'}" data-k="mode" data-v="once">Un día</button><button type="button" class="${sel.mode === 'weekly' ? 'on' : ''}" aria-pressed="${sel.mode === 'weekly'}" data-k="mode" data-v="weekly">Cada semana</button></div>
+    <div class="stepper sm" role="group" aria-label="Horas por visita"><span class="lbl">Horas por visita</span><button type="button" class="pick" data-k="dur" data-v="-30" ${sel.dur <= (av.minDur || 60) ? 'disabled' : ''} aria-label="Menos tiempo">${icon('minus')}</button><b class="num">${durLabel(sel.dur)}</b><button type="button" class="pick" data-k="dur" data-v="30" ${sel.dur >= 480 ? 'disabled' : ''} aria-label="Más tiempo">${icon('plus')}</button></div>
+    ${body}
     <h3 class="ask-h">¿Qué hay que hacer?</h3><div class="row wrap">${TASKS.map((t) => `<button type="button" class="pick ${sel.tasks.has(t.id) ? 'on' : ''}" aria-pressed="${sel.tasks.has(t.id)}" data-k="task" data-v="${t.id}">${esc(t.short)}</button>`).join('')}</div>
-    ${ready ? `<div class="card flat" style="margin-top:14px"><p class="bold">${esc(cap(fmtDateLong(sel.date)))} · ${fmtTime(sel.start)} a ${fmtTime(sel.start + sel.dur)}</p>${price ? `<p>Unos <b class="num">${money(price)}</b> por ${durLabel(sel.dur)}</p>` : ''}<p class="small muted">Pagas al terminar, por el tiempo real: si acaba antes, pagas menos. Si necesita más tiempo, te lo pide y tú decides.</p></div>` : ''}
+    ${summary ? `<div class="card flat" style="margin-top:14px">${summary}<p class="small muted" style="margin-top:4px">Pagas después de cada visita, por el tiempo real: si acaba antes, pagas menos. Si necesita más tiempo, te lo pide y tú decides.</p></div>` : ''}
     <button class="btn primary block" data-k="send" style="margin-top:12px" ${ready ? '' : 'disabled'}>${isClient ? `Enviar solicitud a ${esc(name)}` : 'Enviar propuesta'}</button>
     ${isClient ? `<p class="xs muted center" style="margin-top:6px">${esc(name)} tiene que aceptarla. Te avisamos en cuanto responda.</p>` : ''}<button class="btn ghost block" data-close>Ahora no</button>`;
   };
-  const p = panel(html(), { label: isClient ? `Contratar a ${name}` : 'Proponer una visita' });
-  const paint = (focusSel) => { p.el.querySelector('.panel').innerHTML = html(); if (focusSel) p.el.querySelector(focusSel)?.focus(); };
-  p.el.addEventListener('change', (e) => { if (e.target.dataset.k2 === 'start' && e.target.value) { sel.start = Number(e.target.value); paint('[data-k="send"]'); } });
+  const p = panel(html(), { label: isClient ? `Contratar a ${name}` : 'Proponer visitas' });
+  const paint = (focusSel) => { const pn = p.el.querySelector('.panel'); const y = pn.scrollTop; pn.innerHTML = html(); pn.scrollTop = y; if (focusSel) p.el.querySelector(focusSel)?.focus({ preventScroll: true }); };
+  p.el.addEventListener('change', (e) => {
+    const k = e.target.dataset.k2; if (!k) return;
+    const v = e.target.value;
+    if (k === 'start' && v) sel.start = Number(v);
+    if (k === 'wstart' && v) sel.wStart = Number(v);
+    if (k === 'wfrom') sel.startDate = v;
+    if (k === 'period') sel.period = v;
+    paint(`[data-k2="${k}"]`);
+  });
   p.el.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-k]'); if (!b || b.disabled) return;
     const k = b.dataset.k;
-    if (k === 'month') sel.month = b.dataset.v;
+    if (k === 'mode') sel.mode = b.dataset.v;
+    else if (k === 'month') sel.month = b.dataset.v;
     else if (k === 'date') { sel.date = b.dataset.v; sel.start = null; }
+    else if (k === 'wd') { const n = Number(b.dataset.v); if (sel.days.has(n)) sel.days.delete(n); else sel.days.add(n); }
     else if (k === 'task') { if (sel.tasks.has(b.dataset.v)) sel.tasks.delete(b.dataset.v); else sel.tasks.add(b.dataset.v); }
     else if (k === 'dur') { sel.dur = Math.min(480, Math.max(60, sel.dur + Number(b.dataset.v))); await load(); if (sel.date && !av.days[sel.date]?.includes(sel.start)) sel.start = null; }
     else if (k === 'send') {
-      try { await api(`/conversations/${conv}/proposals`, { method: 'POST', body: { spec: { type: 'once', date: sel.date, start: sel.start, dur: sel.dur }, tasks: [...sel.tasks] } }); p.close(); toast(isClient ? `Solicitud enviada a ${name}` : 'Propuesta enviada'); rerender(); }
+      let spec;
+      if (sel.mode === 'once') spec = { type: 'once', date: sel.date, start: sel.start, dur: sel.dur };
+      else { const plan = weeklyPlan(); spec = { ...weeklySpec(), removed: plan.busy }; }
+      try { await api(`/conversations/${conv}/proposals`, { method: 'POST', body: { spec, tasks: [...sel.tasks] } }); p.close(); toast(isClient ? `Solicitud enviada a ${name}` : 'Propuesta enviada'); rerender(); }
       catch (err) { toast(err.message); }
       return;
     }

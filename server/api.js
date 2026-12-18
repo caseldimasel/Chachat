@@ -450,7 +450,7 @@ route('GET', '/api/profiles/:id/availability', (c) => {
   const p = profileOf(c.db, c.params.id);
   if (!p || p.status !== 'published') fail(404, 'Este perfil no está disponible');
   const dur = Math.max(Number(c.query.dur) || 120, p.minDurationMin || 60);
-  const days = Math.min(Number(c.query.days) || 42, 62);
+  const days = Math.min(Number(c.query.days) || 42, 120);
   const today = localParts(c.now).date;
   const out = {};
   for (let i = 0; i < days; i++) {
