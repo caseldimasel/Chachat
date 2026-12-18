@@ -7,7 +7,13 @@ let mem = null;
 const store = {
   get db() { return mem; },
   set db(v) { mem = v; },
-  load() { try { const s = localStorage.getItem(KEY); mem = s ? JSON.parse(s) : null; } catch { mem = null; } return mem; },
+  load() {
+    try { const s = localStorage.getItem(KEY); mem = s ? JSON.parse(s) : null; } catch { mem = null; }
+    // Datos guardados antes del rediseño: añade el retrato de demo de Ana si no tenía ninguno.
+    const ana = mem?.profiles?.find((p) => p.id === 'ana');
+    if (ana && !ana.photo) ana.photo = 'demo:ana';
+    return mem;
+  },
   save() { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch { /* sin almacenamiento: queda en memoria */ } },
 };
 const handle = createHandler(store);
