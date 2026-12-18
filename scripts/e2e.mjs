@@ -64,19 +64,19 @@ const fri = addDays(ref, 4);
 try {
   await step('A1 · Inicio con cabecera rosa, logotipo y hoja de búsqueda', async () => {
     await page.goto(base + '/'); await wait(800);
-    await expectText('Limpieza en casa, con alguien de confianza');
+    await expectText('Limpieza en casa');
     await expectText('Ofrecer mis servicios');
     await shot('01-inicio');
   });
   await step('A2 · Zona Chamberí, una vez, viernes 17:00–18:00', async () => {
-    await click('a[href^="/buscar/zona"]');
-    await page.fill('#zq', 'chamb'); await wait(300);
-    await click('[data-act=pickZone]');
-    await click('[data-act=stepNext]'); await wait(600);
+    await click('[data-act=homeSec][data-s=where]');
+    await page.fill('#hz', 'chamb'); await wait(300);
+    await click('[data-act=homePickZone][data-zone=chamberi]');
+    if (!(await page.locator(`[data-act=homeDay][data-date="${fri}"]`).count())) await click('[data-act=homeCal] >> nth=1');
     await click(`[data-act=homeDay][data-date="${fri}"]`);
-    await click('[data-act=homeHour][data-t="1020"]');
-    await click('[data-act=homeDur][data-v="60"]');
-    if ((await page.locator('[data-act=homeDur][data-v="60"]').getAttribute('aria-pressed')) !== 'true') throw new Error('No se marca la duración');
+    await page.selectOption('select[data-change=homeStart]', '1020'); await wait(600);
+    await click('[data-act=homeDur][data-d="-30"]'); await click('[data-act=homeDur][data-d="-30"]');
+    await expectText('1 hora');
   });
   await step('A3 · Resultados: Ana a 18 € por visita', async () => {
     await click('[data-act=homeGo]'); await wait(1000);

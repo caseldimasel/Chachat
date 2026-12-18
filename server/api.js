@@ -445,6 +445,22 @@ route('GET', '/api/profiles/:id', (c) => {
   const reviews = c.db.reviews.filter((r) => r.profileId === p.id && !r.hidden).sort((a, b) => b.at - a.at).slice(0, 3).map(reviewView);
   return { profile: publicProfile(c.db, p, { full: true }), reviews, next: nextFreeSlot(c.db, p, c.now) };
 });
+// Calendario de una profesional: para cada día, las horas de inicio libres con esa duración.
+route('GET', '/api/profiles/:id/availability', (c) => {
+  const p = profileOf(c.db, c.params.id);
+  if (!p || p.status !== 'published') fail(404, 'Este perfil no está disponible');
+  const dur = Math.max(Number(c.query.dur) || 120, p.minDurationMin || 60);
+  const days = Math.min(Number(c.query.days) || 42, 62);
+  const today = localParts(c.now).date;
+  const out = {};
+  for (let i = 0; i < days; i++) {
+    const date = addDays(today, i);
+    const starts = [];
+    for (const [a, b] of windowsFor(p, date)) for (let st = a; st + dur <= b; st += 30) if (checkSlot(c.db, p, { date, start: st, dur }, { now: c.now }).ok) starts.push(st);
+    out[date] = starts;
+  }
+  return { dur, minDur: p.minDurationMin || 60, rateCents: p.rateCents, days: out };
+});
 route('POST', '/api/profiles/:id/match', (c) => {
   const p = profileOf(c.db, c.params.id);
   if (!p) fail(404, 'Perfil no encontrado');
@@ -535,7 +551,7 @@ function convView(db, user, cv) {
   const reqs = db.requests.filter((r) => r.clientId === cv.clientId && r.profileId === cv.profileId).sort((a, b) => b.createdAt - a.createdAt);
   return {
     id: cv.id, profileId: cv.profileId, title: isClient ? proName(p) : firstName(db, cv.clientId), hue: isClient ? p.hue : 200, isClient, photo: isClient ? p.photo || null : null, firstName: isClient ? p.firstName : firstName(db, cv.clientId), lastInitial: isClient ? p.lastInitial : '',
-    last: last ? { text: last.kind === 'proposal' ? 'Propuesta enviada' : last.text, at: last.at, mine: last.senderId === user.id, status: last.status || 'enviado' } : null,
+    last: last ? { text: last.kind === 'proposal' ? 'Propuesta enviada' : last.kind === 'image' ? 'Foto' : last.text, at: last.at, mine: last.senderId === user.id, status: last.status || 'enviado' } : null,
     unread: msgs.filter((m) => m.senderId !== user.id && m.at > (cv.lastRead?.[user.id] || 0)).length, blocked: cv.blockedBy.length > 0, blockedByMe: cv.blockedBy.includes(user.id),
     latestRequestId: reqs[0]?.id || null,
   };
@@ -559,16 +575,23 @@ route('POST', '/api/conversations', (c) => {
   if (c.body.text) postMessage(c, cv, c.body.text, c.body.clientMsgId);
   return { conversation: convView(c.db, u, cv) };
 });
-function postMessage(c, cv, text, clientMsgId) {
+function postMessage(c, cv, text, clientMsgId, image) {
   const u = c.user;
   if (cv.blockedBy.length) fail(403, 'Esta conversación está bloqueada');
   const t = String(text || '').trim();
-  if (!t) fail(400, 'Escribe un mensaje');
+  let img = null;
+  if (image) {
+    const m = /^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(String(image));
+    if (!m) fail(400, 'Solo se pueden enviar fotos JPG o PNG');
+    if (m[2].length > 2_000_000) fail(400, 'La foto es demasiado grande');
+    img = image;
+  }
+  if (!t && !img) fail(400, 'Escribe un mensaje');
   if (clientMsgId) {
     const dup = c.db.messages.find((m) => m.convId === cv.id && m.clientMsgId === clientMsgId);
     if (dup) return dup;
   }
-  const m = { id: uid('msg'), convId: cv.id, senderId: u.id, text: t.slice(0, 2000), kind: 'text', at: c.now, clientMsgId: clientMsgId || null, status: 'enviado' };
+  const m = { id: uid('msg'), convId: cv.id, senderId: u.id, text: t.slice(0, 2000), kind: img ? 'image' : 'text', image: img, at: c.now, clientMsgId: clientMsgId || null, status: 'enviado' };
   c.db.messages.push(m);
   const other = cv.clientId === u.id ? cv.proUserId : cv.clientId;
   notify(c.db, c.now, other, `Nuevo mensaje de ${cv.clientId === u.id ? firstName(c.db, u.id) : proName(profileOf(c.db, cv.profileId))}`, `/mensajes/${cv.id}`, { group: cv.id, dedupe: `msg:${cv.id}:${Math.floor(c.now / 600000)}` });
@@ -586,7 +609,7 @@ route('GET', '/api/conversations/:id', (c) => {
   const latest = c.db.requests.filter((r) => r.clientId === cv.clientId && r.profileId === cv.profileId).sort((a, b) => b.createdAt - a.createdAt)[0];
   return { conversation: convView(c.db, u, cv), messages, requests, summary: latest ? requestSummary(c.db, u, latest) : null, profile: publicProfile(c.db, p) };
 });
-route('POST', '/api/conversations/:id/messages', (c) => ({ message: postMessage(c, convFor(c), c.body.text, c.body.clientMsgId) }));
+route('POST', '/api/conversations/:id/messages', (c) => ({ message: postMessage(c, convFor(c), c.body.text, c.body.clientMsgId, c.body.image) }));
 route('POST', '/api/conversations/:id/block', (c) => {
   const cv = convFor(c);
   if (c.body.unblock) cv.blockedBy = cv.blockedBy.filter((x) => x !== c.user.id);
@@ -898,6 +921,17 @@ route('POST', '/api/visits/:id/event', (c) => {
   if (type === 'terminar') {
     if (v.status !== 'en_curso') fail(409, 'Primero empieza la visita');
     v.status = 'pendiente_cierre'; v.finishedAt = c.now; v.tasksDone = c.body.tasksDone || []; v.tasksPending = c.body.tasksPending || [];
+    // Si termina antes de lo reservado, se paga el tiempo real (en tramos de 30 min y respetando su mínimo).
+    const worked = Number(c.body.workedMin);
+    if (worked && worked < v.dur) {
+      const p = profileOf(c.db, v.profileId);
+      const real = Math.max(Math.ceil(worked / 30) * 30, p.minDurationMin || 60);
+      if (real < v.dur) {
+        v.bookedDur = v.bookedDur || v.dur; v.dur = real;
+        v.breakdown = visitBreakdown({ rateCents: v.breakdown.rateCents, durMin: real, supplementCents: v.breakdown.supplement, discountCents: v.breakdown.discount, feeCents: v.breakdown.fee });
+        v.events.push({ type: 'tiempo_real', at: c.now, by: 'pro', note: `${durLabel(real)} en lugar de ${durLabel(v.bookedDur)}` });
+      }
+    }
     for (const e of v.extensions) if (e.status === 'pendiente') e.status = 'caducada';
     notify(c.db, c.now, v.clientId, `¿Todo bien con la visita? Confirma y paga ${fmtMoney(v.breakdown.total)}`, `/visitas/${v.id}/cierre`, { kind: 'action', group: v.requestId });
   }

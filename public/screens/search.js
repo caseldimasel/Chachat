@@ -88,37 +88,42 @@ route('/buscar', async () => {
     return `<div class="sheet" style="padding:16px"><div class="row">${avatar(next.profile, 52)}<div class="grow"><p class="h3">${next.status === 'pendiente_cierre' ? `${esc(next.profile.firstName)} ha terminado la visita` : `${esc(next.profile.firstName)} viene ${when} de ${fmtTime(next.start)} a ${fmtTime(next.start + next.dur)}`}</p><p class="muted small">${esc(next.status === 'en_curso' ? 'Visita en curso' : next.status === 'pendiente_cierre' ? 'Falta tu confirmación' : 'Visita confirmada')} · ${money(next.totalCents)}</p></div></div><div class="row" style="margin-top:12px"><a class="btn primary sm grow" href="/visitas/${next.id}${next.status === 'pendiente_cierre' ? '/cierre' : ''}">${next.status === 'pendiente_cierre' ? 'Confirmar y pagar' : 'Ver visita'}</a><a class="btn secondary sm grow" href="/mensajes/${next.conversationId}">Escribir</a></div></div>`;
   })() : '';
   const lastCard = last ? `<div class="pad" style="margin-top:12px"><div class="card flat row">${avatar(last.profile, 44)}<div class="grow"><p class="bold">¿Repetimos con ${esc(last.profile.firstName)}?</p><p class="small muted">Recuperamos tareas y duración. Tú eliges la fecha.</p></div><button class="btn soft sm" data-act="repeatWith" data-id="${last.profile.id}" data-dur="${last.dur}" data-tasks="${esc((last.tasks || ['habitual']).join(','))}">Repetir con ${esc(last.profile.firstName)}</button></div></div>` : '';
-  const today = todayStr();
-  const days = Array.from({ length: 14 }, (_, k) => addDays(today, k + 1));
   const isWeekly = d.freq === 'weekly' && d.weekly.days.length;
   const selDate = d.freq === 'once' ? d.once.date : null;
-  const selStart = d.freq === 'once' ? d.once.start : null;
-  const selDur = d.freq === 'weekly' ? d.weekly.dur : d.once.dur;
-  const dayLbl = (date, k) => (k === 0 ? 'Mañana' : `${cap(dayShortByIdx(weekday(date)))} ${parseDate(date).d}`);
-  const HOURS = [540, 600, 660, 720, 960, 1020, 1080];
-  const DURS = [[60, '1 hora'], [120, '2 horas'], [180, '3 horas'], [240, '4 horas']];
+  const selStart = isWeekly ? d.weekly.start : d.freq === 'once' ? d.once.start : null;
+  const selDur = isWeekly ? d.weekly.dur : d.once.dur;
   let people = [];
   try { people = (await api(`/featured?limit=6${d.zoneId ? `&zone=${d.zoneId}` : ''}`)).profiles; } catch {}
+  const sec = homeUI.open;
+  const whereV = d.zoneId ? esc(zoneById(d.zoneId).name) : '';
+  const whenV = isWeekly ? `Cada semana · ${esc(daysLabel(d.weekly.days))}${selStart != null ? ` · ${fmtTime(selStart)}` : ''}` : selDate ? `${esc(cap(dayShortByIdx(weekday(selDate))))} ${parseDate(selDate).d} ${MES[parseDate(selDate).m - 1]}${selStart != null ? ` · ${fmtTime(selStart)}` : ''}` : '';
+  const row = (k, label, value, ph) => `<button class="sr ${sec === k ? 'on' : ''}" data-act="homeSec" data-s="${k}" aria-expanded="${sec === k}"><span class="k">${label}</span><span class="v ${value ? '' : 'ph'}">${value || ph}</span></button>`;
+  let panelHtml = '';
+  if (sec === 'where') {
+    const q = homeUI.q || '';
+    const list = q.trim() ? findZones(q).slice(0, 6) : ['pozuelo', 'aravaca', 'majadahonda', 'chamberi', 'salamanca', 'retiro'].map(zoneById);
+    panelHtml = `<div class="sp"><input class="input big" id="hz" placeholder="Barrio o código postal" value="${esc(q)}" data-input="homeZoneQ" autocomplete="off" aria-label="Barrio o código postal"/>
+      <div class="zl" id="hzl">${zoneList(list)}</div></div>`;
+  } else if (sec === 'when') {
+    panelHtml = `<div class="sp">${isWeekly ? `<p class="bold">Cada semana: ${esc(daysLabel(d.weekly.days))}</p><a class="small" href="/buscar/frecuencia?next=%2Fbuscar">Cambiar días</a> · <button class="link-btn small" data-act="homeOnce">Mejor un solo día</button>`
+      : calendarHtml(homeUI.month || (selDate || addDays(todayStr(), 1)).slice(0, 7), selDate, { min: addDays(todayStr(), 1), max: addDays(todayStr(), 60), act: 'homeDay', nav: 'homeCal' })}
+      <label class="field"><span class="lbl">Hora de llegada</span><select class="input big" data-change="homeStart">${selStart == null ? '<option value="">Elige la hora</option>' : ''}${Array.from({ length: 23 }, (_, k) => 480 + k * 30).map((t) => `<option value="${t}" ${selStart === t ? 'selected' : ''}>${fmtTime(t)}</option>`).join('')}</select></label>
+      ${isWeekly ? '' : '<a class="small" href="/buscar/frecuencia?next=%2Fbuscar" style="display:inline-block;margin-top:10px">¿Cada semana?</a>'}</div>`;
+  } else if (sec === 'dur') {
+    panelHtml = `<div class="sp"><div class="stepper" role="group" aria-label="Horas"><button class="pick" data-act="homeDur" data-d="-30" aria-label="Menos tiempo" ${selDur <= 60 ? 'disabled' : ''}>${icon('minus')}</button><b class="num">${durLabel(selDur)}</b><button class="pick" data-act="homeDur" data-d="30" aria-label="Más tiempo" ${selDur >= 480 ? 'disabled' : ''}>${icon('plus')}</button></div>
+      <p class="small muted center" style="margin-top:8px">Pagas solo el tiempo real</p></div>`;
+  }
   const body = `
-  <section class="hero" aria-labelledby="h-home">
-    <div class="top">${logo({ width: 130 })}<a class="hero-link" href="/profesional">Ofrecer mis servicios</a></div>
-    <h1 id="h-home">Limpieza en casa, con alguien de confianza</h1>
-    <p class="lead">Elige a la persona, habla con ella y reserva. Pagas cuando termina.</p>
+  <section class="hero slim" aria-labelledby="h-home">
+    <div class="top">${logo({ width: 120 })}<a class="hero-link" href="/profesional">Ofrecer mis servicios</a></div>
+    <h1 id="h-home">Limpieza en casa</h1>
   </section>
   ${nextCard}
-  <div class="sheet ask" ${next ? 'style="margin-top:12px"' : ''}>
-    <h2 class="ask-h"><span class="n">1</span> ¿Dónde está tu casa?</h2>
-    <a class="big-pick ${d.zoneId ? 'set' : ''}" href="/buscar/zona?next=/buscar">${icon('pin')}<span class="grow">${d.zoneId ? esc(zoneLabel(zoneById(d.zoneId))) : 'Escribe tu barrio o código postal'}</span><span class="small">${d.zoneId ? 'Cambiar' : ''}</span></a>
-    <h2 class="ask-h"><span class="n">2</span> ¿Qué día?</h2>
-    ${isWeekly ? `<a class="big-pick set" href="/buscar/frecuencia?next=%2Fbuscar%2Fcuando%3Fnext%3D%252Fbuscar">${icon('calendar')}<span class="grow">Cada semana: ${esc(daysLabel(d.weekly.days))}</span><span class="small">Cambiar</span></a><button class="link-btn" data-act="homeOnce">Mejor un solo día</button>`
-      : `<div class="pick-row" role="group" aria-label="Elige el día">${days.map((date, k) => `<button class="pick ${selDate === date ? 'on' : ''}" aria-pressed="${selDate === date}" data-act="homeDay" data-date="${date}">${dayLbl(date, k)}</button>`).join('')}</div>
-      <a class="small" href="/buscar/frecuencia?next=%2Fbuscar%2Fcuando%3Fnext%3D%252Fbuscar" style="display:inline-block;margin-top:8px">¿La quieres cada semana?</a>`}
-    <h2 class="ask-h"><span class="n">3</span> ¿A qué hora empieza?</h2>
-    <div class="pick-row" role="group" aria-label="Hora de inicio">${HOURS.map((t) => `<button class="pick ${(isWeekly ? d.weekly.start : selStart) === t ? 'on' : ''}" aria-pressed="${(isWeekly ? d.weekly.start : selStart) === t}" data-act="homeHour" data-t="${t}">${fmtTime(t)}</button>`).join('')}<a class="pick ghost" href="/buscar/cuando?next=/buscar">Otra</a></div>
-    <h2 class="ask-h"><span class="n">4</span> ¿Cuántas horas?</h2>
-    <div class="pick-row" role="group" aria-label="Duración">${DURS.map(([v, l]) => `<button class="pick ${selDur === v ? 'on' : ''}" aria-pressed="${selDur === v}" data-act="homeDur" data-v="${v}">${l}</button>`).join('')}</div>
-    <p class="small muted" style="margin-top:6px">Orientativo: piso pequeño, 2 horas · mediano, 3 horas · grande, 4 horas.</p>
-    <button class="btn primary block xl" data-act="homeGo" style="margin-top:16px">${icon('search')} Ver quién puede venir</button>
+  <div class="sheet srch" ${next ? 'style="margin-top:12px"' : ''}>
+    ${row('where', 'Dónde', whereV, 'Tu barrio')}${sec === 'where' ? panelHtml : ''}
+    ${row('when', 'Cuándo', whenV, 'Elige día')}${sec === 'when' ? panelHtml : ''}
+    ${row('dur', 'Horas', durLabel(selDur), '')}${sec === 'dur' ? panelHtml : ''}
+    <button class="btn primary block" data-act="homeGo" style="margin-top:12px">${icon('search')} Buscar</button>
   </div>
   ${lastCard}
   <section class="pad section" aria-labelledby="h-people">
@@ -137,18 +142,47 @@ act('goSearch', () => {
   if (specOf(d).type === 'none' && !d.explore) return navigate('/buscar/cuando?flujo=1');
   navigate('/resultados');
 });
-// Portada: elegir día, hora y duración sin cambiar de pantalla.
-act('homeDay', (el) => { const d = draft(); d.freq = 'once'; d.explore = false; d.once = { ...d.once, date: el.dataset.date }; saveDraft(d); rerender({ keepScroll: true }); });
-act('homeOnce', () => { const d = draft(); d.freq = 'once'; d.once = { ...d.once, date: null }; saveDraft(d); rerender({ keepScroll: true }); });
-act('homeHour', (el) => { const d = draft(); const t = Number(el.dataset.t); if (d.freq === 'weekly') d.weekly.start = t; else { d.freq = 'once'; d.once = { ...d.once, start: t }; } saveDraft(d); rerender({ keepScroll: true }); });
-act('homeDur', (el) => { const d = draft(); const v = Number(el.dataset.v); if (d.freq === 'weekly') d.weekly.dur = v; else d.once = { ...d.once, dur: v }; saveDraft(d); rerender({ keepScroll: true }); });
+// Portada: buscador con secciones desplegables (dónde, cuándo, horas).
+const homeUI = { open: null, q: '', month: null };
+const zoneList = (list) => list.filter(Boolean).map((z) => `<button class="zi" data-act="homePickZone" data-zone="${z.id}">${icon('pin', 'sm')}<span><b>${esc(z.name)}</b>${z.kind !== 'municipio' ? ` <span class="muted">${esc(z.city)}</span>` : ''}</span></button>`).join('') || '<p class="small muted">No encontramos esa zona.</p>';
+act('homeSec', (el) => { const s = el.dataset.s; homeUI.open = homeUI.open === s ? null : s; rerender(); if (homeUI.open === 'where') setTimeout(() => document.getElementById('hz')?.focus(), 50); });
+act('homeZoneQ', (el) => { homeUI.q = el.value; const l = document.getElementById('hzl'); if (l) l.innerHTML = zoneList(el.value.trim() ? findZones(el.value).slice(0, 6) : []); });
+act('homePickZone', (el) => { const d = draft(); d.zoneId = el.dataset.zone; saveDraft(d); homeUI.q = ''; homeUI.open = d.freq === 'once' && d.once.date ? null : 'when'; rerender(); });
+act('homeCal', (el) => { homeUI.month = el.dataset.m; rerender(); });
+act('homeDay', (el) => { const d = draft(); d.freq = 'once'; d.explore = false; d.once = { ...d.once, date: el.dataset.date }; saveDraft(d); rerender(); });
+act('homeOnce', () => { const d = draft(); d.freq = 'once'; d.once = { ...d.once, date: null }; saveDraft(d); rerender(); });
+act('homeStart', (el) => { const d = draft(); const t = Number(el.value); if (!el.value) return; if (d.freq === 'weekly') d.weekly.start = t; else { d.freq = 'once'; d.once = { ...d.once, start: t }; } saveDraft(d); if (d.freq === 'weekly' || d.once.date) homeUI.open = 'dur'; rerender(); });
+act('homeDur', (el) => { const d = draft(); const k = d.freq === 'weekly' ? d.weekly : d.once; k.dur = Math.min(480, Math.max(60, (k.dur || 120) + Number(el.dataset.d))); saveDraft(d); rerender(); });
 act('homeGo', () => {
   const d = draft();
-  if (!d.zoneId) return navigate('/buscar/zona?next=/buscar');
-  if (d.freq === 'weekly' ? !d.weekly.days.length : !d.once.date) { toast('Elige el día'); document.querySelector('[data-act=homeDay]')?.focus(); return; }
-  if (d.freq !== 'weekly' && d.once.start == null) { toast('Elige a qué hora empieza'); document.querySelector('[data-act=homeHour]')?.focus(); return; }
-  d.explore = false; saveDraft(d); navigate('/resultados');
+  if (!d.zoneId) { homeUI.open = 'where'; rerender(); toast('Elige tu barrio'); return; }
+  if (d.freq === 'weekly' ? !d.weekly.days.length : !d.once.date) { homeUI.open = 'when'; rerender(); toast('Elige el día'); return; }
+  if (d.freq !== 'weekly' && d.once.start == null) { homeUI.open = 'when'; rerender(); toast('Elige la hora de llegada'); return; }
+  homeUI.open = null; d.explore = false; saveDraft(d); navigate('/resultados');
 });
+// Calendario mensual reutilizable. dayState(date) → '' | 'off' (no seleccionable) | 'dot' (con huecos).
+export function calendarHtml(ym, sel, { min, max, act: a, nav, attr, dayState } = {}) {
+  const [y, m] = ym.split('-').map(Number);
+  const first = `${ym}-01`;
+  const lead = weekday(first) - 1;
+  const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const prev = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+  const nextM = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+  const canPrev = !min || `${prev}-31` >= min;
+  const canNext = !max || `${nextM}-01` <= max;
+  const navAttr = (mm) => (attr ? attr('nav', mm) : `data-act="${nav}" data-m="${mm}"`);
+  let cells = '';
+  for (let k = 0; k < lead; k++) cells += '<span></span>';
+  for (let dd = 1; dd <= dim; dd++) {
+    const date = `${ym}-${String(dd).padStart(2, '0')}`;
+    const outR = (min && date < min) || (max && date > max);
+    const st = outR ? 'off' : dayState ? dayState(date) : '';
+    const on = sel === date;
+    cells += `<button type="button" class="cd ${on ? 'on' : ''} ${st}" ${st === 'off' ? 'disabled' : ''} aria-pressed="${on}" aria-label="${esc(fmtDateLong(date))}" ${attr ? attr('day', date) : `data-act="${a}" data-date="${date}"`}>${dd}</button>`;
+  }
+  return `<div class="mcal"><div class="mcal-h"><button type="button" class="icon-btn" ${navAttr(prev)} ${canPrev ? '' : 'disabled'} aria-label="Mes anterior">${icon('back')}</button><b>${cap(monthName(m))} ${y}</b><button type="button" class="icon-btn" ${navAttr(nextM)} ${canNext ? '' : 'disabled'} aria-label="Mes siguiente" style="transform:scaleX(-1)">${icon('back')}</button></div>
+    <div class="mcal-g">${['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((x) => `<span class="dw">${x}</span>`).join('')}${cells}</div></div>`;
+}
 export function personCard(p) {
   const r = p.stats?.avg ? `<span class="stars num">★ ${(Math.round(p.stats.avg * 10) / 10).toFixed(1).replace('.', ',')} <span class="muted">(${p.stats.reviewCount})</span></span>` : '<span class="chip new xs">Nueva</span>';
   return `<article class="person" aria-labelledby="pp-${p.id}"><a class="ph" href="/p/${p.id}" tabindex="-1" aria-hidden="true">${portrait(p, 0)}</a>

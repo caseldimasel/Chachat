@@ -1,10 +1,11 @@
 // Acceso, mensajes, reserva, visitas, pagos, ayuda, cuenta y avisos.
-import { route, act, api, navigate, rerender, render, S, store, esc, icon, logo, avatar, portrait, stars, money, toast, panel, announce, nowMs, goBack, setToken, loadMe, busy, ApiError, errorBlock, statusText, fileUrl, defaultHome, uidLocal, confirmDlg, askText, loc } from '../core.js';
+import { route, act, api, navigate, rerender, render, S, store, esc, icon, logo, avatar, portrait, stars, money, toast, panel, announce, nowMs, goBack, setToken, loadMe, busy, ApiError, errorBlock, statusText, fileUrl, defaultHome, uidLocal, confirmDlg, askText, loc, shrinkImage } from '../core.js';
 import { CONFIG } from '../shared/config.js';
 import { zoneById, ZONES, TASKS, taskById, PRIORITIES } from '../shared/catalog.js';
 import { expandSpec } from '../shared/schedule.js';
 import { dayShort, parseDate, fmtTime, fmtSlot, fmtDayNum, durLabel, durShort, daysLabel, addDays, weekday, localParts, fmtDateLong, fmtDateShort, fmtStamp, cap, localToMs, isHoliday, dayNameByIdx, DAY_INITIALS, diffDays } from '../shared/time.js';
-import { draft, saveDraft, specOf, refMonday, todayStr, clearSearchCache, proCard, reviewCard } from './search.js';
+import { draft, saveDraft, specOf, refMonday, todayStr, clearSearchCache, proCard, reviewCard, calendarHtml } from './search.js';
+import { visitBreakdown } from '../shared/money.js';
 
 // ───────── 13 · Acceso ─────────
 route('/acceso', ({ query }) => {
@@ -70,8 +71,17 @@ const pendingMsgs = {};
 function composer(key, convId, profileId, { pro = false, cta = '' } = {}) {
   const draftTxt = store.get(`ch.draft.${key}`) || '';
   return `<div class="composer">${cta}<div class="suggest" role="group" aria-label="Frases rápidas (se copian al cuadro, no se envían)">${(pro ? SUGGESTIONS_PRO : SUGGESTIONS).map((s) => `<button class="chip line" data-act="suggest" data-t="${esc(s)}">${esc(s)}</button>`).join('')}</div>
-  <form data-submit="sendMsg" data-key="${esc(key)}" data-conv="${esc(convId || '')}" data-profile="${esc(profileId || '')}"><button type="button" class="icon-btn" data-act="chatMenu" data-conv="${esc(convId || '')}" aria-label="Más opciones" style="color:var(--frambuesa)">${icon('plus')}</button><label class="sr-only" for="msg">Mensaje</label><textarea id="msg" name="text" rows="1" placeholder="Escribe un mensaje" data-input="draftSave" data-key="${esc(key)}">${esc(draftTxt)}</textarea><button class="btn primary sm" aria-label="Enviar">${icon('send')}<span>Enviar</span></button></form></div>`;
+  <form data-submit="sendMsg" data-key="${esc(key)}" data-conv="${esc(convId || '')}" data-profile="${esc(profileId || '')}">${convId ? `<label class="icon-btn photo-btn" aria-label="Enviar una foto">${icon('image')}<input type="file" accept="image/jpeg,image/png" class="sr-only" data-change="sendPhoto" data-conv="${esc(convId)}"/></label>` : ''}<label class="sr-only" for="msg">Mensaje</label><textarea id="msg" name="text" rows="1" placeholder="Escribe un mensaje" data-input="draftSave" data-key="${esc(key)}">${esc(draftTxt)}</textarea><button class="btn primary sm" aria-label="Enviar">${icon('send')}<span>Enviar</span></button></form></div>`;
 }
+act('sendPhoto', async (el) => {
+  const file = el.files[0]; if (!file) return;
+  try {
+    const image = await shrinkImage(file, 1000);
+    await api(`/conversations/${el.dataset.conv}/messages`, { method: 'POST', body: { image, text: '', clientMsgId: uidLocal() } });
+    rerender();
+  } catch (e) { toast(e.message || 'No hemos podido enviar la foto'); }
+});
+act('viewPhoto', (el) => { panel(`<img src="${esc(el.querySelector('img').src)}" alt="Foto del chat" style="width:100%;border-radius:14px"/><button class="btn secondary block" data-close style="margin-top:12px">Cerrar</button>`, { label: 'Foto' }); });
 act('suggest', (el) => { const t = document.getElementById('msg'); t.value = el.dataset.t; t.focus(); store.set(`ch.draft.${t.dataset.key}`, t.value); announce('Pregunta copiada. Pulsa Enviar para mandarla.'); });
 act('draftSave', (el) => { store.set(`ch.draft.${el.dataset.key}`, el.value); el.style.height = 'auto'; el.style.height = Math.min(140, el.scrollHeight) + 'px'; });
 act('sendMsg', async (f, data) => {
@@ -144,7 +154,7 @@ route('/mensajes/:id', async ({ params, query }) => {
   const who = c.isClient ? r.profile : { firstName: c.firstName, lastInitial: '', hue: c.hue };
   const head = `<header class="appbar"><button class="icon-btn" data-act="back" data-fallback="/mensajes" aria-label="Volver">${icon('back')}</button>${c.isClient ? `<a class="chat-head" href="/p/${c.profileId}">${portrait(who, 44)}<span><b>${esc(who.firstName)}</b><span class="small">Ver su perfil</span></span></a>` : `<span class="chat-head">${avatar(c, 44)}<span><b>${esc(c.title)}</b><span class="small">Cliente</span></span></span>`}<button class="icon-btn" data-act="chatMenu" data-conv="${c.id}" aria-label="Más opciones">${icon('more')}</button></header>`;
   const open = s && ['enviada', 'contrapropuesta'].includes(s.status);
-  const cta = `<div class="chat-cta"><button class="btn ${open ? 'secondary' : 'primary'}" data-act="proposeVisit" data-conv="${c.id}">${icon('calendar', 'sm')} ${open ? 'Cambiar la propuesta' : c.isClient ? `Pedir visita a ${esc(who.firstName)}` : 'Proponer una visita'}</button></div>`;
+  const cta = `<div class="chat-cta"><button class="btn ${open ? 'secondary' : 'primary'}" data-act="proposeVisit" data-conv="${c.id}" data-profile="${c.profileId}" data-name="${esc(who.firstName)}" data-client="${c.isClient ? 1 : ''}">${icon('calendar', 'sm')} ${open ? 'Cambiar la solicitud' : c.isClient ? `Contratar a ${esc(who.firstName)}` : 'Proponer una visita'}</button></div>`;
   return { title: c.title, header: head, body, tabs: false, footer: c.blocked ? '' : composer(`c.${c.id}`, c.id, null, { pro: !c.isClient, cta }), mainClass: 'with-action', noFocus: true, mount: () => {
     window.scrollTo(0, document.body.scrollHeight);
     const n = r.messages.length;
@@ -171,6 +181,7 @@ function msgHtml(m, r, c) {
       ${canAnswer ? `<div class="stack" style="margin-top:8px"><a class="btn primary sm block" href="${c.isClient ? `/solicitudes/${req.id}` : `/profesional/solicitudes/${req.id}`}">${c.isClient ? 'Aceptar propuesta' : 'Revisar y aceptar'}</a><a class="btn secondary sm block" href="${c.isClient ? `/solicitudes/${req.id}?cambiar=1` : `/profesional/solicitudes/${req.id}?cambiar=1`}">Proponer otro horario</a><button class="btn ghost sm block" data-act="rejectReq" data-id="${req.id}">Rechazar</button></div>` : `<a class="small" href="${c.isClient ? (req.status === 'aceptada' ? `/reservas/${req.id}` : `/solicitudes/${req.id}`) : `/profesional/solicitudes/${req.id}`}">Ver detalle</a>`}
       <p class="xs muted" style="margin-top:6px">Un mensaje como «Perfecto» no confirma ni cobra nada: usa los botones.</p></div>`;
   }
+  if (m.kind === 'image') return `<div class="bubble photo ${m.mine ? 'mine' : 'theirs'}"><button class="ph" data-act="viewPhoto" aria-label="Ver la foto en grande"><img src="${esc(m.image)}" alt="Foto enviada"/></button>${m.text ? esc(m.text) : ''}<div class="meta">${fmtTime(localParts(m.at).min)}${m.mine ? ' · Enviada' : ''}</div></div>`;
   return `<div class="bubble ${m.mine ? 'mine' : 'theirs'}">${esc(m.text)}<div class="meta">${fmtTime(localParts(m.at).min)}${m.mine ? ' · Enviado' : ''}</div></div>`;
 }
 act('chatMenu', (el) => {
@@ -186,39 +197,48 @@ act('chatMenu', (el) => {
   p.el.querySelector('[data-x="block"]')?.addEventListener('click', async () => { if (!await confirmDlg('¿Bloquear esta conversación?')) return; await api(`/conversations/${conv}/block`, { method: 'POST' }); p.close(); rerender(); });
 });
 act('unblock', async (el) => { await api(`/conversations/${el.dataset.conv}/block`, { method: 'POST', body: { unblock: true } }); rerender(); });
-act('proposeVisit', (el) => proposalPanel(el.dataset.conv));
-function proposalPanel(conv) {
+act('proposeVisit', (el) => proposalPanel(el.dataset.conv, el.dataset.profile, el.dataset.name, !!el.dataset.client));
+async function proposalPanel(conv, profileId, name, isClient) {
   const d = draft();
+  const sel = { date: null, start: null, dur: Math.max(d.once.dur || 120, 60), tasks: new Set(d.tasks?.length ? d.tasks : ['habitual']), month: null };
+  let av = null;
+  const load = async () => { try { av = await api(`/profiles/${profileId}/availability?dur=${sel.dur}&days=60`); } catch (e) { av = { days: {}, error: e.message }; } if (sel.dur < (av.minDur || 60)) sel.dur = av.minDur; };
+  await load();
   const today = todayStr();
-  const days = Array.from({ length: 14 }, (_, k) => addDays(today, k + 1));
-  const sel = { date: d.freq === 'once' && d.once.date > today ? d.once.date : null, start: d.freq === 'once' && d.once.start != null ? d.once.start : null, dur: d.once.dur || 120, tasks: new Set(d.tasks?.length ? d.tasks : ['habitual']) };
-  const HOURS = [480, 540, 600, 660, 720, 900, 960, 1020, 1080];
-  const DURS = [[60, '1 h'], [120, '2 h'], [180, '3 h'], [240, '4 h'], [300, '5 h']];
-  const html = () => `<h2>¿Cuándo quieres la visita?</h2><p class="small muted">La otra persona la acepta o te propone otro momento. No se cobra nada hasta que la visita termina.</p>
-    <h3 class="ask-h">Día</h3><div class="pick-row">${days.map((date, k) => `<button type="button" class="pick ${sel.date === date ? 'on' : ''}" aria-pressed="${sel.date === date}" data-k="date" data-v="${date}">${k === 0 ? 'Mañana' : `${cap(dayShort(date))} ${parseDate(date).d}`}</button>`).join('')}</div>
-    <h3 class="ask-h">Hora de inicio</h3><div class="pick-grid">${HOURS.map((t) => `<button type="button" class="pick ${sel.start === t ? 'on' : ''}" aria-pressed="${sel.start === t}" data-k="start" data-v="${t}">${fmtTime(t)}</button>`).join('')}</div>
-    <h3 class="ask-h">¿Cuántas horas?</h3><div class="pick-row">${DURS.map(([v, l]) => `<button type="button" class="pick ${sel.dur === v ? 'on' : ''}" aria-pressed="${sel.dur === v}" data-k="dur" data-v="${v}">${l}</button>`).join('')}</div>
+  const first = Object.keys(av.days).find((k) => av.days[k].length);
+  if (d.freq === 'once' && d.once.date && av.days[d.once.date]?.includes(d.once.start)) { sel.date = d.once.date; sel.start = d.once.start; }
+  sel.month = (sel.date || first || addDays(today, 1)).slice(0, 7);
+  const html = () => {
+    const starts = sel.date ? av.days[sel.date] || [] : [];
+    const price = av.rateCents ? visitBreakdown({ rateCents: av.rateCents, durMin: sel.dur }).total : 0;
+    const ready = sel.date && sel.start != null && sel.tasks.size;
+    return `<div class="grab" aria-hidden="true"></div><h2>${isClient ? `Contratar a ${esc(name)}` : 'Proponer una visita'}</h2>
+    <p class="small muted">${isClient ? `Solo ves los días y horas en que ${esc(name)} está libre.` : 'Solo ves tus huecos libres.'}</p>
+    <div class="stepper sm" role="group" aria-label="Horas"><span class="lbl">Horas</span><button type="button" class="pick" data-k="dur" data-v="-30" ${sel.dur <= (av.minDur || 60) ? 'disabled' : ''} aria-label="Menos tiempo">${icon('minus')}</button><b class="num">${durLabel(sel.dur)}</b><button type="button" class="pick" data-k="dur" data-v="30" ${sel.dur >= 480 ? 'disabled' : ''} aria-label="Más tiempo">${icon('plus')}</button></div>
+    ${calendarHtml(sel.month, sel.date, { min: today, max: addDays(today, 59), attr: (kind, v) => kind === 'nav' ? `data-k="month" data-v="${v}"` : `data-k="date" data-v="${v}"`, dayState: (date) => (av.days[date]?.length ? 'dot' : 'off') })}
+    <p class="xs muted" style="margin-top:4px">Los días con punto tienen huecos libres.</p>
+    ${sel.date ? `<label class="field"><span class="lbl">Hora de llegada</span><select class="input big" data-k2="start">${sel.start == null ? '<option value="">Elige la hora</option>' : ''}${starts.map((t) => `<option value="${t}" ${sel.start === t ? 'selected' : ''}>${fmtTime(t)} a ${fmtTime(t + sel.dur)}</option>`).join('')}</select></label>` : ''}
     <h3 class="ask-h">¿Qué hay que hacer?</h3><div class="row wrap">${TASKS.map((t) => `<button type="button" class="pick ${sel.tasks.has(t.id) ? 'on' : ''}" aria-pressed="${sel.tasks.has(t.id)}" data-k="task" data-v="${t.id}">${esc(t.short)}</button>`).join('')}</div>
-    <p class="bold" style="margin-top:16px">${sel.date && sel.start != null ? `${esc(cap(fmtDateLong(sel.date)))}, de ${fmtTime(sel.start)} a ${fmtTime(sel.start + sel.dur)}` : 'Elige día y hora'}</p>
-    <button class="btn primary block xl" data-k="send" style="margin-top:12px" ${sel.date && sel.start != null && sel.tasks.size ? '' : 'disabled'}>Enviar propuesta</button><button class="btn ghost block" data-close>Ahora no</button>`;
-  const p = panel(html(), { label: 'Proponer una visita' });
+    ${ready ? `<div class="card flat" style="margin-top:14px"><p class="bold">${esc(cap(fmtDateLong(sel.date)))} · ${fmtTime(sel.start)} a ${fmtTime(sel.start + sel.dur)}</p>${price ? `<p>Unos <b class="num">${money(price)}</b> por ${durLabel(sel.dur)}</p>` : ''}<p class="small muted">Pagas al terminar, por el tiempo real: si acaba antes, pagas menos. Si necesita más tiempo, te lo pide y tú decides.</p></div>` : ''}
+    <button class="btn primary block" data-k="send" style="margin-top:12px" ${ready ? '' : 'disabled'}>${isClient ? `Enviar solicitud a ${esc(name)}` : 'Enviar propuesta'}</button>
+    ${isClient ? `<p class="xs muted center" style="margin-top:6px">${esc(name)} tiene que aceptarla. Te avisamos en cuanto responda.</p>` : ''}<button class="btn ghost block" data-close>Ahora no</button>`;
+  };
+  const p = panel(html(), { label: isClient ? `Contratar a ${name}` : 'Proponer una visita' });
+  const paint = (focusSel) => { p.el.querySelector('.panel').innerHTML = html(); if (focusSel) p.el.querySelector(focusSel)?.focus(); };
+  p.el.addEventListener('change', (e) => { if (e.target.dataset.k2 === 'start' && e.target.value) { sel.start = Number(e.target.value); paint('[data-k="send"]'); } });
   p.el.addEventListener('click', async (e) => {
-    const b = e.target.closest('[data-k]'); if (!b) return;
+    const b = e.target.closest('[data-k]'); if (!b || b.disabled) return;
     const k = b.dataset.k;
-    if (k === 'date') sel.date = b.dataset.v;
-    else if (k === 'start') sel.start = Number(b.dataset.v);
-    else if (k === 'dur') sel.dur = Number(b.dataset.v);
+    if (k === 'month') sel.month = b.dataset.v;
+    else if (k === 'date') { sel.date = b.dataset.v; sel.start = null; }
     else if (k === 'task') { if (sel.tasks.has(b.dataset.v)) sel.tasks.delete(b.dataset.v); else sel.tasks.add(b.dataset.v); }
+    else if (k === 'dur') { sel.dur = Math.min(480, Math.max(60, sel.dur + Number(b.dataset.v))); await load(); if (sel.date && !av.days[sel.date]?.includes(sel.start)) sel.start = null; }
     else if (k === 'send') {
-      try { await api(`/conversations/${conv}/proposals`, { method: 'POST', body: { spec: { type: 'once', date: sel.date, start: sel.start, dur: sel.dur }, tasks: [...sel.tasks] } }); p.close(); toast('Propuesta enviada'); rerender(); }
+      try { await api(`/conversations/${conv}/proposals`, { method: 'POST', body: { spec: { type: 'once', date: sel.date, start: sel.start, dur: sel.dur }, tasks: [...sel.tasks] } }); p.close(); toast(isClient ? `Solicitud enviada a ${name}` : 'Propuesta enviada'); rerender(); }
       catch (err) { toast(err.message); }
       return;
     }
-    const y = p.el.querySelector('.pick-row')?.scrollLeft || 0;
-    const inner = p.el.querySelector('.panel');
-    inner.innerHTML = '<div class="grab" aria-hidden="true"></div>' + html();
-    const row = p.el.querySelector('.pick-row'); if (row) row.scrollLeft = y;
-    p.el.querySelector(`[data-k="${k}"][data-v="${b.dataset.v}"]`)?.focus();
+    paint(`[data-k="${k}"][data-v="${b.dataset.v}"]`);
   });
 }
 act('sendSavedProposal', async (el) => {
@@ -649,6 +669,7 @@ route('/visitas/:id/cierre', async ({ params }) => {
     const body = `<div class="pad section"><h1 class="h2">Terminar la visita</h1><p class="muted small">Revisa duración y extras. No hace falta subir fotos de la vivienda.</p>
       <form data-submit="finishVisit" data-id="${v.id}" class="card section"><p class="bold">Duración: ${durLabel(v.dur)} (${fmtTime(v.start)}–${fmtTime(v.start + v.dur)})</p>${v.extensions?.filter((e) => e.status === 'aceptada').map((e) => `<p class="small">Extra aceptado: ${e.minutes} min · ${money(e.priceDelta)}</p>`).join('') || '<p class="small muted">Sin extras aprobados.</p>'}
       <fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">¿Qué has hecho?</legend>${tasks.map((t) => `<label class="check"><input type="checkbox" name="done" value="${esc(t)}" checked/> ${esc(t)}</label>`).join('')}</fieldset>
+      <label class="field"><span class="lbl">¿Cuánto tiempo has trabajado?</span><select class="input big" name="workedMin">${Array.from({ length: Math.max(1, (v.dur - 60) / 30 + 1) }, (_, k) => v.dur - k * 30).map((m) => `<option value="${m}">${durLabel(m)}${m === v.dur ? ' (lo reservado)' : ''}</option>`).join('')}</select><span class="hint">Si has terminado antes, el cliente paga solo el tiempo real (con tu mínimo por visita).</span></label>
       <label class="field"><span class="lbl">Pendiente para otra vez (opcional)</span><input class="input" name="pending" placeholder="Ej.: cristales del salón"/></label>
       <p class="num bold" style="margin-top:12px">Recibirás ${money(v.breakdown.proReceives)} cuando se confirme el cobro y se libere la transferencia.</p>
       <button class="btn primary block" style="margin-top:12px">He terminado</button></form></div>`;
@@ -657,7 +678,7 @@ route('/visitas/:id/cierre', async ({ params }) => {
   const done = v.status === 'completada';
   const req = await api(`/requests/${r.request.id}`);
   const body = `<div class="pad section">
-    ${!done ? `<h1 class="h2">¿Todo bien con la visita?</h1><div class="card section"><p class="bold">${esc(fmtSlot(v))}</p><p class="small">${esc(r.profile.displayName)} · ${durLabel(v.dur)}</p>${v.extensions?.filter((e) => e.status === 'aceptada').map((e) => `<p class="small">Incluye ${e.minutes} min adicionales aceptados (${money(e.priceDelta)})</p>`).join('') || ''}${(v.tasksDone || []).map((t) => `<p class="small badge-ok">${icon('check', 'sm')} ${esc(t)}</p>`).join('')}${(v.tasksPending || []).map((t) => `<p class="small badge-warn">Pendiente: ${esc(t)}</p>`).join('')}<p class="num" style="margin-top:8px;font-size:20px;font-weight:700">${money(v.breakdown.total)}</p></div>
+    ${!done ? `<h1 class="h2">¿Todo bien con la visita?</h1><div class="card section"><p class="bold">${esc(fmtSlot(v))}</p><p class="small">${esc(r.profile.displayName)} · ${durLabel(v.dur)}</p>${v.bookedDur && v.bookedDur > v.dur ? `<p class="small badge-ok">${icon('check', 'sm')} Terminó antes: pagas ${durLabel(v.dur)} en lugar de ${durLabel(v.bookedDur)}</p>` : ''}${v.extensions?.filter((e) => e.status === 'aceptada').map((e) => `<p class="small">Incluye ${e.minutes} min adicionales aceptados (${money(e.priceDelta)})</p>`).join('') || ''}${(v.tasksDone || []).map((t) => `<p class="small badge-ok">${icon('check', 'sm')} ${esc(t)}</p>`).join('')}${(v.tasksPending || []).map((t) => `<p class="small badge-warn">Pendiente: ${esc(t)}</p>`).join('')}<p class="num" style="margin-top:8px;font-size:20px;font-weight:700">${money(v.breakdown.total)}</p></div>
       ${v.status === 'pendiente_cierre' ? `<div class="stack section"><button class="btn primary block" data-act="confirmPay" data-id="${v.id}" data-total="${v.breakdown.total}">Confirmar y pagar ${money(v.breakdown.total)}</button><button class="btn secondary block" data-act="needHelp" data-id="${v.id}">Necesito ayuda</button></div><p class="xs muted">Si no respondes en ${CONFIG.booking.closeReviewHours} h, el caso pasa a revisión manual de soporte.</p>` : `<p class="note info">${icon('info')} La visita aún no ha terminado.</p>`}`
     : `<div class="note ok">${icon('checkCircle')}<div><b>Visita confirmada.</b> Cobrado ${money(r.payment?.capturedCents || v.breakdown.total)}. ${r.payment?.receiptId ? `<a href="/cuenta/pagos/${r.payment.receiptId}">Ver recibo</a>` : ''}</div></div>`}
     ${done && req.review.eligible ? reviewForm(r, req) : ''}
@@ -679,7 +700,7 @@ function reviewForm(r, req) {
 }
 act('finishVisit', async (f, data) => {
   const fd = new FormData(f);
-  try { await api(`/visits/${f.dataset.id}/event`, { method: 'POST', body: { type: 'terminar', tasksDone: fd.getAll('done'), tasksPending: data.pending ? [data.pending] : [] } }); toast('Visita terminada. Hemos pedido al cliente que la confirme.'); navigate(`/visitas/${f.dataset.id}`, { replace: true }); }
+  try { await api(`/visits/${f.dataset.id}/event`, { method: 'POST', body: { type: 'terminar', tasksDone: fd.getAll('done'), tasksPending: data.pending ? [data.pending] : [], workedMin: Number(fd.get('workedMin')) || undefined } }); toast('Visita terminada. Hemos pedido al cliente que la confirme.'); navigate(`/visitas/${f.dataset.id}`, { replace: true }); }
   catch (e) { toast(e.message); }
 });
 act('confirmPay', async (el) => {

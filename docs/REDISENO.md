@@ -33,6 +33,15 @@ Aplicado sobre el proyecto existente sin tocar modelo de datos, permisos, rutas,
 - Alta profesional: portada explicada en cuatro pasos, la foto primero y lo opcional plegado en «Más detalles».
 - Fotos de banco de imágenes con licencia (aportadas por el cliente) en Lorena, Yolanda y Mercedes; siguen marcadas como perfiles de ejemplo.
 
+## Buscador desplegable, contratar desde el chat y tiempo real
+
+- Buscador tipo Airbnb: tres filas (Dónde, Cuándo, Horas) que se despliegan una a una; calendario mensual, hora de llegada en un desplegable y horas con − / +.
+- Ningún botón en negro; los botones siempre en una línea (en móvil, las tarjetas de personas son horizontales).
+- Letra base de 16 px.
+- Chat: «Contratar a …» abre un calendario con solo los días y horas libres de esa persona (`GET /api/profiles/:id/availability`); la solicitud la tiene que aceptar ella.
+- Fotos en el chat (JPG/PNG reducidas en el navegador, sin datos de ubicación).
+- Tiempo real: si necesita más, pide una ampliación durante la visita y el cliente decide; si termina antes, indica el tiempo trabajado y se cobra ese tiempo (en tramos de 30 min, con su mínimo por visita).
+
 ## Provisional (falta material del paquete de diseño)
 
 Solo ha llegado la imagen de portada. Para cerrar el rediseño hacen falta:
