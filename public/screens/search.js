@@ -1,5 +1,5 @@
 // Pantallas de quien busca ayuda: búsqueda, resultados, mapa, perfil.
-import { route, act, api, navigate, rerender, render, S, store, esc, icon, logo, avatar, portrait, stars, money, toast, panel, announce, brushUnder, nowMs, goBack, saveFavs, busy, ApiError, errorBlock, loc } from '../core.js';
+import { route, act, api, navigate, rerender, render, S, store, esc, icon, logo, avatar, portrait, stars, money, toast, panel, announce, brushUnder, nowMs, goBack, saveFavs, busy, ApiError, errorBlock, loc, photoSrc } from '../core.js';
 import { CONFIG } from '../shared/config.js';
 import { ZONES, zoneById, zoneLabel, findZones, TASKS, taskById, PRIORITIES, LANGUAGES, distanceKm } from '../shared/catalog.js';
 import { expandSpec, allDatesOfSpec } from '../shared/schedule.js';
@@ -20,6 +20,16 @@ export function specOf(d) {
     return { type: 'weekly', startDate: w.startDate, weeks: w.continuous ? CONFIG.booking.renewBlockWeeks : w.weeks, days: w.days, start: w.start, dur: w.dur, perDay: w.custom ? w.perDay : {}, removed: w.removed, interval: w.interval, continuous: w.continuous };
   }
   return { type: 'none' };
+}
+const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const shortDate = (date) => `${cap(fmtDayNum(date).replace(/^(\w{3})\w*/, '$1'))} ${MES[Number(date.slice(5, 7)) - 1]}`;
+// Búsqueda en dos líneas: zona arriba, cuándo debajo (vista 06)
+export function capsuleLines(d) {
+  const z = zoneById(d.zoneId)?.name || 'Elige zona';
+  const s = specOf(d);
+  if (s.type === 'once') return [z, `${shortDate(s.date)} · ${fmtTime(s.start)} – ${fmtTime(s.start + s.dur)}`];
+  if (s.type === 'weekly') return [z, `${daysLabel(s.days)} · ${fmtTime(s.start)} – ${fmtTime(s.start + s.dur)}`];
+  return [z, 'Sin fecha'];
 }
 export function capsuleText(d) {
   const z = zoneById(d.zoneId)?.name || 'Elige zona';
@@ -81,7 +91,7 @@ route('/buscar', async () => {
   const tasksLbl = d.tasks.length === 1 && d.tasks[0] === 'habitual' ? 'Limpieza del hogar' : d.tasks.map((t) => taskById(t)?.short).join(', ');
   const body = `
   <section class="hero" aria-labelledby="h-home">
-    <div class="top">${logo({ width: 124 })}<a class="hero-link" href="/profesional">Ofrecer mis servicios</a></div>
+    <div class="top">${logo({ width: 130 })}<a class="hero-link" href="/profesional">Ofrecer mis servicios</a></div>
     <h1 id="h-home">¿Cuándo te viene bien?</h1>
     <p class="lead">${esc(CONFIG.brand.promise)}.</p>
   </section>
@@ -166,7 +176,7 @@ route('/buscar/zona', ({ query }) => {
 function radiusSvg(d) {
   const z = zoneById(d.zoneId);
   const r = { 1: 26, 3: 50, 5: 70, 10: 92 }[d.radiusKm] || 50;
-  return `<svg viewBox="0 0 320 200" width="100%" role="img" aria-label="${z ? `Radio de ${d.radiusKm} km alrededor de ${esc(z.name)}` : 'Elige una zona para ver el radio'}" style="background:#fbeef4;border-radius:16px"><g stroke="#fff" stroke-width="6" opacity=".9"><path d="M0 60 H320 M0 140 H320 M70 0 V200 M220 0 V200 M0 190 L320 10"/></g><circle cx="160" cy="100" r="${r}" fill="rgba(194,24,91,.12)" stroke="#C2185B" stroke-width="2" stroke-dasharray="5 4"/><circle cx="160" cy="100" r="7" fill="#C2185B"/><text x="160" y="${100 - r - 6 < 14 ? 190 : 100 - r - 6}" text-anchor="middle" font-size="13" font-weight="800" fill="#32152A">${z ? esc(z.name) : ''} · ${d.radiusKm} km</text></svg>`;
+  return `<svg viewBox="0 0 320 200" width="100%" role="img" aria-label="${z ? `Radio de ${d.radiusKm} km alrededor de ${esc(z.name)}` : 'Elige una zona para ver el radio'}" style="background:#F6F6F6;border-radius:16px"><g stroke="#fff" stroke-width="6" opacity=".9"><path d="M0 60 H320 M0 140 H320 M70 0 V200 M220 0 V200 M0 190 L320 10"/></g><circle cx="160" cy="100" r="${r}" fill="rgba(218,17,99,.08)" stroke="#DA1163" stroke-width="2" stroke-dasharray="5 4"/><circle cx="160" cy="100" r="7" fill="#DA1163"/><text x="160" y="${100 - r - 6 < 14 ? 190 : 100 - r - 6}" text-anchor="middle" font-size="13" font-weight="800" fill="#202023">${z ? esc(z.name) : ''} · ${d.radiusKm} km</text></svg>`;
 }
 act('zoneQuery', (el) => {
   const list = document.getElementById('zres');
@@ -213,7 +223,7 @@ route('/buscar/tareas', ({ query }) => {
       <label class="field"><span class="lbl">Tamaño aproximado</span><select class="input" data-change="detail" name="size"><option value="">Prefiero no decirlo</option>${['Menos de 50 m²', '50–80 m²', '80–120 m²', 'Más de 120 m²'].map((x) => `<option ${d.details.size === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
       <div class="field"><span class="lbl" id="baths-l">Baños</span><div class="stepper" role="group" aria-labelledby="baths-l"><button data-act="baths" data-d="-1" aria-label="Un baño menos">−</button><span class="v" aria-live="polite">${d.details.baths}</span><button data-act="baths" data-d="1" aria-label="Un baño más">+</button></div></div>
       <label class="field"><span class="lbl">Mascotas</span><select class="input" data-change="detail" name="pets"><option value="">No hay mascotas</option>${['Perro', 'Gato', 'Otras'].map((x) => `<option ${d.details.pets === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
-      <fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:800;margin-bottom:6px">¿Quién pone los productos?</legend>
+      <fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700;margin-bottom:6px">¿Quién pone los productos?</legend>
         <div class="seg"><button data-act="products" data-v="cliente" aria-pressed="${d.details.products !== 'profesional'}">Los pongo yo</button><button data-act="products" data-v="profesional" aria-pressed="${d.details.products === 'profesional'}">Que los traiga</button></div></fieldset>
       ${sugg ? `<div class="note info" style="margin-top:16px">${icon('clock')}<div>Duración orientativa: <b>${durLabel(sugg)}</b>. Es solo una sugerencia; puedes cambiarla. <button class="link-btn" data-act="useSugg" data-v="${sugg}">Usar ${durShort(sugg)}</button></div></div>` : ''}
     </div></div>`;
@@ -277,7 +287,7 @@ function calendarMonth(d, selDate, { from, weeks = 8, onAct = 'pickDate', monday
   for (let i = 0; i < weeks * 7; i++) {
     const date = addDays(start, i);
     const { m, d: dd } = parseDate(date);
-    if (m !== lastMonth && weekday(date) === 1) { html += `<span style="grid-column:1/-1;text-align:left;font-weight:800;padding:8px 0 2px">${cap(monthName(m))}</span>`; lastMonth = m; }
+    if (m !== lastMonth && weekday(date) === 1) { html += `<span style="grid-column:1/-1;text-align:left;font-weight:700;padding:8px 0 2px">${cap(monthName(m))}</span>`; lastMonth = m; }
     const past = date < today;
     const sel = date === selDate;
     html += `<button data-act="${onAct}" data-date="${date}" ${past ? 'disabled' : ''} aria-pressed="${sel}" aria-label="${cap(fmtDateLong(date))}${isHoliday(date) ? ', festivo' : ''}">${dd}${isHoliday(date) ? '<span class="hol" aria-hidden="true"></span>' : ''}${sel ? brushUnder() : ''}</button>`;
@@ -373,25 +383,32 @@ export function proCard(c, d, { compact = false } = {}) {
   const fav = S.favs.has(c.id);
   const cov = c.coverage;
   const n = cov?.total;
+  const href = `/p/${c.id}${c.altQuery || ''}`;
   let fit = '';
   if (cov) {
-    if (cov.ok === cov.total) fit = `<span class="badge-ok">${icon('checkCircle', 'sm')} ${n === 1 ? 'Puede venir en tu fecha' : `Puede venir las ${n} fechas`}</span>`;
-    else if (cov.ok + cov.flex === cov.total) fit = `<span class="badge-warn">${icon('clock', 'sm')} Puede ${n} de ${n} si mueves la hora (${cov.flex} ${cov.flex === 1 ? 'fecha' : 'fechas'})</span>`;
+    const one = n === 1 && c.per?.[0];
+    if (cov.ok === cov.total) fit = `<span class="badge-ok">${icon('check', 'sm')} ${one ? `Disponible de ${fmtTime(one.start)} a ${fmtTime(one.start + one.dur)}` : `Puede venir las ${n} fechas (${n} de ${n})`}</span>`;
+    else if (cov.ok + cov.flex === cov.total) fit = `<span class="badge-warn">${icon('clock', 'sm')} ${n} de ${n} si mueves la hora (${cov.flex} ${cov.flex === 1 ? 'fecha' : 'fechas'})</span>`;
     else fit = `<span class="badge-warn">${icon('alert', 'sm')} Puede ${cov.ok} de ${n} ${n === 1 ? 'fecha' : 'fechas'}</span>`;
   } else if (c.next) {
-    fit = `<span class="small"><b>Próxima franja libre:</b> ${fmtDayNum(c.next.date)} desde las ${fmtTime(c.next.start)}</span><br><span class="small muted">Falta comprobar disponibilidad para tus fechas.</span>`;
-  } else fit = '<span class="small muted">Sin huecos en las próximas tres semanas.</span>';
-  const price = cov ? (n > 1 ? `<span class="price-big">${money(c.perVisitCents)} por visita</span><br><span class="small muted num">${d && d.freq === 'weekly' && d.weekly?.days?.length > 1 && !d.weekly.custom ? `${money(c.perVisitCents * d.weekly.days.length)} por semana · ` : ''}${n} visitas · ${money(c.totalCents)}</span>` : `<span class="price-big">${money(c.perVisitCents)} por visita</span>`) : `<span class="price-big">${money(c.perVisitCents)}</span> <span class="small muted">por ${durShort(c.perVisitDur)}</span>`;
-  return `<article class="pro-card" aria-labelledby="pc-${c.id}">
-    <button class="icon-btn fav" data-act="toggleFav" data-id="${c.id}" data-name="${esc(c.firstName)}" aria-pressed="${fav}" aria-label="${fav ? 'Quitar de guardados' : 'Guardar'} a ${esc(c.displayName)}" style="color:var(--frambuesa)">${icon(fav ? 'heartFill' : 'heart')}</button>
-    <div class="head">${portrait(c, compact ? 72 : 96)}<div class="grow" style="padding-right:36px"><h3 id="pc-${c.id}" class="name">${esc(c.displayName)} <span class="rate num">· ${money(c.rateCents)}/h</span></h3>
-      <p class="small" style="margin-top:2px">${stars(c.stats.avg, c.stats.reviewCount)}${c.stats.reviewCount ? ' <span class="muted">de visitas verificadas</span>' : ''}</p>
-      <p class="small" style="margin-top:2px">${esc(c.zone?.label || '')}${c.experienceYears ? ` · ${c.experienceYears} ${c.experienceYears === 1 ? 'año' : 'años'} de experiencia` : ''}</p>
-      ${c.video ? `<a class="chip" style="margin-top:6px;white-space:nowrap" href="/p/${c.id}/presentacion">${icon('play', 'sm')} Presentación · ${c.video.durationSec} s</a>` : ''}</div></div>
+    fit = `<span>Próxima franja libre: ${fmtDayNum(c.next.date)} desde las ${fmtTime(c.next.start)}</span>`;
+  } else fit = '<span class="muted">Sin huecos en las próximas tres semanas.</span>';
+  const rate = `<span class="nowrap">${money(c.rateCents)}/h</span>`;
+  const price = cov
+    ? `<b class="num">${money(c.perVisitCents)}</b> por visita · ${n > 1 ? `<span class="num">${d && d.freq === 'weekly' && d.weekly?.days?.length > 1 && !d.weekly.custom ? `${money(c.perVisitCents * d.weekly.days.length)} por semana · ` : ''}${n} visitas · ${money(c.totalCents)}</span>` : rate}`
+    : `<b class="num">${money(c.perVisitCents)}</b> por ${durShort(c.perVisitDur)} · ${rate}`;
+  const where = (c.zone?.label || '').replace(/^Trabaja en /, '');
+  const exp = c.experienceYears ? `${c.experienceYears} ${c.experienceYears === 1 ? 'año' : 'años'} de experiencia` : '';
+  const rating = c.stats?.avg ? `<span class="stars num" aria-label="${(Math.round(c.stats.avg * 10) / 10).toFixed(1).replace('.', ',')} de 5 estrellas, ${c.stats.reviewCount} ${c.stats.reviewCount === 1 ? 'reseña' : 'reseñas'}">★ ${(Math.round(c.stats.avg * 10) / 10).toFixed(1).replace('.', ',')} (${c.stats.reviewCount})</span>` : '<span class="chip new xs">Nuevo en Chachat</span>';
+  return `<article class="pro-card ${compact ? 'compact' : ''}" aria-labelledby="pc-${c.id}">
+    <div class="media"><a href="${href}" tabindex="-1" aria-hidden="true">${portrait(c, 0)}</a>
+      <button class="icon-btn fav" data-act="toggleFav" data-id="${c.id}" data-name="${esc(c.firstName)}" aria-pressed="${fav}" aria-label="${fav ? 'Quitar de guardados' : 'Guardar'} a ${esc(c.displayName)}">${icon(fav ? 'heartFill' : 'heart')}</button>
+      ${c.video ? `<a class="vid" href="/p/${c.id}/presentacion">${icon('play', 'sm')} Conoce a ${esc(c.firstName)} · ${c.video.durationSec}&nbsp;s</a>` : ''}</div>
+    <div class="line1"><h3 id="pc-${c.id}" class="name"><a href="${href}">${esc(c.displayName)}</a></h3>${rating}</div>
+    <p class="meta">${esc([where, exp].filter(Boolean).join(' · '))}</p>
     <div class="fit">${fit}</div>
-    ${!compact && c.quote ? `<p class="quote">«${esc(c.quote)}»</p>` : ''}
-    <div class="foot"><div>${price}</div><a class="btn secondary sm" href="/p/${c.id}${c.altQuery || ''}" aria-label="Ver perfil de ${esc(c.displayName)}">Ver perfil</a></div>
-    ${!compact ? `<details style="margin-top:8px"><summary class="xs bold" style="cursor:pointer;color:var(--ciruela-suave);min-height:32px">Por qué aparece aquí</summary><ul class="small" style="margin:4px 0;padding-left:20px">${c.why.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}
+    <p class="price">${price}</p>
+    ${!compact && c.why?.length ? `<details class="why"><summary>Por qué aparece aquí</summary><ul class="small" style="margin:4px 0;padding-left:20px">${c.why.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}
   </article>`;
 }
 act('toggleFav', (el) => {
@@ -420,14 +437,26 @@ route('/resultados', async () => {
   const r = await runSearch(d);
   const s = specOf(d);
   const nf = Object.values(d.filters).filter((v) => v && !(Array.isArray(v) && !v.length)).length;
-  const head = `<div class="pad" style="padding-top:12px;background:var(--porcelana)"><button class="capsule" data-act="editSearch" aria-label="Editar búsqueda: ${esc(capsuleText(d))}">${icon('search')}<span class="t">${esc(capsuleText(d))}</span><span class="e">Editar</span></button>
-    <div class="toolbar"><p class="grow bold" aria-live="polite">${r.total} ${r.total === 1 ? 'profesional' : 'profesionales'}</p><a class="btn soft sm" href="/resultados/filtros">${icon('filter', 'sm')} Filtros${nf ? ` (${nf})` : ''}</a><button class="btn soft sm" data-act="openSort" aria-label="Ordenar">${icon('sort', 'sm')}</button></div>
-    <div class="row between" style="margin-top:8px"><div class="seg" role="group" aria-label="Vista"><a href="/resultados" aria-current="page">${icon('list', 'sm')}&nbsp;Lista</a><a href="/resultados/mapa">${icon('map', 'sm')}&nbsp;Mapa</a></div>${s.type === 'none' ? '<span class="chip warn">Falta comprobar disponibilidad</span>' : ''}</div></div>`;
+  const [l1, l2] = capsuleLines(d);
+  const header = `${''}<div class="search-top"><div class="qbox"><button class="icon-btn back" data-act="back" data-fallback="/buscar" aria-label="Volver">${icon('back')}</button><button class="edit" data-act="editSearch" aria-label="Editar búsqueda: ${esc(capsuleText(d))}"><b>${esc(l1)}</b><span>${esc(l2)}</span></button></div><a class="round-btn" href="/resultados/filtros" aria-label="Filtros${nf ? ` (${nf} activos)` : ''}">${icon('filter')}${nf ? `<span class="dot">${nf}</span>` : ''}</a></div>`;
+  const head = `<div class="count-row"><p aria-live="polite">${r.total} ${r.total === 1 ? 'profesional disponible' : 'profesionales disponibles'}</p><button class="link-btn" data-act="openSort">Ordenar</button></div>${s.type === 'none' ? '<p class="pad small muted" style="margin-bottom:12px">Sin fecha: falta comprobar disponibilidad para tus días.</p>' : ''}`;
   let list = r.exact.map((c) => proCard(c, d)).join('');
   if (r.empty) list = emptyState(r, d);
-  const flex = r.flex.length ? `<div class="section"><h2 class="h3">Si puedes mover la hora (± ${d.flexMin} min)</h2><p class="small muted" style="margin-bottom:8px">Llegan un poco antes o después, pero con la misma duración.</p>${r.flex.map((c) => proCard({ ...c, altQuery: altQueryFor(c) }, d)).join('')}</div>` : '';
-  const partial = r.partial.length ? `<details class="disc section" ${r.exact.length ? '' : 'open'}><summary>Si puedes cambiar algo (${r.partial.length}) <span class="chev">${icon('chevDown')}</span></summary><div class="in">${r.partial.map((c) => `<div class="card flat" style="margin-top:8px"><div class="row">${avatar(c, 44)}<div class="grow"><b>${esc(c.displayName)}</b> <span class="muted small num">· ${money(c.rateCents)}/h</span><p class="small" style="margin-top:4px">${esc(c.sentence)}</p></div></div><div class="row" style="margin-top:8px"><a class="btn secondary sm" href="/p/${c.id}">Ver perfil</a>${c.per.some((x) => !x.ok && x.alt) ? `<a class="btn soft sm" href="/p/${c.id}${altQueryFor(c)}">Ver con este cambio</a>` : ''}</div></div>`).join('')}<p class="xs muted" style="margin-top:8px">No cambiamos tu búsqueda sin tu permiso: estos cambios solo se aplican si los eliges.</p></div></details>` : '';
-  return { title: 'Resultados', header: undefined, body: head + `<div class="pad" style="margin-top:12px;background:#fbe9f1;padding-top:12px;padding-bottom:12px;border-radius:22px 22px 0 0">${list}${flex}${partial}</div>`, ...{ backTo: '/buscar' }, mount: () => {} };
+  const flex = r.flex.length ? `<section class="section"><h2 class="h3">Si puedes mover la hora (± ${d.flexMin} min)</h2><p class="small muted" style="margin:4px 0 12px">Llegan un poco antes o después, con la misma duración.</p>${r.flex.map((c) => proCard({ ...c, altQuery: altQueryFor(c) }, d)).join('')}</section>` : '';
+  const partial = r.partial.length ? `<section class="section" aria-labelledby="alt-h"><a class="sect-link" id="alt-h" href="/resultados/alternativas">Si puedes cambiar la hora ${icon('chev', 'sm')}</a>
+    ${r.partial.slice(0, 3).map((c) => { const fx = c.per.find((x) => !x.ok && x.alt); const okN = c.per.filter((x) => x.ok).length; return `<div class="alt-row">${avatar(c, 56)}<div class="grow"><p class="bold"><a href="/p/${c.id}" style="text-decoration:none">${esc(c.displayName)}</a> · <span class="num">${money(c.rateCents)}/h</span></p><p class="small muted">${fx && c.per.length === 1 ? `Puede venir de ${fmtTime(fx.alt.start)} a ${fmtTime(fx.alt.start + fx.alt.dur)}` : `Puede ${okN} de ${c.per.length} fechas`}</p>${fx ? `<a class="small" href="/p/${c.id}${altQueryFor(c)}">Ver con este cambio</a>` : ''}</div></div>`; }).join('')}
+    <p class="xs muted" style="margin-top:4px">No cambiamos tu búsqueda sin tu permiso: estos cambios solo se aplican si los eliges.</p></section>` : '';
+  const mapBtn = r.total || r.partial.length ? `<a class="float-map" href="/resultados/mapa">${icon('map', 'sm')} Mapa</a>` : '';
+  return { title: 'Resultados', header, mainClass: 'has-float', body: head + `<div class="pad">${list}${flex}${partial}</div>`, after: mapBtn, backTo: '/buscar' };
+});
+// Alternativas parciales completas: quién puede si cambias algo, con «Ver con este cambio»
+route('/resultados/alternativas', async () => {
+  const d = draft();
+  if (!d.zoneId) { navigate('/buscar/zona?flujo=1', { replace: true }); return { body: '' }; }
+  const r = await runSearch(d);
+  const body = `<div class="pad"><p class="small muted" style="margin-top:12px">Para <b>${esc(capsuleText(d))}</b>. No cambiamos tu búsqueda sin tu permiso: estos cambios solo se aplican si los eliges.</p>
+    ${r.partial.length ? r.partial.map((c) => `<div class="alt-row" style="border-bottom:1px solid var(--linea);align-items:flex-start;padding:16px 0">${avatar(c, 56)}<div class="grow"><p class="bold">${esc(c.displayName)} · <span class="num">${money(c.rateCents)}/h</span></p><p class="small" style="margin-top:4px">${esc(c.sentence)}</p><div class="row wrap" style="margin-top:8px"><a class="btn secondary sm" href="/p/${c.id}">Ver perfil</a>${c.per.some((x) => !x.ok && x.alt) ? `<a class="btn soft sm" href="/p/${c.id}${altQueryFor(c)}">Ver con este cambio</a>` : ''}</div></div></div>`).join('') : '<p class="empty">Nadie más cerca con un cambio pequeño.</p>'}</div>`;
+  return { title: 'Si puedes cambiar algo', body, backTo: '/resultados' };
 });
 function emptyState(r, d) {
   const e = r.empty;
@@ -477,8 +506,8 @@ route('/resultados/mapa', async ({ query }) => {
   const streets = [];
   for (let i = 0; i < 26; i++) { const y = i * 44 + ((i * 37) % 20); streets.push(`<path d="M-50 ${y} C 300 ${y + ((i * 53) % 60) - 30}, 700 ${y - ((i * 29) % 50) + 25}, 1050 ${y + 10}"/>`); }
   for (let i = 0; i < 24; i++) { const x = i * 44 + ((i * 41) % 18); streets.push(`<path d="M${x} -50 C ${x + ((i * 31) % 50) - 25} 400, ${x - ((i * 17) % 40) + 20} 800, ${x + 6} 1150"/>`); }
-  const parks = `<ellipse cx="${project({ lat: 40.4153, lng: -3.6845 }).x}" cy="${project({ lat: 40.4153, lng: -3.6845 }).y}" rx="70" ry="90" fill="#E3F3EC"/><ellipse cx="${project({ lat: 40.4245, lng: -3.7240 }).x}" cy="${project({ lat: 40.4245, lng: -3.7240 }).y}" rx="40" ry="70" fill="#E3F3EC"/>`;
-  const labels = ZONES.filter((z) => z.city === 'Madrid').map((z) => { const p = project(z); return `<text x="${p.x}" y="${p.y + 44}" text-anchor="middle" font-size="18" fill="#9b7a8d" font-weight="700">${esc(z.name)}</text>`; }).join('');
+  const parks = `<ellipse cx="${project({ lat: 40.4153, lng: -3.6845 }).x}" cy="${project({ lat: 40.4153, lng: -3.6845 }).y}" rx="70" ry="90" fill="#E6E6E8"/><ellipse cx="${project({ lat: 40.4245, lng: -3.7240 }).x}" cy="${project({ lat: 40.4245, lng: -3.7240 }).y}" rx="40" ry="70" fill="#E6E6E8"/>`;
+  const labels = ZONES.filter((z) => z.city === 'Madrid').map((z) => { const p = project(z); return `<text x="${p.x}" y="${p.y + 44}" text-anchor="middle" font-size="18" fill="#656569" font-weight="700">${esc(z.name)}</text>`; }).join('');
   const pins = Object.values(groups).map((g) => {
     const p = project(g.zone);
     const many = g.list.length > 1;
@@ -494,8 +523,8 @@ route('/resultados/mapa', async ({ query }) => {
     <div class="row" style="margin-top:8px"><button class="icon-btn" data-act="mapStep" data-d="-1" aria-label="Anterior" ${idx <= 0 ? 'disabled' : ''}>${icon('back')}</button><a class="btn primary sm grow" href="/p/${sel.id}">Ver perfil</a><button class="icon-btn" data-act="mapStep" data-d="1" aria-label="Siguiente" ${idx >= people.length - 1 ? 'disabled' : ''} style="transform:scaleX(-1)">${icon('back')}</button></div><p class="xs muted center">${idx + 1} de ${people.length} · desliza la tarjeta o usa las flechas</p></div></div>` : `<div class="map-card"><div class="card">Nadie en esta zona con tus filtros. <a href="/resultados">Volver a la lista</a></div></div>`;
   const body = `<div class="map-wrap" id="mapWrap">
     <svg class="map-svg" id="mapSvg" viewBox="${mapState.vb.join(' ')}" role="application" aria-label="Mapa de ${esc(zoneById(d.zoneId).name)}. Usa las flechas del teclado para moverte o la vista de lista.">
-      <rect x="-200" y="-200" width="1400" height="1500" fill="#fbeef4"/>${parks}<g stroke="#fff" stroke-width="9" fill="none" stroke-linecap="round">${streets.join('')}</g>
-      <circle cx="${center.x}" cy="${center.y}" r="${radiusPx}" fill="rgba(194,24,91,.07)" stroke="#C2185B" stroke-width="2" stroke-dasharray="8 6"/>${labels}${pins}
+      <rect x="-200" y="-200" width="1400" height="1500" fill="#F6F6F6"/>${parks}<g stroke="#fff" stroke-width="9" fill="none" stroke-linecap="round">${streets.join('')}</g>
+      <circle cx="${center.x}" cy="${center.y}" r="${radiusPx}" fill="none" stroke="#DA1163" stroke-width="2" stroke-dasharray="8 6"/>${labels}${pins}
     </svg>
     <div class="map-top"><button class="capsule" data-act="editSearch" style="max-width:100%">${icon('search')}<span class="t">${esc(capsuleText(d))}</span><span class="e">Editar</span></button>
       <div class="row"><div class="seg" role="group" aria-label="Vista"><a href="/resultados">${icon('list', 'sm')}&nbsp;Lista</a><a href="/resultados/mapa" aria-current="page">${icon('map', 'sm')}&nbsp;Mapa</a></div>${mapState.moved ? '<button class="btn primary sm" data-act="searchHere">Buscar en esta zona</button>' : ''}</div></div>
@@ -581,7 +610,7 @@ route('/resultados/filtros', async () => {
     <div class="field"><span class="lbl">Duración mínima que aceptas</span><select class="input" name="minDur" data-change="filterLive"><option value="">Cualquiera</option>${[60, 120, 180].map((v) => `<option value="${v}" ${Number(f.minDur) === v ? 'selected' : ''}>Que acepte visitas de ${durLabel(v)}</option>`).join('')}</select></div>
     <label class="check"><input type="checkbox" name="products" value="profesional" ${f.products === 'profesional' ? 'checked' : ''} data-change="filterLive"/> Que traiga los productos</label>
     <label class="check"><input type="checkbox" name="pets" value="1" ${f.pets ? 'checked' : ''} data-change="filterLive"/> Que acepte mascotas</label>
-    <fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:800">Idiomas de comunicación</legend><div class="row wrap">${LANGUAGES.map((l) => `<label class="chip line" style="min-height:40px"><input type="checkbox" name="lang" value="${l}" ${(f.languages || []).includes(l) ? 'checked' : ''} data-change="filterLive"/> ${l}</label>`).join('')}</div></fieldset>
+    <fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">Idiomas de comunicación</legend><div class="row wrap">${LANGUAGES.map((l) => `<label class="chip line" style="min-height:40px"><input type="checkbox" name="lang" value="${l}" ${(f.languages || []).includes(l) ? 'checked' : ''} data-change="filterLive"/> ${l}</label>`).join('')}</div></fieldset>
     <div class="field"><span class="lbl">Valoración mínima</span><select class="input" name="minRating" data-change="filterLive"><option value="">Cualquiera (incluye perfiles nuevos)</option><option value="4.5" ${f.minRating == 4.5 ? 'selected' : ''}>4,5 o más</option><option value="4" ${f.minRating == 4 ? 'selected' : ''}>4 o más</option></select></div>
     ${specOf(d).type === 'weekly' ? `<label class="check"><input type="checkbox" name="fullSeries" value="1" ${f.fullSeries ? 'checked' : ''} data-change="filterLive"/> Disponible para toda la serie</label>` : ''}
     <p class="small muted section">No se puede filtrar ni ordenar por género, edad, origen o aspecto.</p>
@@ -648,30 +677,29 @@ route('/p/:id', async ({ params, query }) => {
   else {
     const allOk = cov.ok === cov.total;
     band = `<p class="h3">${allOk ? (n === 1 ? `Puede venir el ${fmtDayNum(slots[0].date).toLowerCase()}` : `Puede venir tus ${n} días`) : `Puede venir ${cov.ok} de tus ${n} días`}</p>${query.alt ? '<p class="small">Con el cambio que has elegido. Tu búsqueda no se modifica.</p>' : ''}
-    <details style="margin-top:8px"><summary class="bold" style="cursor:pointer;min-height:40px;color:var(--frambuesa)">Ver calendario</summary><ul style="list-style:none;padding:0;margin:8px 0 0">${m.per.map((x) => `<li class="row between" style="padding:6px 0;border-bottom:1px solid rgba(50,21,42,.1)"><span class="small">${fmtSlot(x)}</span>${x.ok ? `<span class="badge-ok small">${icon('check', 'sm')} Libre</span>` : `<span class="badge-warn small">${x.alt ? `Puede a las ${fmtTime(x.alt.start)}` : 'No puede'}</span>`}</li>`).join('')}</ul></details>`;
+    <details style="margin-top:8px"><summary class="bold" style="cursor:pointer;min-height:40px;text-decoration:underline">Ver calendario</summary><ul style="list-style:none;padding:0;margin:8px 0 0">${m.per.map((x) => `<li class="row between" style="padding:6px 0;border-bottom:1px solid var(--linea)"><span class="small">${fmtSlot(x)}</span>${x.ok ? `<span class="badge-ok small">${icon('check', 'sm')} Libre</span>` : `<span class="badge-warn small">${x.alt ? `Puede a las ${fmtTime(x.alt.start)}` : 'No puede'}</span>`}</li>`).join('')}</ul></details>`;
   }
   const svcRows = p.services.map((s) => `<details class="list-item" style="display:block"><summary class="row between" style="cursor:pointer;min-height:44px"><b>${esc(s.name)}</b><span class="num">${money(s.rateCents)}/h${s.minDurationMin ? ` · mín. ${durShort(s.minDurationMin)}` : ''}</span></summary><div class="small" style="padding:6px 0"><p><b>Incluye:</b> ${esc((s.includes || []).join('; '))}.</p><p><b>No incluye:</b> ${esc((s.excludes || []).join('; '))}.</p><p><b>Productos:</b> ${s.materials === 'profesional' ? 'los trae ella' : 'los pone el hogar'}${s.supplementCents ? ` · Suplemento ${money(s.supplementCents)}` : ''}</p>${s.limits ? `<p>${esc(s.limits)}</p>` : ''}</div></details>`).join('');
   const st = p.stats;
   const revHtml = reviews.length ? reviews.map(reviewCard).join('') + `<a class="btn ghost block" href="/p/${p.id}/resenas">Ver las ${st.reviewCount} reseñas</a>` : `<div class="card flat"><span class="chip new">Nuevo en Chachat</span><p class="small" style="margin-top:8px">Todavía no tiene opiniones en la plataforma. Lee cómo trabaja y escríbele para resolver dudas antes de reservar.</p></div>`;
   const body = `
-  <div class="profile-hero" style="background:linear-gradient(150deg,hsl(${p.hue} 70% 47%),hsl(${p.hue + 15} 60% 30%))" role="img" aria-label="${p.photo ? `Retrato de ${esc(p.firstName)}` : `Sin retrato publicado. Iniciales de ${esc(p.firstName)}`}">
-    ${p.photo ? `<img src="${esc(p.photo)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"/>` : `<span class="ini">${esc(p.firstName[0] + p.lastInitial)}</span>`}
-    <svg viewBox="0 0 400 60" preserveAspectRatio="none" style="position:absolute;left:0;right:0;bottom:22px;width:100%;height:40px;opacity:.55" aria-hidden="true"><path d="M20 40 C120 15 260 18 380 34" stroke="#FF76AD" stroke-width="10" fill="none" stroke-linecap="round"/></svg>
-    <div class="tools"><button class="icon-btn" data-act="back" data-fallback="/resultados" aria-label="Volver">${icon('back')}</button><button class="icon-btn" data-act="toggleFav" data-id="${p.id}" data-name="${esc(p.firstName)}" aria-pressed="${fav}" aria-label="${fav ? 'Quitar de guardados' : 'Guardar'} a ${esc(p.displayName)}" style="color:var(--frambuesa)">${icon(fav ? 'heartFill' : 'heart')}</button></div>
-    ${p.video ? `<a class="play" href="/p/${p.id}/presentacion">${icon('play')} Conoce a ${esc(p.firstName)} · ${p.video.durationSec} s</a>` : ''}
+  <div class="profile-hero">
+    ${portrait(p, 0)}
+    <div class="tools"><button class="icon-btn" data-act="back" data-fallback="/resultados" aria-label="Volver">${icon('back')}</button><button class="icon-btn" data-act="toggleFav" data-id="${p.id}" data-name="${esc(p.firstName)}" aria-pressed="${fav}" aria-label="${fav ? 'Quitar de guardados' : 'Guardar'} a ${esc(p.displayName)}">${icon(fav ? 'heartFill' : 'heart')}</button></div>
+    ${p.video ? `<a class="play" href="/p/${p.id}/presentacion">${icon('play', 'sm')} Conoce a ${esc(p.firstName)} · ${p.video.durationSec}&nbsp;s</a>` : ''}
   </div>
   <div class="pad" style="margin-top:16px">
     ${m.paused ? `<div class="note warn" role="status">${icon('pause')}<div><b>${esc(p.firstName)} ha pausado su perfil.</b> No acepta nuevas reservas por ahora.</div></div>` : ''}
-    <div class="row between" style="align-items:flex-start;margin-top:8px"><div><h1 style="font-size:28px">${esc(p.displayName)}</h1><p class="muted">${esc(p.areas.map((a) => a.name).join(' · '))}${p.age ? ` · ${p.age} años` : ''}</p></div><p class="price-big num" style="font-size:22px">${money(m.rateCents)}/h</p></div>
+    <div class="row between" style="align-items:flex-start;margin-top:8px"><div><h1>${esc(p.displayName)}</h1><p class="muted">${esc(p.areas.map((a) => a.name).join(' · '))}${p.age ? ` · ${p.age} años` : ''}</p></div><p class="price-big num">${money(m.rateCents)}/h</p></div>
     <p style="margin-top:6px">${stars(st.avg, st.reviewCount)} ${st.reviewCount ? `<a class="small" href="/p/${p.id}/resenas">Ver reseñas</a>` : ''}</p>
     <p class="small" style="margin-top:6px">${p.experienceYears ? `${p.experienceYears} ${p.experienceYears === 1 ? 'año' : 'años'} de experiencia <span class="muted">(declarado por ${esc(p.firstName)})</span> · ` : ''}${esc(p.languages.join(', '))}</p>
     <div class="row wrap" style="margin-top:10px">${p.badges.map((b) => `<button class="chip ok" data-act="explainBadge" data-t="${esc(b.label)}" data-x="${esc(b.explain)}">${icon('shield', 'sm')} ${esc(b.label)}</button>`).join('')}${p.isNew ? '<span class="chip new">Nuevo en Chachat</span>' : ''}</div>
     <div class="fit-band section">${band}</div>
-    <section class="section" aria-labelledby="h-how"><h2 id="h-how">Así trabajo</h2><p style="margin-top:8px;font-size:17px">«${esc(p.howIWork)}»</p>${p.bio ? `<p class="muted" style="margin-top:8px">${esc(p.bio)}</p>` : ''}</section>
-    ${p.gallery?.length ? `<section class="section"><h2 class="h3">Trabajos</h2><div class="gallery" style="margin-top:8px">${p.gallery.map((g) => `<figure><div class="ph" style="background:${g.tone === 'kitchen' ? 'linear-gradient(135deg,#FFD8E8,#fff 60%,#E3F3EC)' : 'linear-gradient(135deg,#fff,#FFD8E8)'}" role="img" aria-label="Ilustración de ejemplo"></div><figcaption>${esc(g.caption)} · <i>ilustración de ejemplo</i></figcaption></figure>`).join('')}</div></section>` : ''}
+    <section class="section" aria-labelledby="h-how"><h2 id="h-how">Así trabajo</h2><p style="margin-top:8px">«${esc(p.howIWork)}»</p>${p.bio ? `<p class="muted" style="margin-top:8px">${esc(p.bio)}</p>` : ''}</section>
+    ${p.gallery?.length ? `<section class="section"><h2 class="h3">Trabajos</h2><div class="gallery" style="margin-top:8px">${p.gallery.map((g) => `<figure><div class="ph" role="img" aria-label="Ilustración de ejemplo">${icon('image')}</div><figcaption>${esc(g.caption)} · <i>ilustración de ejemplo</i></figcaption></figure>`).join('')}</div></section>` : ''}
     <section class="section"><h2>Servicios y precios</h2><div class="card" style="margin-top:8px;padding-top:4px;padding-bottom:4px">${svcRows}</div>
       <ul class="small" style="margin-top:12px;padding-left:20px"><li>Mínimo por visita: <b>${durLabel(p.minDurationMin)}</b>${p.acceptsOneHour ? ' · acepta visitas de una hora' : ''}</li><li>Mascotas: <b>${p.petsOk ? 'sí' : 'prefiere casas sin mascotas'}</b></li><li>Productos: <b>${p.products === 'profesional' ? 'los trae incluidos' : 'los pone el hogar'}</b></li><li>Precio aplicable a tu búsqueda: <b class="num">${money(m.rateCents)}/h · ${money(m.perVisitCents)} por visita de ${durShort(m.perVisitDur)}</b></li></ul></section>
-    <section class="section"><h2>Su historial en Chachat</h2><div class="kpis" style="margin-top:8px"><div class="kpi"><div class="v">${st.completedVisits}</div><div class="l">visitas completadas</div></div><div class="kpi"><div class="v">${st.households}</div><div class="l">hogares distintos</div></div><div class="kpi"><div class="v">${st.repeatHouseholds}</div><div class="l">hogares han repetido</div></div><div class="kpi"><div class="v" style="font-size:17px">${esc(joinedTxt)}</div><div class="l">en Chachat desde</div></div></div>
+    <section class="section"><h2>Su historial en Chachat</h2><div class="kpis" style="margin-top:8px"><div class="kpi"><div class="v">${st.completedVisits}</div><div class="l">visitas completadas</div></div><div class="kpi"><div class="v">${st.households}</div><div class="l">hogares distintos</div></div><div class="kpi"><div class="v">${st.repeatHouseholds}</div><div class="l">hogares han repetido</div></div><div class="kpi"><div class="v" style="font-size:16px;line-height:28px">${esc(joinedTxt)}</div><div class="l">en Chachat desde</div></div></div>
       <p class="small muted" style="margin-top:8px">${p.experienceYears ? `Los ${p.experienceYears} años de experiencia son lo que declara ${esc(p.firstName)}. ` : ''}El historial se calcula con visitas registradas en la plataforma, sin identificar hogares.</p>
       ${p.references?.length ? `<div class="card flat" style="margin-top:8px"><p class="small bold">Referencias aportadas por ${esc(p.firstName)}</p>${p.references.map((r) => `<p class="small muted">${esc(r)}</p>`).join('')}</div>` : ''}</section>
     <section class="section"><h2>Opiniones recientes</h2><div style="margin-top:8px">${revHtml}</div></section>
@@ -735,14 +763,14 @@ route('/p/:id/presentacion', async ({ params }) => {
   const lines = p.video?.lines || [];
   const body = `<div style="background:var(--ciruela);min-height:calc(100dvh - var(--demo-h));color:#fff;padding:12px var(--m) 24px">
     <div class="row between"><p class="bold">Conoce a ${esc(p.firstName)}</p><button class="icon-btn" data-act="back" data-fallback="/p/${p.id}" aria-label="Cerrar presentación">${icon('close')}</button></div>
-    ${p.video ? `<div id="vplayer" style="position:relative;aspect-ratio:9/14;max-height:60dvh;margin:8px auto 0;border-radius:22px;overflow:hidden;background:linear-gradient(160deg,hsl(${p.hue} 70% 47%),hsl(${p.hue + 15} 60% 26%));display:grid;place-items:center">
-      <span style="font-size:80px;font-weight:900;opacity:.9">${esc(p.firstName[0] + p.lastInitial)}</span>
+    ${p.video ? `<div id="vplayer" style="position:relative;aspect-ratio:9/14;max-height:60dvh;margin:8px auto 0;border-radius:22px;overflow:hidden;background:#2e2e32;display:grid;place-items:center">
+      ${p.photo ? `<img src="${esc(photoSrc(p.photo))}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 40%"/>` : `<span style="font-size:80px;font-weight:700;opacity:.9">${esc(p.firstName[0] + p.lastInitial)}</span>`}
       <p id="vcap" aria-live="polite" style="position:absolute;left:12px;right:12px;bottom:56px;background:rgba(0,0,0,.6);padding:8px 12px;border-radius:12px;font-weight:700;text-align:center">Pulsa reproducir</p>
       <div style="position:absolute;left:12px;right:12px;bottom:12px;display:flex;gap:8px;align-items:center"><button class="icon-btn" id="vplay" style="background:rgba(255,255,255,.9);color:var(--ciruela)" aria-label="Reproducir">${icon('play')}</button><div class="bar" style="background:rgba(255,255,255,.3)"><i id="vbar" style="width:0;background:#fff"></i></div><span id="vt" class="xs num">0:00 / 0:${String(p.video.durationSec).padStart(2, '0')}</span><button class="icon-btn" id="vmute" style="background:rgba(255,255,255,.9);color:var(--ciruela)" aria-pressed="true" aria-label="Sonido desactivado">🔇</button></div></div>
       <p class="xs center" style="opacity:.8;margin-top:8px">Vídeo simulado de la demo: se muestran los subtítulos sin sonido. Solo se reproduce si lo pides.</p>
       <details style="margin-top:12px;background:rgba(255,255,255,.08);border-radius:14px;padding:4px 12px"><summary class="bold" style="cursor:pointer;min-height:44px;display:flex;align-items:center">Transcripción</summary><p style="padding-bottom:8px">${lines.map(esc).join(' ')}</p></details>` : `<div class="note info" style="margin-top:12px;color:var(--ciruela)">${icon('info')}<div>${esc(p.firstName)} no ha grabado vídeo. Aquí tienes su presentación escrita.</div></div>`}
     <h2 class="h3" style="margin-top:20px">Presentación escrita</h2><p style="margin-top:6px">${esc(p.bio)}</p><p style="margin-top:6px;opacity:.9">«${esc(p.howIWork)}»</p>
-    ${p.gallery?.length ? `<h2 class="h3" style="margin-top:20px">Trabajos autorizados</h2><div class="gallery" style="margin-top:8px">${p.gallery.map((g) => `<figure><div class="ph" style="background:linear-gradient(135deg,#FFD8E8,#fff)" role="img" aria-label="Ilustración de ejemplo"></div><figcaption style="color:#fff;opacity:.85">${esc(g.caption)}</figcaption></figure>`).join('')}</div>` : ''}
+    ${p.gallery?.length ? `<h2 class="h3" style="margin-top:20px">Trabajos autorizados</h2><div class="gallery" style="margin-top:8px">${p.gallery.map((g) => `<figure><div class="ph" role="img" aria-label="Ilustración de ejemplo">${icon('image')}</div><figcaption style="color:#fff;opacity:.85">${esc(g.caption)}</figcaption></figure>`).join('')}</div>` : ''}
   </div>`;
   return { title: `Conoce a ${p.firstName}`, header: '', body, tabs: false, mount: () => mountPlayer(p) };
 });
@@ -771,7 +799,7 @@ route('/p/:id/resenas', async ({ params, query }) => {
   const tasks = [...new Set((await api(`/profiles/${params.id}/reviews`)).reviews.map((x) => x.task))];
   const cat = (k, l) => `<div class="row" style="margin-top:6px"><span class="small" style="width:120px">${l}</span><div class="bar"><i style="width:${((st.categories[k] || 0) / 5) * 100}%"></i></div><span class="small bold num" style="width:32px;text-align:right">${st.categories[k] ? st.categories[k].toFixed(1).replace('.', ',') : '–'}</span></div>`;
   const body = `<div class="pad section">${st.reviewCount ? `
-    <div class="row" style="gap:16px"><div><p style="font-size:44px;font-weight:900;line-height:1">${st.avgLabel}</p><p class="stars">★★★★★</p></div><div class="grow">${st.dist.map((n, i) => `<div class="row" style="gap:8px"><span class="xs" style="width:14px">${5 - i}</span><div class="bar"><i style="width:${st.reviewCount ? (n / st.reviewCount) * 100 : 0}%"></i></div><span class="xs num" style="width:24px;text-align:right">${n}</span></div>`).join('')}</div></div>
+    <div class="row" style="gap:16px"><div><p style="font-size:44px;font-weight:700;line-height:1">${st.avgLabel}</p><p class="stars">★★★★★</p></div><div class="grow">${st.dist.map((n, i) => `<div class="row" style="gap:8px"><span class="xs" style="width:14px">${5 - i}</span><div class="bar"><i style="width:${st.reviewCount ? (n / st.reviewCount) * 100 : 0}%"></i></div><span class="xs num" style="width:24px;text-align:right">${n}</span></div>`).join('')}</div></div>
     <p class="small" style="margin-top:12px"><b>${st.reviewCount} reseñas</b> de <b>${st.completedVisits} visitas</b> completadas.</p>
     <div class="note info" style="margin-top:8px">${icon('info')}<div class="small">Se admite una opinión por visita puntual y una por bloque recurrente con al menos una visita completada. Así una familia que reserva cinco días a la semana no domina la valoración.</div></div>
     <div class="card" style="margin-top:12px">${cat('puntualidad', 'Puntualidad')}${cat('comunicacion', 'Comunicación')}${cat('calidad', 'Calidad')}</div>

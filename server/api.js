@@ -1208,7 +1208,7 @@ route('PUT', '/api/pro/profile', (c) => {
     }
     if (conflicts.length) fail(409, 'Tienes visitas confirmadas en esas fechas. Gestiónalas por separado antes de bloquear el día.', { conflicts });
   }
-  if (b.photo) { const f = parseFile({ name: 'foto', dataUrl: b.photo }); if (!f.type.startsWith('image/')) fail(400, 'La foto debe ser JPG o PNG'); next.photo = `data:${f.type};base64,${f.data}`; }
+  if (b.photo && !String(b.photo).startsWith('demo:')) { const f = parseFile({ name: 'foto', dataUrl: b.photo }); if (!f.type.startsWith('image/')) fail(400, 'La foto debe ser JPG o PNG'); next.photo = `data:${f.type};base64,${f.data}`; }
   if (b.photo === null) next.photo = null;
   next.updatedAt = c.now;
   Object.assign(p, next);

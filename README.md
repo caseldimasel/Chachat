@@ -79,6 +79,8 @@ Todo lo editable está en `public/shared/config.js`: nombre de la marca (el logo
 
 ## Documentación
 
+- [Rediseño visual: estado y material pendiente](docs/REDISENO.md)
+
 - [Esquema de datos](docs/ESQUEMA_DATOS.md)
 - [Resultados de pruebas](docs/RESULTADOS_PRUEBAS.md)
 - [Integraciones y decisiones pendientes](docs/INTEGRACIONES_PENDIENTES.md)

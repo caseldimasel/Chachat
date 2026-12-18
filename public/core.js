@@ -145,6 +145,32 @@ export async function render({ scroll = null, silent = false } = {}) {
 }
 export const rerender = () => render({ scroll: window.scrollY });
 
+// Panel de escritorio: marca y accesos directos a las vistas de la demo (solo en pantallas anchas).
+const DESK = [
+  ['Buscar ayuda', [['Inicio', '/buscar'], ['Resultados', '/resultados'], ['Mapa', '/resultados/mapa'], ['Perfil de Ana', '/p/ana'], ['Guardados', '/guardados']]],
+  ['Mi visita', [['Reservas', '/reservas'], ['Mensajes', '/mensajes'], ['Pagos', '/cuenta/pagos'], ['Cuenta', '/cuenta']]],
+  ['Ofrecer servicios', [['Empezar', '/profesional'], ['Hoy', '/profesional/hoy'], ['Solicitudes', '/profesional/solicitudes'], ['Agenda', '/profesional/agenda'], ['Ingresos', '/profesional/ingresos'], ['Relación estable', '/continuidad']]],
+  ['Soporte', [['Gestión', '/gestion'], ['Ayuda', '/ayuda/nueva']]],
+];
+function desk(path) {
+  if (!matchMedia('(min-width: 960px)').matches && !document.getElementById('desk')) return;
+  let el = document.getElementById('desk');
+  if (!el) {
+    el = document.createElement('aside');
+    el.id = 'desk';
+    el.setAttribute('aria-label', 'Accesos de la demo');
+    document.body.prepend(el);
+    document.body.classList.add('has-desk');
+  }
+  const demo = S.config?.config?.demo?.enabled && S.demo;
+  el.innerHTML = `${logo({ kind: 'firma', width: 260 })}
+    <p class="claim">La confianza empieza con un chat.</p>
+    <p class="sub">Pregunta sin compromiso, reserva sin pagar al enviar y paga cuando termine la visita. La app ocupa la columna de la derecha; desde aquí saltas a cada parte.</p>
+    ${DESK.map(([h, links]) => `<h2>${esc(h)}</h2><nav aria-label="${esc(h)}">${links.map(([t, p]) => `<a href="${p}" ${p === path ? 'aria-current="page"' : ''}>${esc(t)}</a>`).join('')}</nav>`).join('')}
+    ${demo ? `<h2>${esc(CONFIG.demo.label)}</h2><nav aria-label="Demo"><button type="button" data-act="openDemo">${icon('swap', 'sm')} Cambiar de cuenta</button></nav>` : ''}
+    <p class="foot">${demo ? 'Datos ficticios. Pagos, verificaciones y vídeos simulados. ' : ''}${LOCAL ? 'Esta versión guarda los datos en tu navegador.' : ''}</p>`;
+}
+
 function paint(out, r) {
   const app = document.getElementById('app');
   const focusId = document.activeElement?.id;
@@ -153,6 +179,7 @@ function paint(out, r) {
   app.innerHTML = `${demoBar()}${out.header ?? appbar(out)}<main id="main" class="${out.actionBar ? 'with-action' : ''} ${out.mainClass || ''}" tabindex="-1">${out.body}</main>${out.actionBar ? `<div class="action-bar" role="region" aria-label="Resumen y acción">${out.actionBar}</div>` : out.footer || tabs}${out.after || ''}<div id="live" class="sr-only" aria-live="polite"></div>`;
   document.title = `${out.title ? out.title + ' · ' : ''}${CONFIG.brand.name}`;
   if (out.mount) out.mount(app);
+  try { desk(current?.path); } catch {}
   if (focusId && document.getElementById(focusId)) document.getElementById(focusId).focus();
   else if (!out.noFocus) document.getElementById('main')?.focus({ preventScroll: true });
 }
@@ -231,13 +258,14 @@ const ICONS = {
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   chev: '<path d="m9 5 7 7-7 7"/>',
   chevDown: '<path d="m5 9 7 7 7-7"/>',
-  filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
+  filter: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   sort: '<path d="M7 4v16M4 17l3 3 3-3M17 20V4M14 7l3-3 3 3"/>',
   map: '<path d="m9 4-5.5 2v14L9 18l6 2 5.5-2V4L15 6z"/><path d="M9 4v14M15 6v14"/>',
   list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
   play: '<path fill="currentColor" d="M8 5.5v13l11-6.5z"/>',
   pause: '<path d="M8 5v14M16 5v14"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  image: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17 5-4.5 4 3.5 3-2.5 4 3.5"/>',
   checkCircle: '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 3 3 5-6"/>',
   alert: '<path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.5h.01"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
@@ -274,30 +302,19 @@ const ICONS = {
 export const icon = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICONS[name] || ''}</svg>`;
 
 // Logotipo «Chachat» dibujado a pincel (SVG con nombre accesible).
-export function logo({ width = 120, color = '#FFFFFF', title = CONFIG.brand.name } = {}) {
-  const h = Math.round(width * 0.4);
-  if (CONFIG.brand.name !== 'Chachat') {
-    return `<svg role="img" aria-label="${esc(title)}" width="${width}" height="${h}" viewBox="0 0 300 120"><title>${esc(title)}</title><text x="8" y="82" fill="${color}" font-family="'Segoe Script','Brush Script MT',cursive" font-size="64" font-weight="700" transform="rotate(-5 150 60)">${esc(CONFIG.brand.name)}</text></svg>`;
-  }
-  // Trazos con pequeñas irregularidades: doble pasada desplazada para simular pincel.
-  const strokes = [
-    'M58 35 C46 21 16 27 14 56 C12 83 40 93 60 77',
-    'M70 21 C69 40 66 63 64 86',
-    'M66 64 C71 50 86 45 89 58 C90 66 88 77 89 85',
-    'M120 59 C112 45 94 49 95 66 C96 82 114 83 120 66 C120 74 121 81 125 85',
-    'M178 33 C166 19 136 25 134 54 C132 81 160 91 180 75',
-    'M190 19 C189 38 186 61 184 84',
-    'M186 62 C191 48 206 43 209 56 C210 64 208 75 209 83',
-    'M240 57 C232 43 214 47 215 64 C216 80 234 81 240 64 C240 72 241 79 245 83',
-    'M264 26 C263 45 260 66 260 79 C261 87 268 87 273 81',
-    'M248 47 C256 46 268 44 280 42',
-  ];
-  const under = 'M150 103 C185 96 228 95 270 99';
-  const p = (d, w, o = 0) => `<path d="${d}" stroke="${color}" stroke-width="${w}" fill="none" stroke-linecap="round" stroke-linejoin="round" transform="translate(${o} ${-o * 0.6})"/>`;
-  return `<svg role="img" aria-label="${esc(title)}" width="${width}" height="${h}" viewBox="0 0 300 120" class="logo"><title>${esc(title)}</title><g transform="rotate(-5 150 60)">${strokes.map((d, i) => p(d, i % 3 === 0 ? 11 : 10) + p(d, 6, 1.4)).join('')}${p(under, 8)}</g></svg>`;
+// Recursos estáticos: en la versión sin servidor la página vive en index.html y los archivos en public/.
+export const asset = (p) => (LOCAL ? 'public/' : '/') + p;
+// Fotos de las cuentas ficticias de demostración ("demo:ana" → fotos/ana.jpg); el resto, tal cual.
+export const photoSrc = (ph) => (!ph ? null : ph.startsWith('demo:') ? asset(`fotos/${ph.slice(5)}.jpg`) : ph);
+// Logotipo: archivos de marca, nunca letras reconstruidas con una fuente.
+export function logo({ width = 130, white = true, kind = 'chachat', title = CONFIG.brand.name } = {}) {
+  if (CONFIG.brand.name !== 'Chachat') return `<span class="h3" style="color:${white ? '#fff' : 'var(--marca)'}">${esc(title)}</span>`;
+  const file = `marca/${kind}${white ? '-blanca' : ''}.png`;
+  const ratio = kind === 'firma' ? 114 / 523 : 105 / 387;
+  return `<img class="brand-img" src="${asset(file)}" alt="${esc(title)}" width="${width}" height="${Math.round(width * ratio)}" />`;
 }
 export function appIcon(size = 64) {
-  return `<svg width="${size}" height="${size}" viewBox="0 0 64 64" role="img" aria-label="${esc(CONFIG.brand.name)}"><rect width="64" height="64" rx="16" fill="#C2185B"/><path d="M33 19 C26 12 11 16 11 32 C11 47 26 51 34 43" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round"/><path d="M51 21 C44 14 29 18 29 34 C29 49 44 53 52 45" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round"/></svg>`;
+  return `<img src="${asset('marca/avatar.png')}" alt="${esc(CONFIG.brand.name)}" width="${size}" height="${size}" style="border-radius:${Math.round(size / 4)}px" />`;
 }
 // Un único gesto de pincel por pantalla (por ejemplo, bajo el día elegido).
 export const brushUnder = (color = 'var(--chicle)') => `<svg class="brush-under" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><path d="M3 7 C30 2 65 2 97 5" stroke="${color}" stroke-width="4" fill="none" stroke-linecap="round"/></svg>`;
@@ -305,15 +322,16 @@ export const brushUnder = (color = 'var(--chicle)') => `<svg class="brush-under"
 export function avatar(p, size = 48) {
   const name = p.displayName || p.title || p.firstName || p.name || '?';
   const ini = name.split(/\s+/).map((w) => w[0]).join('').replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ]/g, '').slice(0, 2).toUpperCase();
-  const hue = p.hue ?? 330;
-  if (p.photo) return `<span class="avatar" style="width:${size}px;height:${size}px"><img src="${esc(p.photo)}" alt="" /></span>`;
-  return `<span class="avatar" aria-hidden="true" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.38)}px;background:hsl(${hue} 62% 40%)">${esc(ini)}</span>`;
+  const src = photoSrc(p.photo);
+  if (src) return `<span class="avatar" style="width:${size}px;height:${size}px"><img src="${esc(src)}" alt="" style="object-position:${esc(p.photoPos || '50% 40%')}" /></span>`;
+  return `<span class="avatar" aria-hidden="true" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.36)}px">${esc(ini)}</span>`;
 }
 export function portrait(p, size = 96) {
   const ini = `${p.firstName?.[0] || '?'}${p.lastInitial || ''}`;
-  const hue = p.hue ?? 330;
-  if (p.photo) return `<span class="portrait" style="width:${size}px;height:${size}px"><img src="${esc(p.photo)}" alt="Retrato de ${esc(p.firstName)}" style="width:100%;height:100%;object-fit:cover"/></span>`;
-  return `<span class="portrait" role="img" aria-label="Sin retrato publicado: iniciales de ${esc(p.firstName)}" style="width:${size}px;height:${size}px;background:linear-gradient(160deg,hsl(${hue} 70% 46%),hsl(${hue + 12} 60% 32%))"><span class="ini" style="font-size:${Math.round(size * 0.36)}px">${esc(ini)}</span></span>`;
+  const src = photoSrc(p.photo);
+  const dim = size ? `width:${size}px;height:${size}px` : '';
+  if (src) return `<span class="portrait" style="${dim}"><img src="${esc(src)}" alt="Retrato de ${esc(p.firstName)}" style="object-position:${esc(p.photoPos || '50% 40%')}"/></span>`;
+  return `<span class="portrait" role="img" aria-label="Sin retrato publicado: iniciales de ${esc(p.firstName)}" style="${dim}"><span class="ini" ${size ? `style="font-size:${Math.round(size * 0.34)}px"` : ''}>${esc(ini)}</span></span>`;
 }
 export function stars(avg, count) {
   if (!avg) return '<span class="chip new">Nuevo en Chachat</span>';

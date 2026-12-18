@@ -24,6 +24,8 @@ const REVIEW_TEXTS = [
 ];
 const RESPONSES = ['¡Gracias! Me alegra que todo quedara a tu gusto.', 'Gracias por contarlo. La próxima vez empiezo por los dormitorios.', 'Un placer trabajar en tu casa.'];
 
+const DEMO_PHOTOS = { ana: 'demo:ana' };
+
 export function buildSeed(nowMs) {
   const today = localParts(nowMs).date;
   const refMonday = nextMonday(today);
@@ -148,7 +150,9 @@ export function buildSeed(nowMs) {
       areas: p.areas, radiusKm: 2, rateCents: p.rate, minDurationMin: p.min, weekly: p.weekly, exceptions: p.exceptions || [],
       minNoticeHours: 12, bufferMin: 30, petsOk: p.petsOk, products: p.products, acceptsSeries: p.series, acceptsStable: p.stable, acceptsOneHour: p.oneHour,
       experienceYears: p.years, languages: p.langs, age: p.age ?? null, quote: p.quote, howIWork: p.howIWork, bio: p.bio,
-      services: p.services, video: p.video || null, gallery: p.gallery || [], photo: null,
+      services: p.services, video: p.video || null, gallery: p.gallery || [],
+      // Solo cuentas ficticias de demostración: retrato incluido en public/fotos/ (o iniciales si falta)
+      photo: DEMO_PHOTOS[p.id] || null,
       status: 'published', joinedAt, verifications: { ...p.verif, simulated: true }, references: p.refs || [],
       draftStep: 'done', updatedAt: nowMs,
     });

@@ -99,7 +99,7 @@ try {
     await expectText('Deshacer');
   });
   await step('A6 · Perfil de Ana', async () => {
-    await click('a[href="/p/ana"]'); await wait(900);
+    await click('.name a[href="/p/ana"]'); await wait(900);
     await expectText('Así trabajo');
     await shot('04-perfil');
   });
@@ -203,8 +203,9 @@ try {
     await expectText('64 € por semana · 8 visitas · 256 €');
   });
   await step('B2 · «Ver con este cambio» y solicitud de 8 visitas · 240 €', async () => {
-    await page.getByText('Si puedes cambiar algo').first().click(); await wait(400);
-    await expectText('Lucía puede 7 de 8 fechas');
+    // La alternativa parcial se ve en la misma lista: 7 de 8 frente a 8 de 8
+    await expectText('Si puedes cambiar la hora');
+    await expectText('Puede 7 de 8 fechas');
     await page.getByText('Ver con este cambio').first().click(); await wait(1000);
     await click('.action-bar .btn.primary'); await wait(800);
     await click('.action-bar .btn.primary'); await wait(1000);

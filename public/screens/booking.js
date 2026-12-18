@@ -181,7 +181,7 @@ function proposalPanel(conv) {
   const date = addDays(todayStr(), 2);
   const p = panel(`<h2>Crear propuesta</h2><form data-p><label class="field"><span class="lbl">Fecha</span><input class="input" type="date" name="date" value="${date}" min="${todayStr()}" required/></label>
     <div class="row" style="gap:8px"><label class="field grow"><span class="lbl">Inicio</span><input class="input" type="time" name="start" step="1800" value="10:00" required/></label><label class="field grow"><span class="lbl">Duración</span><select class="input" name="dur">${[60, 90, 120, 150, 180, 240].map((m) => `<option value="${m}" ${m === 120 ? 'selected' : ''}>${durShort(m)}</option>`).join('')}</select></label></div>
-    <fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:800">Tareas</legend>${TASKS.map((t) => `<label class="check" style="min-height:40px;padding:4px 0"><input type="checkbox" name="tasks" value="${t.id}" ${d.tasks.includes(t.id) ? 'checked' : ''}/> ${esc(t.name)}</label>`).join('')}</fieldset>
+    <fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">Tareas</legend>${TASKS.map((t) => `<label class="check" style="min-height:40px;padding:4px 0"><input type="checkbox" name="tasks" value="${t.id}" ${d.tasks.includes(t.id) ? 'checked' : ''}/> ${esc(t.name)}</label>`).join('')}</fieldset>
     <p class="small muted">El total se calcula con la tarifa de la profesional. Lo verás en la tarjeta antes de que nadie acepte.</p>
     <button class="btn primary block" style="margin-top:12px">Enviar propuesta</button></form>`, { label: 'Crear propuesta' });
   p.el.querySelector('form').onsubmit = async (e) => {
@@ -512,7 +512,7 @@ export function changePanel(reqId, visits, role) {
   const sel = role === 'client' ? selectedVisits() : [];
   const opts = visits.filter((v) => v.status === 'confirmada');
   const p = panel(`<h2>Cambiar horario</h2><p class="small muted">La cita original se mantiene hasta que la otra parte acepte y comprobemos la disponibilidad.</p>
-    <form data-c><fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:800">Visitas afectadas</legend>${opts.map((v) => `<label class="check" style="min-height:40px;padding:4px 0"><input type="checkbox" name="v" value="${v.id}" ${sel.includes(v.id) || (!sel.length && v === opts[0]) ? 'checked' : ''}/> ${esc(fmtSlot(v))}</label>`).join('')}</fieldset>
+    <form data-c><fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">Visitas afectadas</legend>${opts.map((v) => `<label class="check" style="min-height:40px;padding:4px 0"><input type="checkbox" name="v" value="${v.id}" ${sel.includes(v.id) || (!sel.length && v === opts[0]) ? 'checked' : ''}/> ${esc(fmtSlot(v))}</label>`).join('')}</fieldset>
     <div class="row" style="gap:8px"><label class="field grow"><span class="lbl">Nueva hora de inicio</span><input class="input" type="time" step="1800" name="start" value="${fmtTime(opts[0]?.start || 600)}" required/></label><label class="field grow"><span class="lbl">Nueva fecha (solo una visita)</span><input class="input" type="date" name="date"/></label></div>
     <div id="chPrev" aria-live="polite" style="margin-top:12px"></div>
     <div class="row" style="margin-top:12px"><button type="button" class="btn secondary grow" data-x="prev">Ver cómo queda</button><button class="btn primary grow">Enviar propuesta</button></div></form>`, { label: 'Cambiar horario' });
@@ -533,7 +533,7 @@ export async function cancelPanel(reqId, role, mode) {
   if (mode === 'end') sel = opts.map((v) => v.id);
   if (!sel.length) sel = [opts[0]?.id];
   const p = panel(`<h2>${mode === 'end' ? (opts.length > 1 ? 'Terminar la serie' : 'Cancelar visita') : role === 'pro' ? 'No puedo ir' : 'Pausar próximas fechas'}</h2>
-    <form data-x><fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:800">Fechas afectadas</legend>${opts.map((v) => `<label class="check" style="min-height:40px;padding:4px 0"><input type="checkbox" name="v" value="${v.id}" ${sel.includes(v.id) ? 'checked' : ''}/> ${esc(fmtSlot(v))}</label>`).join('')}</fieldset>
+    <form data-x><fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">Fechas afectadas</legend>${opts.map((v) => `<label class="check" style="min-height:40px;padding:4px 0"><input type="checkbox" name="v" value="${v.id}" ${sel.includes(v.id) ? 'checked' : ''}/> ${esc(fmtSlot(v))}</label>`).join('')}</fieldset>
     <div id="cxPrev" aria-live="polite"></div><button class="btn danger block" style="margin-top:12px" disabled>Confirmar</button></form>`, { label: 'Cancelar fechas' });
   const f = p.el.querySelector('form');
   const btn = f.querySelector('button');
@@ -619,7 +619,7 @@ route('/visitas/:id/cierre', async ({ params }) => {
     const tasks = r.request.priorities?.length ? r.request.priorities : r.request.tasks.map((t) => taskById(t)?.name);
     const body = `<div class="pad section"><h1 class="h2">Terminar la visita</h1><p class="muted small">Revisa duración y extras. No hace falta subir fotos de la vivienda.</p>
       <form data-submit="finishVisit" data-id="${v.id}" class="card section"><p class="bold">Duración: ${durLabel(v.dur)} (${fmtTime(v.start)}–${fmtTime(v.start + v.dur)})</p>${v.extensions?.filter((e) => e.status === 'aceptada').map((e) => `<p class="small">Extra aceptado: ${e.minutes} min · ${money(e.priceDelta)}</p>`).join('') || '<p class="small muted">Sin extras aprobados.</p>'}
-      <fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:800">¿Qué has hecho?</legend>${tasks.map((t) => `<label class="check"><input type="checkbox" name="done" value="${esc(t)}" checked/> ${esc(t)}</label>`).join('')}</fieldset>
+      <fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">¿Qué has hecho?</legend>${tasks.map((t) => `<label class="check"><input type="checkbox" name="done" value="${esc(t)}" checked/> ${esc(t)}</label>`).join('')}</fieldset>
       <label class="field"><span class="lbl">Pendiente para otra vez (opcional)</span><input class="input" name="pending" placeholder="Ej.: cristales del salón"/></label>
       <p class="num bold" style="margin-top:12px">Recibirás ${money(v.breakdown.proReceives)} cuando se confirme el cobro y se libere la transferencia.</p>
       <button class="btn primary block" style="margin-top:12px">He terminado</button></form></div>`;
@@ -628,7 +628,7 @@ route('/visitas/:id/cierre', async ({ params }) => {
   const done = v.status === 'completada';
   const req = await api(`/requests/${r.request.id}`);
   const body = `<div class="pad section">
-    ${!done ? `<h1 class="h2">¿Todo bien con la visita?</h1><div class="card section"><p class="bold">${esc(fmtSlot(v))}</p><p class="small">${esc(r.profile.displayName)} · ${durLabel(v.dur)}</p>${v.extensions?.filter((e) => e.status === 'aceptada').map((e) => `<p class="small">Incluye ${e.minutes} min adicionales aceptados (${money(e.priceDelta)})</p>`).join('') || ''}${(v.tasksDone || []).map((t) => `<p class="small badge-ok">${icon('check', 'sm')} ${esc(t)}</p>`).join('')}${(v.tasksPending || []).map((t) => `<p class="small badge-warn">Pendiente: ${esc(t)}</p>`).join('')}<p class="num" style="margin-top:8px;font-size:20px;font-weight:900">${money(v.breakdown.total)}</p></div>
+    ${!done ? `<h1 class="h2">¿Todo bien con la visita?</h1><div class="card section"><p class="bold">${esc(fmtSlot(v))}</p><p class="small">${esc(r.profile.displayName)} · ${durLabel(v.dur)}</p>${v.extensions?.filter((e) => e.status === 'aceptada').map((e) => `<p class="small">Incluye ${e.minutes} min adicionales aceptados (${money(e.priceDelta)})</p>`).join('') || ''}${(v.tasksDone || []).map((t) => `<p class="small badge-ok">${icon('check', 'sm')} ${esc(t)}</p>`).join('')}${(v.tasksPending || []).map((t) => `<p class="small badge-warn">Pendiente: ${esc(t)}</p>`).join('')}<p class="num" style="margin-top:8px;font-size:20px;font-weight:700">${money(v.breakdown.total)}</p></div>
       ${v.status === 'pendiente_cierre' ? `<div class="stack section"><button class="btn primary block" data-act="confirmPay" data-id="${v.id}" data-total="${v.breakdown.total}">Confirmar y pagar ${money(v.breakdown.total)}</button><button class="btn secondary block" data-act="needHelp" data-id="${v.id}">Necesito ayuda</button></div><p class="xs muted">Si no respondes en ${CONFIG.booking.closeReviewHours} h, el caso pasa a revisión manual de soporte.</p>` : `<p class="note info">${icon('info')} La visita aún no ha terminado.</p>`}`
     : `<div class="note ok">${icon('checkCircle')}<div><b>Visita confirmada.</b> Cobrado ${money(r.payment?.capturedCents || v.breakdown.total)}. ${r.payment?.receiptId ? `<a href="/cuenta/pagos/${r.payment.receiptId}">Ver recibo</a>` : ''}</div></div>`}
     ${done && req.review.eligible ? reviewForm(r, req) : ''}
@@ -641,7 +641,7 @@ function reviewForm(r, req) {
   const labels = ['Muy mal', 'Mal', 'Regular', 'Bien', 'Excelente'];
   const cat = (k, l) => `<label class="field"><span class="lbl">${l}</span><select class="input" name="${k}"><option value="">Igual que la general</option>${[5, 4, 3, 2, 1].map((n) => `<option value="${n}">${n} · ${labels[n - 1]}</option>`).join('')}</select></label>`;
   return `<form class="card section" data-submit="reviewPreview" data-req="${r.request.id}"><h2 class="h3">Valora a ${esc(r.profile.firstName)}</h2><p class="xs muted">${esc(req.review.rule)}</p>
-    <fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:800">Valoración general</legend><div class="row wrap" role="radiogroup">${[1, 2, 3, 4, 5].map((n) => `<label class="chip line" style="min-height:44px;cursor:pointer"><input type="radio" name="stars" value="${n}" required ${n === 5 ? '' : ''}/> ${'★'.repeat(n)} <span class="xs">${labels[n - 1]}</span></label>`).join('')}</div></fieldset>
+    <fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">Valoración general</legend><div class="row wrap" role="radiogroup">${[1, 2, 3, 4, 5].map((n) => `<label class="chip line" style="min-height:44px;cursor:pointer"><input type="radio" name="stars" value="${n}" required ${n === 5 ? '' : ''}/> ${'★'.repeat(n)} <span class="xs">${labels[n - 1]}</span></label>`).join('')}</div></fieldset>
     ${cat('puntualidad', 'Puntualidad')}${cat('comunicacion', 'Comunicación')}${cat('calidad', 'Calidad')}
     <label class="field"><span class="lbl">Comentario (opcional)</span><textarea class="input" name="text" maxlength="1200"></textarea></label>
     <label class="field"><span class="lbl">¿Qué te gustaría que supiera otra persona antes de reservar?</span><textarea class="input" name="tip" maxlength="400"></textarea></label>
@@ -702,7 +702,7 @@ route('/ayuda/nueva', async ({ query }) => {
   const body = `<div class="pad section">
     <div class="note bad" role="note">${icon('alert')}<div><b>¿Te sientes en peligro?</b> Puedes irte ahora: no tienes que terminar el servicio. Si hay una emergencia, llama al 112. ${esc(CONFIG.brand.name)} no ofrece vigilancia ni asistencia inmediata.</div></div>
     <form data-submit="sendIncident" class="section">
-      <fieldset class="field" style="border:0;padding:0;margin-top:0"><legend class="lbl" style="font-weight:800">¿Qué ha pasado?</legend>${REASONS.map(([v, l], i) => `<label class="check" style="min-height:44px;padding:4px 0"><input type="radio" name="reason" value="${v}" ${i === 0 ? 'required' : ''}/> ${l}</label>`).join('')}</fieldset>
+      <fieldset class="field" style="border:0;padding:0;margin-top:0"><legend class="lbl" style="font-weight:700">¿Qué ha pasado?</legend>${REASONS.map(([v, l], i) => `<label class="check" style="min-height:44px;padding:4px 0"><input type="radio" name="reason" value="${v}" ${i === 0 ? 'required' : ''}/> ${l}</label>`).join('')}</fieldset>
       <label class="check"><input type="checkbox" name="unsafe"/> <span><b>Me he sentido insegura y me he ido</b><br><span class="small muted">Queda registrado en la visita. No se te pedirá completar el servicio.</span></span></label>
       <label class="field"><span class="lbl">Descripción</span><textarea class="input" name="description" required></textarea></label>
       ${query.visita ? `<input type="hidden" name="visitId" value="${esc(query.visita)}"/>` : ''}
