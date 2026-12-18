@@ -13,7 +13,7 @@ Este prototipo funciona solo en local, con datos ficticios. Todo lo que depende 
 | **Comprobación de identidad** | Botón que pasa a «En revisión» y soporte valida o rechaza | Proveedor especializado de verificación documental; política de conservación de documentos |
 | **Mapa** | Mapa ilustrado propio con puntos públicos de barrio; sin teselas externas ni GPS | Proveedor de mapas y geocodificación de direcciones (sin exponer la dirección exacta) |
 | **Desplazamiento estimado** | Se muestra «No disponible» | Cálculo de tiempos de trayecto entre domicilios |
-| **Fotos y vídeo** | Foto de perfil guardada en la base con metadatos de ubicación eliminados; vídeo de presentación simulado con subtítulos | Almacenamiento de archivos, transcodificación de vídeo, subtítulos generados y moderación |
+| **Fotos** | Retrato y hasta 6 fotos de trabajos, reducidos en el navegador (máx. 900–1200 px, JPEG) y guardados en la base; al redimensionar se eliminan los metadatos de ubicación. Sin vídeos | Almacenamiento de archivos y moderación de imágenes |
 | **Notificaciones** | Buzón dentro de la aplicación; permiso del navegador solo si se pide | Correo, SMS y notificaciones push con preferencias por canal |
 | **Base de datos** | Archivo JSON con escritura atómica, adecuado para un solo proceso | Base de datos con transacciones, restricciones de unicidad por hueco y copias de seguridad |
 | **Moderación** | Denuncias de opiniones y conversaciones a una cola de soporte | Herramientas de moderación y detección de datos personales en textos |

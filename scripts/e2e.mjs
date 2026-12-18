@@ -53,7 +53,7 @@ const text = async () => (await page.evaluate(() => document.body.innerText)).re
 const expectText = async (s) => { const t = await text(); if (!t.includes(s)) throw new Error(`No aparece «${s}»`); };
 const shot = async (name) => { if (SHOTS) { await page.evaluate(() => document.querySelector('.toast')?.remove()); await wait(300); await page.screenshot({ path: path.join(outDir, `${name}.png`) }); } };
 const click = async (sel) => { try { await page.locator(sel).first().click({ timeout: 5000 }); } catch (e) { throw new Error(`No se pudo pulsar ${sel} en ${page.url().replace(base, "")}`); } await wait(); };
-const demoLogin = async (userId, mode) => { await click('[data-act=openDemo]'); await click(mode ? `[data-login=${userId}][data-mode=${mode}]` : `[data-login=${userId}]`); await wait(700); };
+const demoLogin = async (userId, mode) => { await page.goto(base + '/cuenta'); await wait(700); await click('[data-act=openDemo]'); await click(mode ? `[data-login=${userId}][data-mode=${mode}]` : `[data-login=${userId}]`); await wait(700); };
 const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 let ref;
@@ -143,7 +143,7 @@ try {
     await page.goto(base + '/reservas'); await wait(900);
     await expectText('Confirmada');
   });
-  await step('A11 · Reloj de demo, Ana empieza y termina', async () => {
+  await step('A11 · Reloj de pruebas, Ana empieza y termina', async () => {
     await demoLogin('u_ana', 'pro');
     await page.getByText('Ver visita').first().click(); await wait(900);
     await click('[data-act=demoClock][data-phase=start]'); await wait(800);

@@ -19,3 +19,8 @@ async function boot() {
   await render({ scroll: history.state?.scroll || 0 });
 }
 boot();
+
+// App instalable: service worker en la versión con servidor (el marco de la versión sin servidor no los admite).
+if (!window.CHACHAT_LOCAL && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}

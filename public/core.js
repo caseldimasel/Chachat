@@ -63,7 +63,7 @@ export async function openLocalFile(href) {
   if (!out.raw) return toast(out.json?.error || 'No se ha podido abrir el archivo');
   const url = URL.createObjectURL(new Blob([out.raw], { type: out.type }));
   const isImg = out.type.startsWith('image/');
-  const p = panel(`<h2>${esc(out.filename)}</h2><div class="filebox">${isImg ? `<img src="${url}" alt="${esc(out.filename)}" style="max-width:100%">` : `<iframe src="${url}" title="${esc(out.filename)}" style="width:100%;height:62vh;border:1px solid var(--line,#ddd);border-radius:12px;background:#fff"></iframe>`}</div><p class="small muted" style="margin-top:10px">Versión de demostración en el navegador: aquí no se pueden descargar archivos; se muestran dentro de la página.${out.type === 'application/pdf' ? ' Si tu navegador no muestra el PDF, todos los datos están también en la pantalla anterior.' : ''}</p><button type="button" class="btn secondary block" style="margin-top:12px" data-close>Cerrar</button>`, { label: out.filename, onClose: () => URL.revokeObjectURL(url) });
+  const p = panel(`<h2>${esc(out.filename)}</h2><div class="filebox">${isImg ? `<img src="${url}" alt="${esc(out.filename)}" style="max-width:100%">` : `<iframe src="${url}" title="${esc(out.filename)}" style="width:100%;height:62vh;border:1px solid var(--line,#ddd);border-radius:12px;background:#fff"></iframe>`}</div><p class="small muted" style="margin-top:10px">En esta versión web no se descargan archivos; se muestran dentro de la página.${out.type === 'application/pdf' ? ' Si tu navegador no muestra el PDF, todos los datos están también en la pantalla anterior.' : ''}</p><button type="button" class="btn secondary block" style="margin-top:12px" data-close>Cerrar</button>`, { label: out.filename, onClose: () => URL.revokeObjectURL(url) });
   return p;
 }
 export const fileUrl = (path) => `/api${path}${path.includes('?') ? '&' : '?'}token=${encodeURIComponent(store.get('ch.token') || '')}`;
@@ -145,41 +145,14 @@ export async function render({ scroll = null, silent = false } = {}) {
 }
 export const rerender = () => render({ scroll: window.scrollY });
 
-// Panel de escritorio: marca y accesos directos a las vistas de la demo (solo en pantallas anchas).
-const DESK = [
-  ['Buscar ayuda', [['Inicio', '/buscar'], ['Resultados', '/resultados'], ['Mapa', '/resultados/mapa'], ['Perfil de Ana', '/p/ana'], ['Guardados', '/guardados']]],
-  ['Mi visita', [['Reservas', '/reservas'], ['Mensajes', '/mensajes'], ['Pagos', '/cuenta/pagos'], ['Cuenta', '/cuenta']]],
-  ['Ofrecer servicios', [['Empezar', '/profesional'], ['Hoy', '/profesional/hoy'], ['Solicitudes', '/profesional/solicitudes'], ['Agenda', '/profesional/agenda'], ['Ingresos', '/profesional/ingresos'], ['Relación estable', '/continuidad']]],
-  ['Soporte', [['Gestión', '/gestion'], ['Ayuda', '/ayuda/nueva']]],
-];
-function desk(path) {
-  if (!matchMedia('(min-width: 960px)').matches && !document.getElementById('desk')) return;
-  let el = document.getElementById('desk');
-  if (!el) {
-    el = document.createElement('aside');
-    el.id = 'desk';
-    el.setAttribute('aria-label', 'Accesos de la demo');
-    document.body.prepend(el);
-    document.body.classList.add('has-desk');
-  }
-  const demo = S.config?.config?.demo?.enabled && S.demo;
-  el.innerHTML = `${logo({ kind: 'firma', width: 260 })}
-    <p class="claim">La confianza empieza con un chat.</p>
-    <p class="sub">Pregunta sin compromiso, reserva sin pagar al enviar y paga cuando termine la visita. La app ocupa la columna de la derecha; desde aquí saltas a cada parte.</p>
-    ${DESK.map(([h, links]) => `<h2>${esc(h)}</h2><nav aria-label="${esc(h)}">${links.map(([t, p]) => `<a href="${p}" ${p === path ? 'aria-current="page"' : ''}>${esc(t)}</a>`).join('')}</nav>`).join('')}
-    ${demo ? `<h2>${esc(CONFIG.demo.label)}</h2><nav aria-label="Demo"><button type="button" data-act="openDemo">${icon('swap', 'sm')} Cambiar de cuenta</button></nav>` : ''}
-    <p class="foot">${demo ? 'Datos ficticios. Pagos, verificaciones y vídeos simulados. ' : ''}${LOCAL ? 'Esta versión guarda los datos en tu navegador.' : ''}</p>`;
-}
-
 function paint(out, r) {
   const app = document.getElementById('app');
   const focusId = document.activeElement?.id;
   app.className = out.wide ? 'wide' : '';
   const tabs = out.tabs === false ? '' : tabbar(out.tabs);
-  app.innerHTML = `${demoBar()}${out.header ?? appbar(out)}<main id="main" class="${out.actionBar ? 'with-action' : ''} ${out.mainClass || ''}" tabindex="-1">${out.body}</main>${out.actionBar ? `<div class="action-bar" role="region" aria-label="Resumen y acción">${out.actionBar}</div>` : out.footer || tabs}${out.after || ''}<div id="live" class="sr-only" aria-live="polite"></div>`;
+  app.innerHTML = `${out.header ?? appbar(out)}<main id="main" class="${out.actionBar ? 'with-action' : ''} ${out.mainClass || ''}" tabindex="-1">${out.body}</main>${out.actionBar ? `<div class="action-bar" role="region" aria-label="Resumen y acción">${out.actionBar}</div>${tabs.replace('class="tabbar"', 'class="tabbar desk-only"')}` : out.footer ? out.footer + tabs.replace('class="tabbar"', 'class="tabbar desk-only"') : tabs}${out.after || ''}<div id="live" class="sr-only" aria-live="polite"></div>`;
   document.title = `${out.title ? out.title + ' · ' : ''}${CONFIG.brand.name}`;
   if (out.mount) out.mount(app);
-  try { desk(current?.path); } catch {}
   if (focusId && document.getElementById(focusId)) document.getElementById(focusId).focus();
   else if (!out.noFocus) document.getElementById('main')?.focus({ preventScroll: true });
 }
@@ -370,7 +343,7 @@ export function tabbar(which) {
     if (h === '/profesional/perfil') return ['/profesional/perfil', '/profesional/presentacion', '/profesional/tarifas', '/profesional/zonas', '/profesional/disponibilidad', '/profesional/publicar', '/profesional/opiniones', '/profesional/ingresos'].some((x) => p.startsWith(x));
     return p.startsWith(h);
   };
-  return `<nav class="tabbar" aria-label="Navegación principal">${tabs.map(([href, ic, label, extra]) => `<a href="${href}" ${isCur(href) ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span>${extra || ''}</a>`).join('')}</nav>`;
+  return `<nav class="tabbar" aria-label="Navegación principal"><a class="tb-brand" href="${tabs[0][0]}" aria-label="${esc(CONFIG.brand.name)}: inicio">${logo({ white: false, kind: 'firma', width: 128 })}</a>${tabs.map(([href, ic, label, extra]) => `<a href="${href}" ${isCur(href) ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span>${extra || ''}</a>`).join('')}</nav>`;
 }
 
 // ───────── toast con «Deshacer» ─────────
@@ -440,3 +413,37 @@ export function askText(question, { ok = 'Aceptar', cancel = 'Cancelar' } = {}) 
     p.el.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); const v = e.target.t.value.trim(); if (!v) return; done = true; p.close(); resolve(v); });
   });
 }
+
+// Reduce una imagen en el navegador (lado mayor ≤ max px, JPEG) antes de subirla.
+// Al redibujarla en un canvas se pierden también los metadatos (EXIF, ubicación).
+export function shrinkImage(file, max = 1200) {
+  return new Promise((resolve, reject) => {
+    if (!/^image\/(jpeg|png)$/.test(file.type)) return reject(new Error('Solo se admiten fotos JPG o PNG'));
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('No hemos podido leer la imagen')); };
+    img.src = url;
+  });
+}
+
+// Instalar como app: usa el aviso del navegador si lo ofrece; si no, explica cómo hacerlo.
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
+act('installApp', async () => {
+  if (installEvt) { installEvt.prompt(); const r = await installEvt.userChoice.catch(() => null); installEvt = null; if (r?.outcome === 'accepted') toast('Chachat se ha instalado'); return; }
+  if (matchMedia('(display-mode: standalone)').matches) return toast('Ya estás usando Chachat como app');
+  panel(`<h2>Instalar Chachat</h2>
+    <p class="small muted">Chachat funciona en el navegador y también como app, con su icono en la pantalla de inicio.</p>
+    <div class="section"><p class="bold">iPhone o iPad (Safari)</p><p class="small">Pulsa Compartir y después «Añadir a pantalla de inicio».</p></div>
+    <div class="section"><p class="bold">Android (Chrome)</p><p class="small">Abre el menú ⋮ y elige «Instalar aplicación» o «Añadir a pantalla de inicio».</p></div>
+    <div class="section"><p class="bold">Ordenador (Chrome o Edge)</p><p class="small">Pulsa el icono de instalar en la barra de direcciones o, en el menú, «Instalar Chachat».</p></div>
+    <button class="btn secondary block section" data-close>Entendido</button>`, { label: 'Instalar Chachat' });
+});

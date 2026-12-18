@@ -1,4 +1,5 @@
-// Datos de demostración ficticios. Las fechas se generan relativas al próximo lunes.
+// Perfiles de ejemplo (personas inventadas): sirven para ver la aplicación con contenido.
+// Datos ficticios. Las fechas se generan relativas al próximo lunes.
 import { addDays, localParts, nextMonday, localToMs } from '../public/shared/time.js';
 import { CONFIG } from '../public/shared/config.js';
 
@@ -58,8 +59,6 @@ export function buildSeed(nowMs) {
       howIWork: 'Al llegar repasamos qué te urge. Si hay un perro, dime si se asusta con la aspiradora y organizo el orden. Dejo una nota con lo hecho y lo pendiente.',
       bio: 'Trabajo por Chamberí desde hace seis años en casas con niños y mascotas. Soy ordenada y me gusta acordar prioridades antes de empezar.',
       services: [svc('habitual', 1600), svc('plancha', 1600), svc('orden', 1600), svc('cristales', 1600)],
-      video: { durationSec: 24, lines: ['Hola, soy Elena.', 'Trabajo por Chamberí desde hace seis años.', 'Antes de empezar me gusta acordar contigo qué es prioritario.', 'Si tienes mascotas, cuéntame cómo se llevan con el ruido.'] },
-      gallery: [{ caption: 'Cocina tras una limpieza habitual de dos horas', tone: 'kitchen' }, { caption: 'Ropa planchada y doblada por tipo de prenda', tone: 'linen' }],
       history: { visits: 92, households: 24, repeaters: 10, stars: [...Array(34).fill(5), ...Array(4).fill(4)] },
       verif: { contact: 'valida', identity: 'valida', payout: 'valida' }, refs: ['Familia de Chamberí con la que trabajó cuatro años (referencia aportada por Elena, no verificada por la plataforma)'] },
     { id: 'lucia', userId: 'u_lucia', name: 'Lucía Molina', firstName: 'Lucía', lastInitial: 'M', areas: ['chamberi', 'malasana'], rate: 1500, min: 120,
@@ -78,7 +77,6 @@ export function buildSeed(nowMs) {
       howIWork: 'Llego con productos y bayetas por colores. Empiezo por el baño si es lo que te preocupa y termino ventilando.',
       bio: 'Trabajo por las tardes después de mi otro empleo. Visitas cortas y bien aprovechadas.',
       services: [svc('habitual', 1800, { materials: 'profesional' }), svc('cristales', 1800, { materials: 'profesional' })],
-      video: { durationSec: 18, lines: ['Hola, soy Ana.', 'Vengo los viernes por la tarde con mis productos.', 'Dime qué te urge y empiezo por ahí.'] },
       history: { visits: 30, households: 15, repeaters: 5, stars: [...Array(10).fill(5), 4, 3] },
       verif: { contact: 'valida', identity: 'valida', payout: 'valida' } },
     { id: 'diego', userId: 'u_diego', name: 'Diego Sanz', firstName: 'Diego', lastInitial: 'S', areas: ['chamberi'], rate: 1400, min: 120,
@@ -140,20 +138,117 @@ export function buildSeed(nowMs) {
       services: [svc('habitual', 1450), svc('plancha', 1450)], history: { visits: 15, households: 8, repeaters: 3, stars: [5, 5, 4, 5, 5, 4] }, verif: { contact: 'valida', identity: 'valida', payout: 'valida' } },
   ];
 
+  // ── Perfiles de ejemplo en Pozuelo, Aravaca, Majadahonda y otros barrios de Madrid.
+  // Variedad a propósito: con muchas y pocas opiniones, nuevas, en pausa, con verificación pendiente,
+  // de mañana, tarde o fin de semana, con productos propios o del hogar, visitas de 1 hora o mínimos largos.
+  const st = (n5, n4 = 0, n3 = 0) => [...Array(n5).fill(5), ...Array(n4).fill(4), ...Array(n3).fill(3)];
+  const ok = { contact: 'valida', identity: 'valida', payout: 'valida' };
+  P.push(
+    { id: 'lorena', userId: 'u_lorena', name: 'Lorena Castillo', firstName: 'Lorena', lastInitial: 'C', areas: ['pozuelo', 'pozuelo-estacion'], rate: 1700, min: 120,
+      weekly: W([1, 2, 3, 4, 5], [[H(9), H(14)]]), petsOk: true, products: 'cliente', series: true, stable: true, oneHour: false,
+      years: 10, langs: ['Español'], joined: '2024-02-12',
+      quote: 'Diez años en casas de Pozuelo: sé lo que cuesta una casa grande con jardín.',
+      howIWork: 'La primera visita la dedico a conocer la casa y tus prioridades. Después trabajo siempre en el mismo orden para que no se quede nada atrás.',
+      bio: 'Mañanas de lunes a viernes en Pozuelo pueblo y Estación. Me gustan las familias con las que repetir cada semana.',
+      services: [svc('habitual', 1700), svc('plancha', 1700), svc('cristales', 1800), svc('colada', 1700)],
+      history: { visits: 74, households: 20, repeaters: 9, stars: st(27, 3) }, verif: ok },
+    { id: 'patricia', userId: 'u_patricia', name: 'Patricia Moreno', firstName: 'Patricia', lastInitial: 'M', areas: ['somosaguas', 'pozuelo'], rate: 1900, min: 180,
+      weekly: W([1, 3, 5], [[H(9), H(15)]]), petsOk: true, products: 'profesional', series: true, stable: true, oneHour: false,
+      years: 14, langs: ['Español', 'Inglés'], joined: '2024-01-08',
+      quote: 'Casas grandes, visitas largas y productos incluidos.',
+      howIWork: 'Traigo productos profesionales y microfibras por colores. En visitas de tres horas hago una estancia a fondo cada semana, rotando.',
+      bio: 'Especializada en chalets y casas grandes de Somosaguas. Lunes, miércoles y viernes.',
+      services: [svc('habitual', 1900, { materials: 'profesional' }), svc('fondo', 2100, { min: 180, materials: 'profesional' }), svc('cristales', 1900, { materials: 'profesional' })],
+      history: { visits: 96, households: 16, repeaters: 11, stars: st(31, 2) }, verif: ok, refs: ['Dos familias de Somosaguas (referencias aportadas por Patricia, no verificadas por la plataforma)'] },
+    { id: 'daniela', userId: 'u_daniela', name: 'Daniela Rojas', firstName: 'Daniela', lastInitial: 'R', areas: ['aravaca', 'pozuelo-estacion'], rate: 1500, min: 60,
+      weekly: W([1, 2, 3, 4], [[H(16), H(20)]]), petsOk: true, products: 'cliente', series: true, stable: false, oneHour: true,
+      years: 3, langs: ['Español'], joined: null,
+      quote: 'Acabo de llegar a Chachat: visitas de una hora por la tarde.',
+      howIWork: 'En una hora me centro en baño y cocina. Si quieres otra cosa primero, dímelo por el chat antes de venir.',
+      bio: 'Tardes de lunes a jueves en Aravaca y Pozuelo Estación.',
+      services: [svc('habitual', 1500), svc('orden', 1500)],
+      history: { visits: 0, households: 0, repeaters: 0, stars: [] }, verif: ok },
+    { id: 'gabriela', userId: 'u_gabriela', name: 'Gabriela Torres', firstName: 'Gabriela', lastInitial: 'T', areas: ['pozuelo'], rate: 1600, min: 120,
+      weekly: { ...W([2, 4], [[H(16), H(20)]]), ...W([6], [[H(9), H(14)]]) }, petsOk: true, products: 'cliente', series: true, stable: false, oneHour: false,
+      years: 6, langs: ['Español'], joined: '2024-08-19',
+      quote: 'Plancha y ropa los sábados por la mañana.',
+      howIWork: 'Plancho por tipo de prenda y lo dejo doblado o colgado según me digas. Si hay camisas, cuéntame cuántas para calcular el tiempo.',
+      bio: 'Martes y jueves por la tarde, y sábados por la mañana.',
+      services: [svc('plancha', 1600), svc('colada', 1600), svc('habitual', 1600)],
+      history: { visits: 33, households: 11, repeaters: 5, stars: st(11, 3) }, verif: ok },
+    { id: 'yolanda', userId: 'u_yolanda', name: 'Yolanda Prieto', firstName: 'Yolanda', lastInitial: 'P', areas: ['majadahonda', 'pozuelo'], rate: 1650, min: 120,
+      weekly: W([1, 2, 3, 4, 5], [[H(8), H(13)]]), petsOk: false, products: 'cliente', series: true, stable: true, oneHour: false,
+      years: 20, langs: ['Español'], joined: '2024-03-27',
+      quote: 'Veinte años de oficio, mañanas tempranas.',
+      howIWork: 'Empiezo a las ocho. Recojo, limpio polvo de arriba abajo y termino con suelos.',
+      bio: 'Majadahonda y Pozuelo. Prefiero casas sin mascotas por alergia.',
+      services: [svc('habitual', 1650), svc('plancha', 1650)],
+      history: { visits: 58, households: 19, repeaters: 7, stars: st(14, 6, 2) }, verif: ok },
+    { id: 'nadia', userId: 'u_nadia', name: 'Nadia El Amrani', firstName: 'Nadia', lastInitial: 'E', areas: ['aravaca'], rate: 1500, min: 120,
+      weekly: W([1, 2, 3, 4, 5], [[H(10), H(16)]]), petsOk: false, products: 'cliente', series: true, stable: false, oneHour: false,
+      years: 3, langs: ['Español', 'Árabe', 'Francés'], joined: '2025-03-03',
+      quote: 'Hablo español, árabe y francés.',
+      howIWork: 'Antes de empezar repasamos juntas la lista. Me gusta dejar la cocina recogida y los baños secos.',
+      bio: 'Mañanas y primeras horas de la tarde en Aravaca.',
+      services: [svc('habitual', 1500), svc('colada', 1500)],
+      history: { visits: 8, households: 4, repeaters: 2, stars: st(3, 1) }, verif: ok },
+    { id: 'irina', userId: 'u_irina', name: 'Irina Popescu', firstName: 'Irina', lastInitial: 'P', areas: ['pozuelo-estacion', 'aravaca'], rate: 1800, min: 180,
+      weekly: W([2, 4, 6], [[H(9), H(15)]]), petsOk: true, products: 'profesional', series: false, stable: false, oneHour: false,
+      years: 8, langs: ['Español', 'Rumano', 'Inglés'], joined: '2024-05-14',
+      quote: 'Limpiezas a fondo y cristales: mudanzas, obras y cambios de temporada.',
+      howIWork: 'Pido que me cuentes cuántas ventanas hay y si son de acceso fácil. Traigo escalera pequeña y productos.',
+      bio: 'Martes, jueves y sábados. Visitas de tres horas o más.',
+      services: [svc('fondo', 1900, { min: 180, materials: 'profesional' }), svc('cristales', 1800, { materials: 'profesional' })],
+      history: { visits: 21, households: 17, repeaters: 2, stars: st(9, 2) }, verif: ok },
+    { id: 'silvia', userId: 'u_silvia', name: 'Silvia Ortega', firstName: 'Silvia', lastInitial: 'O', areas: ['pozuelo'], rate: 1400, min: 120,
+      weekly: W([1, 2, 3, 4, 5], [[H(15), H(19)]]), petsOk: true, products: 'cliente', series: true, stable: false, oneHour: false,
+      years: 2, langs: ['Español', 'Portugués'], joined: null,
+      quote: 'Tardes en Pozuelo. Me estoy dando de alta, ten paciencia con mi perfil.',
+      howIWork: 'Trabajo por estancias y te mando un mensaje al terminar con lo que he hecho.',
+      bio: 'Recién llegada a la plataforma. Identidad en revisión.',
+      services: [svc('habitual', 1400)],
+      history: { visits: 0, households: 0, repeaters: 0, stars: [] }, verif: { contact: 'valida', identity: 'pendiente', payout: 'pendiente' } },
+    { id: 'mercedes', userId: 'u_mercedes', name: 'Mercedes Alonso', firstName: 'Mercedes', lastInitial: 'A', areas: ['pozuelo', 'somosaguas', 'majadahonda'], rate: 1750, min: 120,
+      weekly: W([1, 2, 3, 4, 5], [[H(8), H(13)], [H(15), H(20)]]), petsOk: true, products: 'cliente', series: true, stable: true, oneHour: false,
+      years: 25, langs: ['Español'], joined: '2023-11-02',
+      quote: 'Mañana y tarde, toda la semana. Si me necesitas, me organizo.',
+      howIWork: 'Llevo una libreta por casa con lo que le gusta a cada familia. Hago colada y plancha mientras limpio para aprovechar el tiempo.',
+      bio: 'Veinticinco años en la zona oeste. Muchas familias repiten conmigo desde hace años.',
+      services: [svc('habitual', 1750), svc('plancha', 1750), svc('colada', 1750), svc('orden', 1750)],
+      history: { visits: 140, households: 22, repeaters: 14, stars: st(38, 4) }, verif: ok },
+    { id: 'valentina', userId: 'u_valentina', name: 'Valentina Ruiz', firstName: 'Valentina', lastInitial: 'R', areas: ['carabanchel'], rate: 1450, min: 120,
+      weekly: W([1, 2, 3, 4, 5], [[H(9), H(13)]]), petsOk: true, products: 'cliente', series: true, stable: false, oneHour: false,
+      years: 5, langs: ['Español'], joined: '2024-09-01', paused: true,
+      quote: 'Ahora mismo tengo la agenda completa.',
+      howIWork: 'Primero ventilo, recojo y luego limpio de arriba abajo.',
+      bio: 'Carabanchel, mañanas. Perfil en pausa hasta que tenga huecos.',
+      services: [svc('habitual', 1450)],
+      history: { visits: 27, households: 9, repeaters: 4, stars: st(8, 2) }, verif: ok },
+    { id: 'camila', userId: 'u_camila', name: 'Camila Herrera', firstName: 'Camila', lastInitial: 'H', areas: ['carabanchel', 'arganzuela'], rate: 1350, min: 120,
+      weekly: { ...W([6], [[H(9), H(15)]]), ...W([7], [[H(10), H(14)]]) }, petsOk: true, products: 'cliente', series: true, stable: false, oneHour: false,
+      years: 1, langs: ['Español', 'Inglés'], joined: null,
+      quote: 'Solo fines de semana: sábados y domingos por la mañana.',
+      howIWork: 'Entre semana estudio. Los fines de semana me organizo por bloques de dos o tres horas.',
+      bio: 'Nueva en Chachat. Fines de semana en Carabanchel y Arganzuela.',
+      services: [svc('habitual', 1350), svc('orden', 1350)],
+      history: { visits: 0, households: 0, repeaters: 0, stars: [] }, verif: ok },
+  );
+
+  P.forEach((p, i) => { p.hue ??= 300 + ((i * 17) % 60); });
   for (const p of P) {
     user(p.userId, p.name, `${p.id}@ejemplo.test`, ['client', 'pro'], { demoLabel: `Profesional · ${p.areas.join(', ')}` });
     const u = db.users.find((x) => x.id === p.userId);
     u.proProfileId = p.id;
     const joinedAt = p.joined ? localToMs(p.joined, 600) : nowMs - 5 * 86400000;
     db.profiles.push({
-      id: p.id, userId: p.userId, firstName: p.firstName, lastInitial: p.lastInitial, hue: p.hue,
+      id: p.id, userId: p.userId, firstName: p.firstName, lastInitial: p.lastInitial, hue: p.hue ?? 330,
       areas: p.areas, radiusKm: 2, rateCents: p.rate, minDurationMin: p.min, weekly: p.weekly, exceptions: p.exceptions || [],
       minNoticeHours: 12, bufferMin: 30, petsOk: p.petsOk, products: p.products, acceptsSeries: p.series, acceptsStable: p.stable, acceptsOneHour: p.oneHour,
       experienceYears: p.years, languages: p.langs, age: p.age ?? null, quote: p.quote, howIWork: p.howIWork, bio: p.bio,
-      services: p.services, video: p.video || null, gallery: p.gallery || [],
+      services: p.services, gallery: [],
       // Solo cuentas ficticias de demostración: retrato incluido en public/fotos/ (o iniciales si falta)
       photo: DEMO_PHOTOS[p.id] || null,
-      status: 'published', joinedAt, verifications: { ...p.verif, simulated: true }, references: p.refs || [],
+      status: p.paused ? 'paused' : 'published', joinedAt, example: true, verifications: { ...p.verif, simulated: true }, references: p.refs || [],
       draftStep: 'done', updatedAt: nowMs,
     });
     genHistory(db, p, nowMs, refMonday);

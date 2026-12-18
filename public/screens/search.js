@@ -107,7 +107,7 @@ route('/buscar', async () => {
   ${lastCard}
   ${peek}
   <div class="pad section"><a class="card flat link row" href="/continuidad">${icon('shield')}<span class="grow"><b>¿Buscas a alguien de forma estable?</b><br><span class="small muted">Habla de horario, tareas y condiciones antes de comprometerte.</span></span>${icon('chev')}</a></div>`;
-  return { title: 'Buscar', header: '', body };
+  return { title: 'Buscar', header: '', body, mainClass: 'home' };
 });
 act('goSearch', () => {
   const d = draft();
@@ -403,7 +403,7 @@ export function proCard(c, d, { compact = false } = {}) {
   return `<article class="pro-card ${compact ? 'compact' : ''}" aria-labelledby="pc-${c.id}">
     <div class="media"><a href="${href}" tabindex="-1" aria-hidden="true">${portrait(c, 0)}</a>
       <button class="icon-btn fav" data-act="toggleFav" data-id="${c.id}" data-name="${esc(c.firstName)}" aria-pressed="${fav}" aria-label="${fav ? 'Quitar de guardados' : 'Guardar'} a ${esc(c.displayName)}">${icon(fav ? 'heartFill' : 'heart')}</button>
-      ${c.video ? `<a class="vid" href="/p/${c.id}/presentacion">${icon('play', 'sm')} Conoce a ${esc(c.firstName)} · ${c.video.durationSec}&nbsp;s</a>` : ''}</div>
+      ${c.photos ? `<a class="vid" href="/p/${c.id}/fotos">${icon('image', 'sm')} ${c.photos + (c.photo ? 1 : 0)}&nbsp;fotos</a>` : ''}</div>
     <div class="line1"><h3 id="pc-${c.id}" class="name"><a href="${href}">${esc(c.displayName)}</a></h3>${rating}</div>
     <p class="meta">${esc([where, exp].filter(Boolean).join(' · '))}</p>
     <div class="fit">${fit}</div>
@@ -447,7 +447,8 @@ route('/resultados', async () => {
     ${r.partial.slice(0, 3).map((c) => { const fx = c.per.find((x) => !x.ok && x.alt); const okN = c.per.filter((x) => x.ok).length; return `<div class="alt-row">${avatar(c, 56)}<div class="grow"><p class="bold"><a href="/p/${c.id}" style="text-decoration:none">${esc(c.displayName)}</a> · <span class="num">${money(c.rateCents)}/h</span></p><p class="small muted">${fx && c.per.length === 1 ? `Puede venir de ${fmtTime(fx.alt.start)} a ${fmtTime(fx.alt.start + fx.alt.dur)}` : `Puede ${okN} de ${c.per.length} fechas`}</p>${fx ? `<a class="small" href="/p/${c.id}${altQueryFor(c)}">Ver con este cambio</a>` : ''}</div></div>`; }).join('')}
     <p class="xs muted" style="margin-top:4px">No cambiamos tu búsqueda sin tu permiso: estos cambios solo se aplican si los eliges.</p></section>` : '';
   const mapBtn = r.total || r.partial.length ? `<a class="float-map" href="/resultados/mapa">${icon('map', 'sm')} Mapa</a>` : '';
-  return { title: 'Resultados', header, mainClass: 'has-float', body: head + `<div class="pad">${list}${flex}${partial}</div>`, after: mapBtn, backTo: '/buscar' };
+  const note = r.exact.concat(r.flex, r.partial).some((c) => c.example) ? '<p class="pad xs muted" style="margin-top:16px">Perfiles de ejemplo: las personas, opiniones y valoraciones son inventadas para mostrar cómo funciona Chachat.</p>' : '';
+  return { title: 'Resultados', header, mainClass: 'has-float results', body: head + `<div class="pad">${list}${flex}${partial}</div>` + note, after: mapBtn, backTo: '/buscar' };
 });
 // Alternativas parciales completas: quién puede si cambias algo, con «Ver con este cambio»
 route('/resultados/alternativas', async () => {
@@ -484,8 +485,9 @@ act('openSort', () => {
 });
 
 // ───────── 07 · Mapa ─────────
-const MAP_BOUNDS = { minLat: 40.385, maxLat: 40.475, minLng: -3.735, maxLng: -3.655 };
-function project(z, w = 1000, h = 1100) {
+const MAP_BOUNDS = { minLat: 40.375, maxLat: 40.485, minLng: -3.885, maxLng: -3.655 };
+const MAP_W = Math.round((MAP_BOUNDS.maxLng - MAP_BOUNDS.minLng) * 12500), MAP_H = Math.round((MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat) * 12222);
+function project(z, w = MAP_W, h = MAP_H) {
   return { x: ((z.lng - MAP_BOUNDS.minLng) / (MAP_BOUNDS.maxLng - MAP_BOUNDS.minLng)) * w, y: ((MAP_BOUNDS.maxLat - z.lat) / (MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat)) * h };
 }
 const mapState = { vb: null, sel: null, moved: false };
@@ -504,10 +506,10 @@ route('/resultados/mapa', async ({ query }) => {
   if (query.sel) mapState.sel = query.sel;
   const sel = people.find((p) => p.id === mapState.sel) || people[0];
   const streets = [];
-  for (let i = 0; i < 26; i++) { const y = i * 44 + ((i * 37) % 20); streets.push(`<path d="M-50 ${y} C 300 ${y + ((i * 53) % 60) - 30}, 700 ${y - ((i * 29) % 50) + 25}, 1050 ${y + 10}"/>`); }
-  for (let i = 0; i < 24; i++) { const x = i * 44 + ((i * 41) % 18); streets.push(`<path d="M${x} -50 C ${x + ((i * 31) % 50) - 25} 400, ${x - ((i * 17) % 40) + 20} 800, ${x + 6} 1150"/>`); }
+  for (let i = 0; i < Math.ceil(MAP_H / 44); i++) { const y = i * 44 + ((i * 37) % 20); streets.push(`<path d="M-50 ${y} C ${MAP_W * 0.3} ${y + ((i * 53) % 60) - 30}, ${MAP_W * 0.7} ${y - ((i * 29) % 50) + 25}, ${MAP_W + 50} ${y + 10}"/>`); }
+  for (let i = 0; i < Math.ceil(MAP_W / 44); i++) { const x = i * 44 + ((i * 41) % 18); streets.push(`<path d="M${x} -50 C ${x + ((i * 31) % 50) - 25} ${MAP_H * 0.36}, ${x - ((i * 17) % 40) + 20} ${MAP_H * 0.72}, ${x + 6} ${MAP_H + 50}"/>`); }
   const parks = `<ellipse cx="${project({ lat: 40.4153, lng: -3.6845 }).x}" cy="${project({ lat: 40.4153, lng: -3.6845 }).y}" rx="70" ry="90" fill="#E6E6E8"/><ellipse cx="${project({ lat: 40.4245, lng: -3.7240 }).x}" cy="${project({ lat: 40.4245, lng: -3.7240 }).y}" rx="40" ry="70" fill="#E6E6E8"/>`;
-  const labels = ZONES.filter((z) => z.city === 'Madrid').map((z) => { const p = project(z); return `<text x="${p.x}" y="${p.y + 44}" text-anchor="middle" font-size="18" fill="#656569" font-weight="700">${esc(z.name)}</text>`; }).join('');
+  const labels = ZONES.filter((z) => !z.parent).map((z) => { const p = project(z); return `<text x="${p.x}" y="${p.y + 44}" text-anchor="middle" font-size="18" fill="#656569" font-weight="700">${esc(z.name)}</text>`; }).join('');
   const pins = Object.values(groups).map((g) => {
     const p = project(g.zone);
     const many = g.list.length > 1;
@@ -517,7 +519,7 @@ route('/resultados/mapa', async ({ query }) => {
     const w = label.length * 10.5 + 24;
     return `<g class="map-pin ${isSel ? 'sel' : ''}" role="button" tabindex="0" data-act="${many ? 'pinGroup' : 'pinSel'}" data-id="${g.list[0].id}" data-zone="${g.zone.id}" aria-label="${many ? `${g.list.length} profesionales en ${esc(g.zone.name)}, desde ${money(minRate)} por hora` : `${esc(g.list[0].displayName)}, ${money(g.list[0].rateCents)} por hora, ${esc(g.zone.name)}`}"><rect x="${p.x - w / 2}" y="${p.y - 22}" width="${w}" height="40" rx="20"/><text x="${p.x}" y="${p.y + 5}" text-anchor="middle" font-size="18">${esc(label)}</text></g>`;
   }).join('');
-  const radiusPx = (d.radiusKm / ((MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat) * 111)) * 1100;
+  const radiusPx = (d.radiusKm / ((MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat) * 111)) * MAP_H;
   const idx = people.findIndex((p) => p.id === sel?.id);
   const cardHtml = sel ? `<div class="map-card"><div class="pro-card" style="padding:12px"><div class="row">${portrait(sel, 64)}<div class="grow"><b>${esc(sel.displayName)}</b> <span class="num">· ${money(sel.rateCents)}/h</span><p class="small">${stars(sel.stats.avg, sel.stats.reviewCount)}</p><p class="small">${sel.coverage ? (sel.coverage.ok === sel.coverage.total ? `<span class="badge-ok">Puede ${sel.coverage.total === 1 ? 'en tu fecha' : `las ${sel.coverage.total} fechas`}</span>` : `<span class="badge-warn">Puede ${sel.coverage.ok} de ${sel.coverage.total}</span>`) : 'Falta comprobar disponibilidad'}</p></div></div>
     <div class="row" style="margin-top:8px"><button class="icon-btn" data-act="mapStep" data-d="-1" aria-label="Anterior" ${idx <= 0 ? 'disabled' : ''}>${icon('back')}</button><a class="btn primary sm grow" href="/p/${sel.id}">Ver perfil</a><button class="icon-btn" data-act="mapStep" data-d="1" aria-label="Siguiente" ${idx >= people.length - 1 ? 'disabled' : ''} style="transform:scaleX(-1)">${icon('back')}</button></div><p class="xs muted center">${idx + 1} de ${people.length} · desliza la tarjeta o usa las flechas</p></div></div>` : `<div class="map-card"><div class="card">Nadie en esta zona con tus filtros. <a href="/resultados">Volver a la lista</a></div></div>`;
@@ -686,17 +688,17 @@ route('/p/:id', async ({ params, query }) => {
   <div class="profile-hero">
     ${portrait(p, 0)}
     <div class="tools"><button class="icon-btn" data-act="back" data-fallback="/resultados" aria-label="Volver">${icon('back')}</button><button class="icon-btn" data-act="toggleFav" data-id="${p.id}" data-name="${esc(p.firstName)}" aria-pressed="${fav}" aria-label="${fav ? 'Quitar de guardados' : 'Guardar'} a ${esc(p.displayName)}">${icon(fav ? 'heartFill' : 'heart')}</button></div>
-    ${p.video ? `<a class="play" href="/p/${p.id}/presentacion">${icon('play', 'sm')} Conoce a ${esc(p.firstName)} · ${p.video.durationSec}&nbsp;s</a>` : ''}
+    ${p.gallery?.length ? `<a class="play" href="/p/${p.id}/fotos">${icon('image', 'sm')} Ver ${p.gallery.length + (p.photo ? 1 : 0)}&nbsp;fotos</a>` : ''}
   </div>
   <div class="pad" style="margin-top:16px">
     ${m.paused ? `<div class="note warn" role="status">${icon('pause')}<div><b>${esc(p.firstName)} ha pausado su perfil.</b> No acepta nuevas reservas por ahora.</div></div>` : ''}
-    <div class="row between" style="align-items:flex-start;margin-top:8px"><div><h1>${esc(p.displayName)}</h1><p class="muted">${esc(p.areas.map((a) => a.name).join(' · '))}${p.age ? ` · ${p.age} años` : ''}</p></div><p class="price-big num">${money(m.rateCents)}/h</p></div>
+    <div class="row between" style="align-items:flex-start;margin-top:8px"><div><h1>${esc(p.displayName)}</h1><p class="muted">${esc(p.areas.map((a) => a.name).join(' · '))}${p.age ? ` · ${p.age} años` : ''}</p>${p.example ? '<p class="xs muted" style="margin-top:2px">Perfil de ejemplo: persona y opiniones inventadas</p>' : ''}</div><p class="price-big num">${money(m.rateCents)}/h</p></div>
     <p style="margin-top:6px">${stars(st.avg, st.reviewCount)} ${st.reviewCount ? `<a class="small" href="/p/${p.id}/resenas">Ver reseñas</a>` : ''}</p>
     <p class="small" style="margin-top:6px">${p.experienceYears ? `${p.experienceYears} ${p.experienceYears === 1 ? 'año' : 'años'} de experiencia <span class="muted">(declarado por ${esc(p.firstName)})</span> · ` : ''}${esc(p.languages.join(', '))}</p>
-    <div class="row wrap" style="margin-top:10px">${p.badges.map((b) => `<button class="chip ok" data-act="explainBadge" data-t="${esc(b.label)}" data-x="${esc(b.explain)}">${icon('shield', 'sm')} ${esc(b.label)}</button>`).join('')}${p.isNew ? '<span class="chip new">Nuevo en Chachat</span>' : ''}</div>
+    <div class="row wrap" style="margin-top:10px">${p.badges.map((b) => `<button class="chip ok" data-act="explainBadge" data-t="${esc(b.label)}" data-x="${esc(b.explain)}">${icon('shield', 'sm')} ${esc(b.label)}</button>`).join('')}</div>
     <div class="fit-band section">${band}</div>
     <section class="section" aria-labelledby="h-how"><h2 id="h-how">Así trabajo</h2><p style="margin-top:8px">«${esc(p.howIWork)}»</p>${p.bio ? `<p class="muted" style="margin-top:8px">${esc(p.bio)}</p>` : ''}</section>
-    ${p.gallery?.length ? `<section class="section"><h2 class="h3">Trabajos</h2><div class="gallery" style="margin-top:8px">${p.gallery.map((g) => `<figure><div class="ph" role="img" aria-label="Ilustración de ejemplo">${icon('image')}</div><figcaption>${esc(g.caption)} · <i>ilustración de ejemplo</i></figcaption></figure>`).join('')}</div></section>` : ''}
+    ${p.gallery?.length ? `<section class="section"><div class="row between"><h2 class="h3">Fotos de sus trabajos</h2><a class="small" href="/p/${p.id}/fotos">Ver todas</a></div><div class="gallery" style="margin-top:8px">${p.gallery.slice(0, 4).map((g) => `<figure><a class="ph" href="/p/${p.id}/fotos" style="overflow:hidden;display:block"><img src="${esc(g.src)}" alt="${esc(g.caption || 'Foto de un trabajo')}" style="width:100%;height:100%;object-fit:cover"/></a>${g.caption ? `<figcaption>${esc(g.caption)}</figcaption>` : ''}</figure>`).join('')}</div></section>` : ''}
     <section class="section"><h2>Servicios y precios</h2><div class="card" style="margin-top:8px;padding-top:4px;padding-bottom:4px">${svcRows}</div>
       <ul class="small" style="margin-top:12px;padding-left:20px"><li>Mínimo por visita: <b>${durLabel(p.minDurationMin)}</b>${p.acceptsOneHour ? ' · acepta visitas de una hora' : ''}</li><li>Mascotas: <b>${p.petsOk ? 'sí' : 'prefiere casas sin mascotas'}</b></li><li>Productos: <b>${p.products === 'profesional' ? 'los trae incluidos' : 'los pone el hogar'}</b></li><li>Precio aplicable a tu búsqueda: <b class="num">${money(m.rateCents)}/h · ${money(m.perVisitCents)} por visita de ${durShort(m.perVisitDur)}</b></li></ul></section>
     <section class="section"><h2>Su historial en Chachat</h2><div class="kpis" style="margin-top:8px"><div class="kpi"><div class="v">${st.completedVisits}</div><div class="l">visitas completadas</div></div><div class="kpi"><div class="v">${st.households}</div><div class="l">hogares distintos</div></div><div class="kpi"><div class="v">${st.repeatHouseholds}</div><div class="l">hogares han repetido</div></div><div class="kpi"><div class="v" style="font-size:16px;line-height:28px">${esc(joinedTxt)}</div><div class="l">en Chachat desde</div></div></div>
@@ -716,7 +718,7 @@ route('/p/:id', async ({ params, query }) => {
   else if (partialOk) main = `<button class="btn primary" data-act="reviewDates" data-id="${p.id}">Revisar fechas</button>`;
   else main = `<a class="btn primary" href="/buscar/cuando?next=${encodeURIComponent('/p/' + p.id)}">Ver horarios</a>`;
   const bar = `<div class="sum"><span class="t">${money(m.perVisitCents)} por visita</span>${n > 1 ? `<span class="small muted num">${ok ? `${n} visitas · ${money(total)}` : `${cov.ok} de ${n} fechas`}</span>` : ''}</div><div class="btns"><a class="btn secondary" href="/mensajes/nuevo?p=${p.id}">${icon('chat')} Escribir</a>${main}</div>`;
-  return { title: p.displayName, header: '', body, actionBar: bar };
+  return { title: p.displayName, header: '', body, actionBar: bar, mainClass: 'profile' };
 });
 export function reviewCard(r) {
   return `<article class="card flat" style="margin-top:8px"><div class="row between"><span class="stars" aria-label="${r.stars} de 5 estrellas">${'★'.repeat(r.stars)}<span style="color:var(--linea)">${'★'.repeat(5 - r.stars)}</span></span><span class="xs muted">${fmtDateShort(localParts(r.at).date)}</span></div>
@@ -757,39 +759,15 @@ act('reviewDates', async (el) => {
   });
 });
 
-// ───────── 10 · Presentación ─────────
-route('/p/:id/presentacion', async ({ params }) => {
+// ───────── 10 · Fotos ─────────
+route('/p/:id/fotos', async ({ params }) => {
   const { profile: p } = await api(`/profiles/${params.id}`);
-  const lines = p.video?.lines || [];
-  const body = `<div style="background:var(--ciruela);min-height:calc(100dvh - var(--demo-h));color:#fff;padding:12px var(--m) 24px">
-    <div class="row between"><p class="bold">Conoce a ${esc(p.firstName)}</p><button class="icon-btn" data-act="back" data-fallback="/p/${p.id}" aria-label="Cerrar presentación">${icon('close')}</button></div>
-    ${p.video ? `<div id="vplayer" style="position:relative;aspect-ratio:9/14;max-height:60dvh;margin:8px auto 0;border-radius:22px;overflow:hidden;background:#2e2e32;display:grid;place-items:center">
-      ${p.photo ? `<img src="${esc(photoSrc(p.photo))}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 40%"/>` : `<span style="font-size:80px;font-weight:700;opacity:.9">${esc(p.firstName[0] + p.lastInitial)}</span>`}
-      <p id="vcap" aria-live="polite" style="position:absolute;left:12px;right:12px;bottom:56px;background:rgba(0,0,0,.6);padding:8px 12px;border-radius:12px;font-weight:700;text-align:center">Pulsa reproducir</p>
-      <div style="position:absolute;left:12px;right:12px;bottom:12px;display:flex;gap:8px;align-items:center"><button class="icon-btn" id="vplay" style="background:rgba(255,255,255,.9);color:var(--ciruela)" aria-label="Reproducir">${icon('play')}</button><div class="bar" style="background:rgba(255,255,255,.3)"><i id="vbar" style="width:0;background:#fff"></i></div><span id="vt" class="xs num">0:00 / 0:${String(p.video.durationSec).padStart(2, '0')}</span><button class="icon-btn" id="vmute" style="background:rgba(255,255,255,.9);color:var(--ciruela)" aria-pressed="true" aria-label="Sonido desactivado">🔇</button></div></div>
-      <p class="xs center" style="opacity:.8;margin-top:8px">Vídeo simulado de la demo: se muestran los subtítulos sin sonido. Solo se reproduce si lo pides.</p>
-      <details style="margin-top:12px;background:rgba(255,255,255,.08);border-radius:14px;padding:4px 12px"><summary class="bold" style="cursor:pointer;min-height:44px;display:flex;align-items:center">Transcripción</summary><p style="padding-bottom:8px">${lines.map(esc).join(' ')}</p></details>` : `<div class="note info" style="margin-top:12px;color:var(--ciruela)">${icon('info')}<div>${esc(p.firstName)} no ha grabado vídeo. Aquí tienes su presentación escrita.</div></div>`}
-    <h2 class="h3" style="margin-top:20px">Presentación escrita</h2><p style="margin-top:6px">${esc(p.bio)}</p><p style="margin-top:6px;opacity:.9">«${esc(p.howIWork)}»</p>
-    ${p.gallery?.length ? `<h2 class="h3" style="margin-top:20px">Trabajos autorizados</h2><div class="gallery" style="margin-top:8px">${p.gallery.map((g) => `<figure><div class="ph" role="img" aria-label="Ilustración de ejemplo">${icon('image')}</div><figcaption style="color:#fff;opacity:.85">${esc(g.caption)}</figcaption></figure>`).join('')}</div>` : ''}
-  </div>`;
-  return { title: `Conoce a ${p.firstName}`, header: '', body, tabs: false, mount: () => mountPlayer(p) };
+  const pics = [...(p.photo ? [{ src: photoSrc(p.photo), caption: `Retrato de ${p.firstName}` }] : []), ...(p.gallery || [])];
+  const body = `<div class="pad section">${pics.length ? `<div class="stack">${pics.map((g) => `<figure style="margin:0 0 16px"><img src="${esc(g.src)}" alt="${esc(g.caption || `Foto de ${p.firstName}`)}" style="width:100%;border-radius:20px;display:block"/>${g.caption ? `<figcaption class="small muted" style="margin-top:6px">${esc(g.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : `<p class="empty">${esc(p.firstName)} todavía no ha subido fotos.</p>`}</div>`;
+  return { title: `Fotos de ${p.firstName}`, body, backTo: `/p/${p.id}` };
 });
-function mountPlayer(p) {
-  if (!p.video) return;
-  const lines = p.video.lines, total = p.video.durationSec;
-  let t = 0, timer = null;
-  const play = document.getElementById('vplay'), cap = document.getElementById('vcap'), bar = document.getElementById('vbar'), vt = document.getElementById('vt'), mute = document.getElementById('vmute');
-  const upd = () => { const i = Math.min(lines.length - 1, Math.floor((t / total) * lines.length)); cap.textContent = lines[i]; bar.style.width = `${(t / total) * 100}%`; vt.textContent = `0:${String(Math.floor(t)).padStart(2, '0')} / 0:${String(total).padStart(2, '0')}`; };
-  const stop = () => { clearInterval(timer); timer = null; play.innerHTML = icon('play'); play.setAttribute('aria-label', 'Reproducir'); };
-  play.onclick = () => {
-    if (timer) return stop();
-    if (t >= total) t = 0;
-    play.innerHTML = icon('pause'); play.setAttribute('aria-label', 'Pausar');
-    upd();
-    timer = setInterval(() => { t += 0.5; if (t >= total) { t = total; upd(); stop(); } else upd(); if (!document.getElementById('vplay')) clearInterval(timer); }, 500);
-  };
-  mute.onclick = () => { toast('Vídeo simulado: no tiene pista de sonido'); };
-}
+// Enlaces antiguos a la presentación en vídeo: llevan al perfil.
+route('/p/:id/presentacion', async ({ params }) => { navigate(`/p/${params.id}`, { replace: true }); return { body: '' }; });
 
 // ───────── 11 · Reseñas ─────────
 route('/p/:id/resenas', async ({ params, query }) => {

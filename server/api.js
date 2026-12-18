@@ -55,13 +55,13 @@ export function publicProfile(db, p, { full = false } = {}) {
     areas: p.areas.map((a) => ({ id: a, name: zoneById(a)?.name })), rateCents: p.rateCents, minDurationMin: p.minDurationMin,
     petsOk: p.petsOk, products: p.products, acceptsSeries: p.acceptsSeries, acceptsStable: p.acceptsStable, acceptsOneHour: p.acceptsOneHour,
     experienceYears: p.experienceYears, languages: p.languages, age: p.age, quote: p.quote, status: p.status,
-    isNew: isNewProfile(db, p, st), stats: st, video: p.video ? { durationSec: p.video.durationSec } : null, badges: badges(p),
+    isNew: isNewProfile(db, p, st), stats: st, photos: (p.gallery || []).filter((g) => g.src).length, example: !!p.example, badges: badges(p),
   };
   if (!full) return base;
   return {
     ...base, howIWork: p.howIWork, bio: p.bio, joinedAt: p.joinedAt, references: p.references || [],
     services: p.services.map((s) => ({ ...s, name: taskById(s.taskId)?.name, includes: taskById(s.taskId)?.includes, excludes: taskById(s.taskId)?.excludes })),
-    video: p.video || null, gallery: p.gallery || [], bufferMin: p.bufferMin, minNoticeHours: p.minNoticeHours,
+    gallery: (p.gallery || []).filter((g) => g.src), bufferMin: p.bufferMin, minNoticeHours: p.minNoticeHours,
     weekly: p.weekly, cancellation: CONFIG.cancellation.text,
   };
 }
@@ -1210,9 +1210,27 @@ route('PUT', '/api/pro/profile', (c) => {
   }
   if (b.photo && !String(b.photo).startsWith('demo:')) { const f = parseFile({ name: 'foto', dataUrl: b.photo }); if (!f.type.startsWith('image/')) fail(400, 'La foto debe ser JPG o PNG'); next.photo = `data:${f.type};base64,${f.data}`; }
   if (b.photo === null) next.photo = null;
+  delete next.video;
   next.updatedAt = c.now;
   Object.assign(p, next);
   return { profile: p, missing: missingForPublish(p) };
+});
+// Fotos de trabajos: hasta 6, JPG o PNG, sin metadatos de ubicación.
+route('POST', '/api/pro/gallery', (c) => {
+  const p = needPro(c);
+  p.gallery = (p.gallery || []).filter((g) => g.src);
+  if (p.gallery.length >= 6) fail(400, 'Puedes subir hasta 6 fotos. Quita una para añadir otra.');
+  const f = parseFile({ name: 'foto', dataUrl: c.body.dataUrl });
+  if (!f.type.startsWith('image/')) fail(400, 'Las fotos deben ser JPG o PNG');
+  const caption = String(c.body.caption || '').trim().slice(0, 80);
+  p.gallery.push({ id: f.id, src: `data:${f.type};base64,${f.data}`, caption, at: c.now });
+  p.updatedAt = c.now;
+  return { gallery: p.gallery };
+});
+route('DELETE', '/api/pro/gallery/:id', (c) => {
+  const p = needPro(c);
+  p.gallery = (p.gallery || []).filter((g) => g.src && g.id !== c.params.id);
+  return { gallery: p.gallery };
 });
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));
 route('POST', '/api/pro/draft-bio', (c) => {
@@ -1347,7 +1365,7 @@ route('GET', '/api/pro/reputation', (c) => {
   }
   const months = Object.keys(byMonth).sort().slice(-6).map((k) => ({ month: k, visits: byMonth[k].visits, households: byMonth[k].hh.size }));
   const tips = [];
-  if (!p.video) tips.push('Añade una presentación en vídeo de 20–30 segundos: ayuda a que te conozcan antes de abrir la puerta.');
+  if (!(p.gallery || []).some((g) => g.src)) tips.push('Sube dos o tres fotos de trabajos terminados (sin personas ni objetos personales): ayudan a confiar antes de abrir la puerta.');
   if ((p.howIWork || '').length < 60) tips.push('Cuenta en «Así trabajo» qué haces al llegar y cómo decides el orden. Por ejemplo: «Empiezo por la estancia que más te preocupa».');
   if (!p.photo) tips.push('Sube un retrato con luz natural. Si prefieres no hacerlo, mostraremos tus iniciales.');
   return { stats: st, reviews, months, tips, card: publicProfile(c.db, p) };

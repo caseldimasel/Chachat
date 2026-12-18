@@ -1,5 +1,5 @@
 // Pantallas de quien ofrece su trabajo y recorrido de relación estable.
-import { route, act, api, navigate, rerender, S, store, esc, icon, logo, avatar, portrait, stars, money, toast, panel, announce, nowMs, setToken, loadMe, busy, statusText, defaultHome, fileUrl, confirmDlg, askText, loc } from '../core.js';
+import { route, act, api, navigate, rerender, S, store, esc, icon, logo, avatar, portrait, stars, money, toast, panel, announce, nowMs, setToken, loadMe, busy, statusText, defaultHome, fileUrl, confirmDlg, askText, loc, shrinkImage } from '../core.js';
 import { CONFIG } from '../shared/config.js';
 import { ZONES, zoneById, TASKS, taskById, LANGUAGES } from '../shared/catalog.js';
 import { visitBreakdown } from '../shared/money.js';
@@ -81,9 +81,9 @@ route('/profesional/presentacion', async () => {
     <label class="field"><span class="lbl">Presentación breve</span><textarea class="input" name="bio" id="bio" required minlength="20">${esc(p.bio)}</textarea></label>
     <label class="field"><span class="lbl">Así trabajo (en primera persona)</span><textarea class="input" name="howIWork">${esc(p.howIWork)}</textarea></label>
     <label class="field"><span class="lbl">Una frase para tu tarjeta</span><input class="input" name="quote" value="${esc(p.quote)}" maxlength="120" placeholder="Me gusta empezar por la cocina…"/></label>
-    <div class="card flat section"><p class="bold">Vídeo de presentación (opcional)</p><p class="small" style="margin-top:4px">Guion sugerido (20–30 s): «Hola, soy ${esc(p.firstName)}. Trabajo por ${esc(p.areas[0] ? zoneById(p.areas[0]).name : 'mi barrio')} desde hace ${p.experienceYears || 'unos'} años. Antes de empezar me gusta acordar contigo qué es prioritario. Si tienes mascotas, cuéntame cómo se llevan con el ruido».</p>
-      <div class="row wrap" style="margin-top:8px"><label class="btn soft sm" style="cursor:pointer">Grabar o subir<input type="file" accept="video/*" capture="user" data-change="videoPick" class="sr-only"/></label><button type="button" class="btn ghost sm" data-act="skipVideo">Saltar</button></div>
-      <p class="xs muted" id="videoInfo" style="margin-top:4px">${p.video ? `Vídeo de ${p.video.durationSec} s con subtítulos.` : 'En la demo el vídeo no se sube: solo comprobamos duración y te dejamos revisar los subtítulos.'}</p></div>
+    <section class="section" aria-labelledby="ph-h"><h2 id="ph-h" class="h3">Fotos de tus trabajos (opcional)</h2><p class="small muted" style="margin-top:4px">Hasta 6 fotos de casas terminadas: cocina, baño, ropa planchada… Sin personas, fotos familiares ni datos de la vivienda. Quitamos la ubicación de las fotos al subirlas.</p>
+      <div class="gallery" style="margin-top:12px">${(p.gallery || []).filter((g) => g.src).map((g) => `<figure><div class="ph"><img src="${esc(g.src)}" alt="${esc(g.caption || 'Foto de un trabajo')}" style="width:100%;height:100%;object-fit:cover;border-radius:14px"/></div><figcaption class="row between">${esc(g.caption || 'Sin descripción')}<button type="button" class="link-btn small" data-act="removeWork" data-id="${g.id}" aria-label="Quitar foto ${esc(g.caption)}">Quitar</button></figcaption></figure>`).join('')}</div>
+      ${(p.gallery || []).filter((g) => g.src).length < 6 ? `<label class="btn soft block" style="cursor:pointer;margin-top:12px">${icon('image', 'sm')} Añadir foto<input type="file" accept="image/jpeg,image/png" data-change="uploadWork" class="sr-only"/></label>` : ''}</section>
     <div id="formErr"></div></form>`;
   return { title: 'Tu presentación', body, actionBar: `<div class="btns"><button class="btn primary" data-act="submitForm">Guardar y continuar</button></div>` };
 });
@@ -100,21 +100,20 @@ act('savePresentation', async (f) => {
 });
 act('uploadPhoto', (el) => {
   const file = el.files[0]; if (!file) return;
-  if (file.size > 2e6) return toast('La foto supera 2 MB');
-  const rd = new FileReader();
-  rd.onload = async () => { try { await api('/pro/profile', { method: 'PUT', body: { photo: rd.result } }); toast('Foto guardada sin datos de ubicación'); rerender(); } catch (e) { toast(e.message); } };
-  rd.readAsDataURL(file);
+  shrinkImage(file, 900).then(async (photo) => { await api('/pro/profile', { method: 'PUT', body: { photo } }); toast('Foto guardada sin datos de ubicación'); rerender(); }).catch((e) => toast(e.message || 'No hemos podido leer la imagen'));
 });
 act('removePhoto', async () => { await api('/pro/profile', { method: 'PUT', body: { photo: null } }); rerender(); });
-act('videoPick', (el) => {
+act('uploadWork', async (el) => {
   const file = el.files[0]; if (!file) return;
-  const v = document.createElement('video');
-  v.preload = 'metadata';
-  v.onloadedmetadata = () => { const s = Math.round(v.duration); document.getElementById('videoInfo').textContent = s > 45 ? `Dura ${s} s. Recórtalo a 20–30 s.` : `Vídeo de ${s} s listo para revisar subtítulos (no se sube en la demo).`; };
-  v.onerror = () => { document.getElementById('videoInfo').textContent = 'No hemos podido leer el vídeo. Tu presentación escrita sigue disponible.'; };
-  v.src = URL.createObjectURL(file);
+  try {
+    const dataUrl = await shrinkImage(file);
+    const caption = await askText('Describe la foto en pocas palabras (por ejemplo, «Cocina tras una limpieza de dos horas»)', { ok: 'Subir foto' });
+    if (caption == null) return;
+    await api('/pro/gallery', { method: 'POST', body: { dataUrl, caption } });
+    toast('Foto añadida sin datos de ubicación'); rerender();
+  } catch (e) { toast(e.message || 'No hemos podido leer la imagen'); }
 });
-act('skipVideo', () => toast('Sin vídeo. Puedes añadirlo cuando quieras.'));
+act('removeWork', async (el) => { await api(`/pro/gallery/${el.dataset.id}`, { method: 'DELETE' }); rerender(); });
 
 // ───────── 28 · Servicios y tarifas ─────────
 route('/profesional/tarifas', async () => {
@@ -395,7 +394,7 @@ route('/profesional/ingresos', async ({ query }) => {
   const body = `<div class="pad section"><div class="kpis"><div class="kpi"><div class="v num">${money(T.previsto)}</div><div class="l">Previsto</div></div><div class="kpi"><div class="v num">${money(T.pendiente)}</div><div class="l">Pendiente de cobro</div></div><div class="kpi"><div class="v num">${money(T.disponible)}</div><div class="l">Disponible</div></div><div class="kpi"><div class="v num">${money(T.transferido)}</div><div class="l">Transferido</div></div></div>
     <p class="xs muted" style="margin-top:8px">Un importe no está recibido solo porque el cliente haya pagado: primero queda pendiente ${CONFIG.booking.payoutHoldHours} h, luego disponible y después se transfiere.</p>
     <form class="row wrap section" style="gap:8px" data-submit="earnFilter"><label class="field grow" style="margin-top:0"><span class="lbl small">Desde</span><input class="input" type="date" name="desde" value="${esc(query.desde || '')}"/></label><label class="field grow" style="margin-top:0"><span class="lbl small">Hasta</span><input class="input" type="date" name="hasta" value="${esc(query.hasta || '')}"/></label><button class="btn soft sm" style="align-self:flex-end">Filtrar</button></form>
-    <div class="row wrap" style="margin-top:8px"><button class="btn secondary sm" data-act="earnCsv">${icon('download', 'sm')} Descargar resumen</button>${T.disponible ? `<button class="btn primary sm" data-act="transfer">Simular transferencia (demo)</button>` : ''}</div>
+    <div class="row wrap" style="margin-top:8px"><button class="btn secondary sm" data-act="earnCsv">${icon('download', 'sm')} Descargar resumen</button>${T.disponible ? `<button class="btn primary sm" data-act="transfer">Simular transferencia (sin dinero real)</button>` : ''}</div>
     <div class="section">${e.rows.map((r) => `<div class="card flat" style="margin-top:8px"><div class="row between"><b class="small">${esc(fmtSlot(r))}</b><span class="chip ${r.state === 'transferido' ? 'ok' : r.state === 'fallida' ? 'bad' : 'warn'}">${lbl[r.state]}</span></div><p class="small">${esc(r.clientName)}</p><table class="table small"><tr><td>Bruto</td><td class="r">${money(r.gross)}</td></tr><tr><td>Gastos</td><td class="r">−${money(r.fees)}</td></tr>${r.adjustments.map((a) => `<tr><td>Ajuste: ${esc(a.reason)}</td><td class="r">${money(a.amountCents)}</td></tr>`).join('')}<tr class="total"><td>Resultado</td><td class="r">${money(r.amount)}</td></tr></table>${r.state === 'fallida' ? '<p class="small badge-bad">La transferencia falló. Revisa tus datos de cobro en el proveedor de pagos.</p>' : ''}</div>`).join('') || '<p class="muted">Sin movimientos todavía.</p>'}</div></div>`;
   return { title: 'Ingresos', body, backTo: '/profesional/hoy', mount: () => { window.__earn = e; } };
 });

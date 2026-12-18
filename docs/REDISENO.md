@@ -13,6 +13,15 @@ Aplicado sobre el proyecto existente sin tocar modelo de datos, permisos, rutas,
 - **Marca**: `public/marca/` con firma, palabra y símbolo en blanco y en rosa, avatar y favicon.
 - **Navegador de escritorio** (≥ 960 px): panel de marca a la izquierda con accesos a cada parte de la demo y al selector de cuentas; la app queda en una columna móvil de 390 px.
 
+## Versión web y perfiles de ejemplo
+
+- Sin barra de «demo»: la app se ve como un producto. Las cuentas de ejemplo se abren desde **Cuenta**.
+- En pantallas de 900 px o más: navegación arriba con el logotipo, resultados en tres columnas, perfil en dos columnas con la foto fija y paneles como diálogos centrados.
+- Instalable desde el navegador (manifiesto, iconos y service worker que no guarda la API) cuando se sirve por HTTPS; «Instalar Chachat» en Cuenta explica cómo hacerlo en iPhone, Android y ordenador.
+- 11 perfiles de ejemplo nuevos en Pozuelo, Somosaguas, Pozuelo Estación, Aravaca, Majadahonda y Carabanchel. Cada uno lleva el aviso «Perfil de ejemplo: persona y opiniones inventadas».
+- Se quitan los vídeos: el perfil muestra fotos de los trabajos (hasta 6) que sube la profesional desde «Tu presentación».
+- El mapa cubre ya del oeste de Majadahonda a Retiro.
+
 ## Provisional (falta material del paquete de diseño)
 
 Solo ha llegado la imagen de portada. Para cerrar el rediseño hacen falta:

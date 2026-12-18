@@ -9,9 +9,8 @@ const store = {
   set db(v) { mem = v; },
   load() {
     try { const s = localStorage.getItem(KEY); mem = s ? JSON.parse(s) : null; } catch { mem = null; }
-    // Datos guardados antes del rediseño: añade el retrato de demo de Ana si no tenía ninguno.
-    const ana = mem?.profiles?.find((p) => p.id === 'ana');
-    if (ana && !ana.photo) ana.photo = 'demo:ana';
+    // Datos guardados con una versión anterior (sin los perfiles de Pozuelo): se vuelve a los datos iniciales.
+    if (mem && !mem.profiles?.some((p) => p.id === 'lorena')) { mem = null; try { localStorage.removeItem('ch.token'); } catch { /* nada */ } }
     return mem;
   },
   save() { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch { /* sin almacenamiento: queda en memoria */ } },

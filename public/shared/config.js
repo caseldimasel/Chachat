@@ -47,7 +47,7 @@ export const CONFIG = {
   },
   demo: {
     enabled: true,
-    label: 'Demo · Datos ficticios',
+    label: 'Cuentas de ejemplo',
     code: '123456',
   },
   // Festivos de referencia (se marcan en calendarios; no se excluyen automáticamente).

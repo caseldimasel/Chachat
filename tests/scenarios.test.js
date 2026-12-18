@@ -301,7 +301,7 @@ test('E2 · pago que requiere acción, rechazado y en comprobación', async () =
   void marina;
 });
 
-test('F · perfil nuevo: sin vídeo, 17 €/h, mínimo 2 h, martes por la mañana salvo el segundo', async () => {
+test('F · perfil nuevo: sin fotos, 17 €/h, mínimo 2 h, martes por la mañana salvo el segundo', async () => {
   const nora = await login('u_nora', 'client');
   await ok(nora, 'POST', '/api/pro/enable');
   const secondTue = addDays(ref, 8);
@@ -319,7 +319,7 @@ test('F · perfil nuevo: sin vídeo, 17 €/h, mínimo 2 h, martes por la mañan
   assert.ok(n, 'aparece en resultados');
   assert.equal(n.isNew, true, 'marcada como nueva');
   assert.equal(n.stats.reviewCount, 0);
-  assert.equal(n.video, null);
+  assert.equal(n.photos, 0);
   assert.deepEqual([n.coverage.ok, n.coverage.total], [3, 4], 'cubre 3 de 4 martes');
   const one = await search({ zoneId: 'chamberi', tasks: ['habitual'], spec: { ...spec, dur: 60 } });
   assert.ok(!one.exact.some((c) => c.id === id), 'rechaza visitas de una hora');

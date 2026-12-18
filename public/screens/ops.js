@@ -8,12 +8,12 @@ act('openDemo', async () => {
   const r = await api('/demo/accounts');
   const now = localParts(r.now);
   const groups = [['Clientes', r.accounts.filter((a) => !a.roles.includes('pro') && !a.roles.includes('support'))], ['Profesionales', r.accounts.filter((a) => a.roles.includes('pro'))], ['Soporte', r.accounts.filter((a) => a.roles.includes('support'))]];
-  const p = panel(`<h2>${esc(CONFIG.demo.label)}</h2><p class="small muted">Cuentas de prueba. Este selector no existe en producción.</p>
-    <p class="small" style="margin-top:8px">Reloj de demo: <b>${esc(cap(fmtDateLong(now.date)))} · ${fmtTime(now.min)}</b>${r.offsetMs > 60000 ? ' <span class="chip warn xs">adelantado</span>' : ''}</p>
+  const p = panel(`<h2>${esc(CONFIG.demo.label)}</h2><p class="small muted">Personas inventadas para ver cada parte de Chachat: quien busca ayuda, quien ofrece sus servicios y el equipo de soporte.</p>
+    <p class="small" style="margin-top:8px">Reloj de pruebas (adelántalo para terminar visitas): <b>${esc(cap(fmtDateLong(now.date)))} · ${fmtTime(now.min)}</b>${r.offsetMs > 60000 ? ' <span class="chip warn xs">adelantado</span>' : ''}</p>
     <div class="row wrap" style="margin-top:8px"><button class="btn soft sm" data-clock="60">+1 hora</button><button class="btn soft sm" data-clock="1440">+1 día</button><button class="btn soft sm" data-clock="reset">Hora real</button></div>
     ${groups.map(([t, list]) => `<p class="xs muted bold section">${t}</p>${list.map((a) => `<div class="row between" style="padding:6px 0;border-bottom:1px solid var(--linea)"><span class="small"><b>${esc(a.name)}</b><br><span class="muted xs">${esc(a.label)}</span></span><span class="row" style="gap:4px">${a.roles.includes('pro') ? `<button class="btn soft sm" data-login="${a.id}" data-mode="client">Cliente</button><button class="btn primary sm" data-login="${a.id}" data-mode="pro">Profesional</button>` : `<button class="btn primary sm" data-login="${a.id}">Entrar</button>`}</span></div>`).join('')}`).join('')}
-    <div class="row section"><button class="btn secondary grow" data-logout="1">Salir (invitada)</button><button class="btn ghost grow" data-reset="1" style="color:var(--rojo)">Restablecer demo</button></div>
-    <p class="xs muted" style="margin-top:8px">Código de acceso de prueba para cualquier contacto: <b>${esc(CONFIG.demo.code)}</b></p>`, { label: 'Cuentas de prueba' });
+    <div class="row section"><button class="btn secondary grow" data-logout="1">Salir</button><button class="btn ghost grow" data-reset="1" style="color:var(--rojo)">Volver a los datos iniciales</button></div>
+    <p class="xs muted" style="margin-top:8px">Código de acceso para cualquier contacto: <b>${esc(CONFIG.demo.code)}</b></p>`, { label: 'Cuentas de ejemplo' });
   p.el.addEventListener('click', async (e) => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.login) {
@@ -27,7 +27,7 @@ act('openDemo', async () => {
     } else if (b.dataset.clock) {
       try {
         const out = await api('/demo/clock', { method: 'POST', body: b.dataset.clock === 'reset' ? { reset: true } : { advanceMin: Number(b.dataset.clock) } });
-        S.offsetMs = out.offsetMs; p.close(); toast(`Reloj de demo: ${fmtStamp(out.now)}`); rerender();
+        S.offsetMs = out.offsetMs; p.close(); toast(`Reloj de pruebas: ${fmtStamp(out.now)}`); rerender();
       } catch (err) { toast(err.message); }
     } else if (b.dataset.logout) {
       try { await api('/auth/logout', { method: 'POST' }); } catch {}
@@ -38,7 +38,7 @@ act('openDemo', async () => {
       store.del('ch.token'); S.me = null; S.offsetMs = 0;
       SS.clear();
       const cfg = await api('/config'); S.demo = cfg.demo; S.offsetMs = cfg.demo?.offsetMs || 0;
-      p.close(); toast('Demo restablecida'); navigate('/', { replace: true });
+      p.close(); toast('Datos iniciales restablecidos'); navigate('/', { replace: true });
     }
   });
 });
@@ -47,7 +47,7 @@ act('openDemo', async () => {
 act('demoClock', async (el) => {
   try {
     const out = await api('/demo/clock', { method: 'POST', body: { visitId: el.dataset.id, phase: el.dataset.phase } });
-    S.offsetMs = out.offsetMs; toast(`Reloj de demo: ${fmtStamp(out.now)}`); rerender();
+    S.offsetMs = out.offsetMs; toast(`Reloj de pruebas: ${fmtStamp(out.now)}`); rerender();
   } catch (e) { toast(e.message); }
 });
 

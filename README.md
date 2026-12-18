@@ -1,8 +1,8 @@
-# Chachat · prototipo navegable
+# Chachat
 
-Aplicación web móvil (pensada primero para 390×844) para encontrar ayuda en casa en Madrid. Tiene dos lados en la misma cuenta: **cliente** y **profesional**, además de un panel de **soporte**. Todo funciona en local con **datos ficticios**: los pagos, las comprobaciones de identidad y los envíos de códigos son simulados.
+Aplicación web para encontrar ayuda en casa en Madrid y Pozuelo, pensada primero para el móvil (390×844) y adaptada a pantallas anchas (barra de navegación superior, resultados en tres columnas). Se puede instalar como app desde el navegador (manifiesto y service worker cuando se sirve por HTTPS). Tiene dos lados en la misma cuenta: **cliente** y **profesional**, además de un panel de **soporte**. Los perfiles son **de ejemplo**: personas, opiniones y valoraciones inventadas, marcadas así en el perfil y en los resultados. Los pagos, las comprobaciones de identidad y los envíos de códigos son simulados.
 
-> Entorno marcado en pantalla como **«Demo · Datos ficticios»**. No hay cobros reales, ni SMS, ni correos.
+> No hay cobros reales, ni SMS, ni correos. Los perfiles no tienen fotos: se muestran sus iniciales. Las profesionales pueden subir un retrato y hasta 6 fotos de sus trabajos (no hay vídeos).
 
 ## Puesta en marcha
 
@@ -14,7 +14,7 @@ PORT=4000 npm start  # otro puerto
 npm run reset        # restablece los datos de demostración (con el servidor parado)
 ```
 
-También puedes restablecer la demo desde la propia aplicación: barra superior **«Demo · Datos ficticios»** → botón de la cuenta → **Restablecer demo**.
+También puedes restablecer los datos desde la propia aplicación: **Cuenta → Cambiar a otra cuenta de ejemplo → Volver a los datos iniciales**.
 
 Los datos se guardan en `data/db.json` (no se versiona). Las fechas de la demo se calculan respecto al **próximo lunes**, así que el escenario siempre está en el futuro.
 
@@ -24,7 +24,7 @@ Los datos se guardan en `data/db.json` (no se versiona). Las fechas de la demo s
 
 ## Cuentas de prueba
 
-Pulsa el botón de la derecha en la barra **«Demo · Datos ficticios»** para abrir el selector de cuentas. Está fuera de la navegación normal y no existe en producción (`NODE_ENV=production`).
+En **Cuenta** pulsa «Entrar con una cuenta de ejemplo» (o «Cambiar a otra cuenta de ejemplo») para abrir el selector de cuentas. Está fuera de la navegación normal y no existe en producción (`NODE_ENV=production`).
 
 | Cuenta | Para qué sirve |
 |---|---|
@@ -32,13 +32,14 @@ Pulsa el botón de la derecha en la barra **«Demo · Datos ficticios»** para a
 | Jorge Ruiz (`jorge@ejemplo.test`) | Segundo cliente, para conflictos y accesos cruzados |
 | Nora Vidal (`nora@ejemplo.test`) | Cliente sin perfil profesional: sirve para crear uno (Prueba F) |
 | Equipo de soporte (`soporte@ejemplo.test`) | Panel de gestión |
-| Elena, Lucía, Ana, Diego, Sara, Inés, Carmen, Marta, Julia, Pilar, Tomás, Rosa (`<nombre>@ejemplo.test`) | Profesionales; se puede entrar en modo cliente o profesional |
+| Elena, Lucía, Ana, Diego, Sara, Inés, Carmen, Marta, Julia, Pilar, Tomás, Rosa (`<nombre>@ejemplo.test`) | Profesionales en Madrid centro; se puede entrar en modo cliente o profesional |
+| Lorena, Patricia, Gabriela, Yolanda, Silvia, Mercedes (Pozuelo y Somosaguas), Daniela, Nadia, Irina (Aravaca y Pozuelo Estación), Valentina, Camila (Carabanchel) | Perfiles de ejemplo de todo tipo: con muchas o ninguna reseña, valoraciones mixtas, solo fines de semana, solo mañanas, con plancha, con productos propios y mínimo de 3 h, identidad y cobros pendientes (Silvia) y perfil pausado (Valentina) |
 
 También puedes entrar por la pantalla normal de acceso con cualquier correo y el código **123456** (solo en la demo).
 
 **Tarjetas de prueba** al guardar un método de pago: `4242` correcta · `3155` requiere una comprobación adicional · `0002` rechazada · `1117` el proveedor tarda («Estamos comprobando el pago»).
 
-**Reloj de demo**: desde el selector de cuentas (+1 hora, +1 día) o, dentro de una visita, los botones «45 min antes / Hora de inicio / Hora de fin». El reloj solo avanza; «Hora real» lo devuelve al presente.
+**Reloj de pruebas**: desde el selector de cuentas (+1 hora, +1 día) o, dentro de una visita, los botones «45 min antes / Hora de inicio / Hora de fin». El reloj solo avanza; «Hora real» lo devuelve al presente.
 
 ## Recorrido rápido (Prueba A)
 
@@ -47,7 +48,7 @@ También puedes entrar por la pantalla normal de acceso con cualquier correo y e
 3. **Escribir** → «¿Podemos empezar por el baño?» → Enviar: te pide entrar; tras el código, el texto sigue ahí.
 4. **Solicitar visita** → Dónde → Revisar → **Enviar solicitud · 0 € ahora**.
 5. Selector de cuentas → **Ana · Profesional** → Solicitudes → **Aceptar**.
-6. Vuelve a **Marina**: la reserva aparece confirmada. Con Ana, abre la visita, usa el reloj de demo, **Empezar** y **He terminado**.
+6. Vuelve a **Marina**: la reserva aparece confirmada. Con Ana, abre la visita, usa el reloj de pruebas, **Empezar** y **He terminado**.
 7. Como Marina: **Confirmar y pagar 18 €** → **Ver recibo** (PDF «Recibo de prueba · Sin valor fiscal») → una única opinión.
 
 ## Pruebas

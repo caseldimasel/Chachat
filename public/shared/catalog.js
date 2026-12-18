@@ -13,6 +13,11 @@ export const ZONES = [
   { id: 'centro-mad', name: 'Centro', city: 'Madrid', kind: 'barrio', cps: ['28013'], lat: 40.4168, lng: -3.7038 },
   { id: 'centro-alc', name: 'Centro', city: 'Alcobendas', kind: 'barrio', cps: ['28100'], lat: 40.5410, lng: -3.6370 },
   { id: 'pozuelo', name: 'Pozuelo de Alarcón', city: 'Pozuelo de Alarcón', kind: 'municipio', cps: ['28223', '28224'], lat: 40.4350, lng: -3.8140 },
+  { id: 'pozuelo-estacion', name: 'Pozuelo Estación', city: 'Pozuelo de Alarcón', kind: 'barrio', cps: ['28224'], lat: 40.4465, lng: -3.7990 },
+  { id: 'somosaguas', name: 'Somosaguas', city: 'Pozuelo de Alarcón', kind: 'barrio', cps: ['28223'], lat: 40.4300, lng: -3.7890 },
+  { id: 'aravaca', name: 'Aravaca', city: 'Madrid', kind: 'barrio', cps: ['28023'], lat: 40.4560, lng: -3.7840 },
+  { id: 'majadahonda', name: 'Majadahonda', city: 'Majadahonda', kind: 'municipio', cps: ['28220', '28221', '28222'], lat: 40.4730, lng: -3.8720 },
+  { id: 'carabanchel', name: 'Carabanchel', city: 'Madrid', kind: 'barrio', cps: ['28025', '28019'], lat: 40.3830, lng: -3.7280 },
 ];
 
 export const zoneById = (id) => ZONES.find((z) => z.id === id);

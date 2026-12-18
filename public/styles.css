@@ -30,7 +30,7 @@
   --r-foto: 20px;
   --m: 20px;
   --tabbar-h: 64px;
-  --demo-h: 30px;
+  --demo-h: 0px;
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
   --shadow: none;
@@ -392,27 +392,62 @@ main:focus { outline: none; }
   .search-top { gap: 8px; }
 }
 
-/* ───────── Navegador de escritorio ─────────
-   En pantallas anchas la app queda en una columna móvil y a su izquierda un panel
-   de marca con accesos directos a las vistas y a las cuentas de prueba. */
-#desk { display: none; }
-@media (min-width: 960px) {
-  body.has-desk { background: var(--marca); }
-  body.has-desk #desk { display: flex; position: fixed; top: 0; bottom: 0; left: 0; width: calc(50vw - 215px); min-width: 380px; max-width: 620px; flex-direction: column; padding: 48px 40px 32px; color: #fff; overflow-y: auto; }
-  body.has-desk #app { margin: 24px 0 0 max(calc(50vw - 195px), 420px); max-width: 390px; min-height: calc(100vh - 24px); border-radius: 28px 28px 0 0; overflow: clip; box-shadow: 0 0 0 8px var(--tinta); }
-  body.has-desk #app.wide { max-width: 390px; }
-  body.has-desk .tabbar, body.has-desk .action-bar, body.has-desk .composer, body.has-desk .float-map, body.has-desk .toast { left: calc(max(calc(50vw - 195px), 420px) + 195px); max-width: 390px; }
-  body.has-desk .tabbar, body.has-desk .action-bar, body.has-desk .composer { box-shadow: 8px 0 0 var(--tinta), -8px 0 0 var(--tinta); }
-  body.has-desk .backdrop { left: max(calc(50vw - 195px), 420px); right: auto; width: 390px; top: 24px; border-radius: 28px 28px 0 0; overflow: hidden; }
-  body.has-desk .panel { max-height: 100%; }
-  #desk .firma { width: 260px; height: auto; }
-  #desk .claim { font-size: 44px; line-height: 50px; font-weight: 700; margin: 40px 0 12px; max-width: 12ch; }
-  #desk .sub { font-size: 16px; line-height: 22px; max-width: 42ch; }
-  #desk h2 { font-size: 14px; line-height: 20px; margin: 28px 0 8px; font-weight: 700; }
-  #desk nav { display: flex; flex-wrap: wrap; gap: 8px; }
-  #desk nav a, #desk nav button { color: #fff; background: rgba(255,255,255,.14); border: 0; border-radius: 999px; min-height: 40px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; font-size: 14px; cursor: pointer; }
-  #desk nav a:not([aria-current]):hover, #desk nav button:hover { background: rgba(255,255,255,.26); }
-  #desk nav [aria-current="page"] { background: #fff; color: var(--marca); font-weight: 700; }
-  #desk :focus-visible { outline-color: #fff; }
-  #desk .foot { margin-top: auto; padding-top: 32px; font-size: 13px; line-height: 18px; }
+/* ───────── Web en pantallas anchas ─────────
+   La misma app, como web: navegación arriba con el logotipo, contenido centrado,
+   resultados en rejilla, perfil en dos columnas y hojas inferiores como diálogos. */
+.tabbar .tb-brand { display: none; }
+.tabbar.desk-only { display: none; }
+@media (min-width: 900px) {
+  :root { --m: 24px; --top-h: 72px; }
+  body { background: var(--blanco); }
+  #app, #app.wide { max-width: none; margin: 0; }
+  .demo-bar { display: none; }
+  .tabbar, .tabbar.desk-only { top: 0; bottom: auto; left: 0; right: 0; transform: none; max-width: none !important; height: var(--top-h); display: flex; align-items: center; gap: 4px; padding: 0 max(24px, calc(50vw - 560px)); border-top: 0; border-bottom: 1px solid var(--linea); }
+  .tabbar .tb-brand { display: flex; align-items: center; margin-right: auto; min-height: 0; }
+  .tabbar a { flex-direction: row; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 999px; font-size: 15px; line-height: 20px; }
+  .tabbar a:not(.tb-brand):hover { background: var(--superficie); }
+  .tabbar .count { position: static; }
+  body:has(.tabbar) main { padding-top: var(--top-h); }
+  body:has(.tabbar) .appbar, body:has(.tabbar) .search-top { top: var(--top-h); }
+  main { max-width: 760px; margin: 0 auto; padding-bottom: 48px; }
+  main.with-action { padding-bottom: 140px; }
+  main.has-float { padding-bottom: 120px; }
+  .appbar { padding: 4px max(16px, calc(50vw - 380px)); }
+  .action-bar, .composer { max-width: 760px !important; left: 50%; border: 1px solid var(--linea); border-bottom: 0; border-radius: 20px 20px 0 0; }
+  .toast { bottom: 24px; }
+  .float-map { bottom: 28px; }
+  .backdrop { align-items: center; }
+  .panel { max-width: 520px; border-radius: 20px; padding-bottom: 24px; }
+  .panel .grab { display: none; }
+
+  /* Inicio */
+  main.home { max-width: none; }
+  main.home .hero { padding: 40px max(24px, calc(50vw - 380px)) 96px; }
+  main.home .hero h1 { font-size: 44px; line-height: 50px; }
+  main.home .hero .lead { font-size: 18px; line-height: 26px; }
+  main.home > :not(.hero) { max-width: 760px; margin-left: auto; margin-right: auto; }
+  main.home > .sheet { max-width: 712px; }
+  main.home .hero .top .brand-img { display: none; }
+
+  /* Resultados en rejilla */
+  main.results { max-width: 1160px; }
+  .search-top { max-width: 1160px; margin: 0 auto; }
+  main.results .count-row { padding-left: 24px; padding-right: 24px; }
+  main.results .pad > .pro-card { display: inline-block; vertical-align: top; width: calc((100% - 48px) / 3); margin: 0 24px 24px 0; }
+  main.results .pad > .pro-card:nth-of-type(3n) { margin-right: 0; }
+  main.results .pad > .pro-card + .pro-card { margin-top: 0; }
+  main.results section .pro-card { display: inline-block; vertical-align: top; width: calc((100% - 48px) / 3); margin: 0 24px 24px 0; }
+  main.results section .pro-card:nth-of-type(3n) { margin-right: 0; }
+  main.results section .pro-card + .pro-card { margin-top: 0; }
+  main.results .alt-row { display: inline-flex; width: calc((100% - 48px) / 3); margin-right: 24px; vertical-align: top; }
+
+  /* Perfil en dos columnas */
+  main.profile { max-width: 1160px; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 40px; align-items: start; padding-left: 24px; padding-right: 24px; }
+  main.profile > .profile-hero { position: sticky; top: 24px; margin: 24px 0 0; aspect-ratio: 4 / 5; }
+  main.profile > .pad { padding: 0; margin-top: 24px !important; }
+
+  /* Mapa a toda la anchura disponible */
+  main:has(.map-wrap) { max-width: none; }
+  .map-wrap { height: calc(100dvh - var(--top-h) - 56px); }
+  .map-card { left: auto; right: 24px; bottom: 24px; width: 380px; }
 }
