@@ -337,3 +337,7 @@ details.disc > .in { padding: 0 16px 16px; }
 .action-bar .btns:has(> :nth-child(3)) > .btn.primary { flex: 1 1 100%; order: -1; }
 .action-bar .btns:has(> :nth-child(3)) > .btn.secondary { flex: 1 1 0; }
 .action-bar .btns .btn { min-width: 0; }
+.seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.seg > * { flex: 0 0 auto; }
+@media (max-width: 340px) { .seg button, .seg a { padding: 0 10px; font-size: 14px; } }
+main:focus { outline: none; }

@@ -1398,6 +1398,7 @@ route('POST', '/api/continuity/:id/versions', (c) => {
   ct.agreements = {};
   ct.status = 'en_revision';
   ct.history.push({ status: 'nueva_version', at: c.now, by: role, note: `v${v}` });
+  sysMessage(c.db, c.now, ct.conversationId, `Nueva versión de la propuesta de condiciones (v${v}) · ${weeklyMinutes(terms) / 60} h semanales${c.body.comment ? ` · «${String(c.body.comment).slice(0, 120)}»` : ''}`);
   notify(c.db, c.now, role === 'client' ? ct.proUserId : ct.clientId, `Nueva versión (v${v}) de la propuesta de condiciones · ${weeklyMinutes(terms) / 60} h semanales`, `/continuidad/${ct.id}`, { kind: 'action', group: ct.id });
   return { continuity: contView(c.db, c.user, ct) };
 });
