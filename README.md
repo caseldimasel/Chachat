@@ -18,6 +18,16 @@ También puedes restablecer los datos desde la propia aplicación: **Cuenta → 
 
 Los datos se guardan en `data/db.json` (no se versiona). Las fechas de la demo se calculan respecto al **próximo lunes**, así que el escenario siempre está en el futuro.
 
+### Publicarla con HTTPS y dominio propio
+
+`node scripts/build-web.mjs` genera en `dist/` la versión sin servidor lista para cualquier hosting estático, con manifiesto y service worker (instalable como app y usable sin conexión). El flujo `.github/workflows/pages.yml` la publica en **GitHub Pages** en cada push:
+
+1. En GitHub: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+2. Dominio propio (opcional): crea la variable `CHACHAT_DOMAIN` (Settings → Secrets and variables → Actions → Variables) con el dominio, p. ej. `www.tudominio.es`, y en tu proveedor de DNS añade un registro `CNAME www → caseldimasel.github.io`. Para el dominio sin `www` se usan registros `A` a 185.199.108.153, 185.199.109.153, 185.199.110.153 y 185.199.111.153.
+3. Vuelve a lanzar el flujo (Actions → «Web en GitHub Pages» → Run workflow) y marca **Enforce HTTPS** en Settings → Pages cuando aparezca disponible.
+
+Cada visitante tiene sus propios datos en su navegador: nadie puede cambiar lo que ven los demás.
+
 ### Versión solo en el navegador
 
 `web/index.html` carga la misma aplicación sin servidor: la lógica de `server/api.js` se ejecuta en la página y los datos se guardan en el navegador (localStorage, o en memoria si no está disponible). Las rutas van en el fragmento (`#/buscar`), `confirm`/`prompt` se sustituyen por diálogos propios y los archivos (recibo PDF, borradores, adjuntos) se abren dentro de la página en lugar de descargarse. Se sirve publicando `web/index.html` como `index.html` junto a `public/` y los módulos de `server/` que no usan Node (`api`, `availability`, `seed`, `pdf`, `uid`, `bytes`). `npm run e2e:web` recorre las pruebas A y B en este modo.

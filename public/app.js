@@ -20,7 +20,9 @@ async function boot() {
 }
 boot();
 
-// App instalable: service worker en la versión con servidor (el marco de la versión sin servidor no los admite).
-if (!window.CHACHAT_LOCAL && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  navigator.serviceWorker.register('/sw.js').catch(() => {});
+// App instalable: service worker en la versión con servidor y en la web estática publicada (dist/).
+// La vista previa sin servidor dentro de un marco no los admite, por eso allí no se registra.
+const swUrl = !window.CHACHAT_LOCAL ? '/sw.js' : window.CHACHAT_PWA ? './sw.js' : null;
+if (swUrl && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register(swUrl).catch(() => {});
 }
