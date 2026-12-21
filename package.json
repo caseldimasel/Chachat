@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Chachat · prototipo navegable de servicios a domicilio (demo con datos ficticios)",
+  "description": "Chachat · limpieza del hogar con personas de confianza",
   "scripts": {
     "start": "node server/index.js",
     "reset": "node server/index.js --reset-only",

@@ -361,3 +361,31 @@ test('Horario de verano: misma hora de reloj antes y después del cambio', async
   assert.equal(a.min, 600); assert.equal(b.min, 600);
   assert.equal(localToMs('2027-04-02', 600) - localToMs('2027-03-26', 600), 7 * 86400000 - 3600000);
 });
+
+test('H · cambiar una sola visita de una serie (aceptado), cancelar con la política y volver a contratar', async () => {
+  const spec = { type: 'weekly', startDate: ref, weeks: 4, days: [2, 4], start: 600, dur: 120 };
+  const marina = await login('u_marina', 'client');
+  const req = (await request(marina, 'elena', spec)).request;
+  const el = await login('u_elena', 'pro');
+  await ok(el, 'POST', `/api/requests/${req.id}/accept`, { version: 1 });
+  let full = (await ok(marina, 'GET', `/api/requests/${req.id}`)).request;
+  assert.equal(full.visits.length, 8);
+  const [first, second, , , , , , last] = full.visits;
+  // Prueba 11: mover solo la segunda visita a las 11:00.
+  const ch = (await ok(marina, 'POST', '/api/changes', { visitIds: [second.id], start: 660 })).change;
+  await ok(el, 'POST', `/api/changes/${ch.id}/respond`, { accept: true });
+  full = (await ok(marina, 'GET', `/api/requests/${req.id}`)).request;
+  const moved = full.visits.find((v) => v.date === second.date);
+  assert.equal(moved.start, 660, 'la visita elegida cambia');
+  assert.ok(full.visits.filter((v) => v.date !== second.date).every((v) => v.start === 600), 'las demás no cambian');
+  // Prueba 12: cancelar la última con antelación (sin cargo) y la primera con menos de 24 h (50 %).
+  const early = await ok(marina, 'POST', `/api/requests/${req.id}/cancel-dates`, { visitIds: [last.id], reason: 'viaje' });
+  assert.equal(early.preview.feeCents, 0);
+  await clock({ visitId: first.id, phase: 'before' });
+  const late = await ok(marina, 'POST', `/api/requests/${req.id}/cancel-dates`, { visitIds: [first.id], preview: true });
+  assert.equal(late.preview.feeCents, 1600, '50 % de 32 € al cancelar con menos de 24 h');
+  // Prueba 18: volver a contratar a la misma persona (nueva solicitud con el mismo perfil).
+  const again = (await request(marina, 'elena', { type: 'once', date: addDays(ref, 21), start: 600, dur: 120 }, { key: 'repetir' })).request;
+  assert.equal(again.version.totalCents, 3200);
+  await ok(el, 'POST', `/api/requests/${again.id}/accept`, { version: 1 });
+});

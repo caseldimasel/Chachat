@@ -1,5 +1,14 @@
 # Chachat
 
+
+## Seguimiento del proyecto
+- [CONTINUAR.md](CONTINUAR.md): por dónde seguir (léelo primero)
+- [ESTADO-CHACHAT.md](ESTADO-CHACHAT.md): auditoría y estado de cada función
+- [PRUEBAS-REALIZADAS.md](PRUEBAS-REALIZADAS.md): las 24 pruebas con sus evidencias
+- [LANZAMIENTO.md](LANZAMIENTO.md): qué falta para recibir usuarios reales
+- [ARQUITECTURA.md](ARQUITECTURA.md) · [CONFIGURACION.md](CONFIGURACION.md) · [TAREAS-PENDIENTES.md](TAREAS-PENDIENTES.md) · [ERRORES-DETECTADOS.md](ERRORES-DETECTADOS.md)
+- [docs/WEBEL-ANALISIS.md](docs/WEBEL-ANALISIS.md): comparación con la referencia pública
+
 Aplicación web para encontrar ayuda en casa en Madrid y Pozuelo, pensada primero para el móvil (390×844) y adaptada a pantallas anchas (barra de navegación superior, resultados en tres columnas). Se puede instalar como app desde el navegador (manifiesto y service worker cuando se sirve por HTTPS). Tiene dos lados en la misma cuenta: **cliente** y **profesional**, además de un panel de **soporte**. Los perfiles son **de ejemplo**: personas, opiniones y valoraciones inventadas, marcadas así en el perfil y en los resultados. Los pagos, las comprobaciones de identidad y los envíos de códigos son simulados.
 
 > No hay cobros reales, ni SMS, ni correos. Los perfiles no tienen fotos: se muestran sus iniciales. Las profesionales pueden subir un retrato y hasta 6 fotos de sus trabajos (no hay vídeos).

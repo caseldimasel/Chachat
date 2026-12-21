@@ -1,0 +1,49 @@
+# Pruebas realizadas
+
+Todas las pruebas de esta lista **se han ejecutado de verdad** contra el servidor HTTP real con una base de datos temporal (`npm test`), o en un navegador Chromium (`node scripts/e2e.mjs`). Ninguna se ha dado por buena solo con leer el código.
+
+- Salida completa de la última ejecución: [`docs/evidencias/npm-test.txt`](docs/evidencias/npm-test.txt). Resultado: **26 de 26 correctas** (21/12/2026).
+- Recorrido en el navegador: **18 de 18** con servidor (`--capturas`) y **18 de 18** en la versión web sin servidor (`--web`). Capturas en `docs/capturas/`.
+- Sin desbordamiento horizontal a 320, 360, 390 y 430 px, y con el teclado abierto (Enviar sigue visible): pasos del e2e.
+
+## Las 24 pruebas obligatorias
+
+| # | Prueba | Resultado | Dónde |
+|---|---|---|---|
+| 1 | Registro de cliente con verificación y acceso | ✅ Con cuenta nueva y código real de un solo uso | `plataforma` P1 |
+| 2 | Registro de profesional, perfil, tarifa y publicación | ✅ Cuenta nueva por teléfono. La cuenta de cobro es **simulada** (falta Stripe) | P2 |
+| 3 | La clienta encuentra a la nueva profesional desde otro navegador | ✅ Sin sesión y con otra cuenta | P3 |
+| 4 | Conversación: la profesional recibe el mensaje | ✅ Mensaje sin leer en su bandeja | P4–P5 |
+| 5 | La profesional responde y envía una propuesta | ✅ | P4–P5 |
+| 6 | Visita de 1 h a 18 €/h = 18 € sin gastos | ✅ 1800 céntimos | P4–P5, P6, escenario A |
+| 7 | Aceptar y que las dos agendas se actualicen | ✅ | P6–P7 |
+| 8 | Martes y jueves, 2 h, 4 semanas, 16 €/h → 8 visitas, 16 h, 32 €, 64 €/semana, 256 € | ✅ | escenario B, e2e B1 |
+| 9 | Solo puede 7 de 8 → identifica la fecha y ofrece una alternativa | ✅ «7 de 8 fechas», alternativa a las 11:00 | escenario B, e2e B2–B3 |
+| 10 | Dos clientes, el mismo horario: solo uno lo consigue | ✅ 200 / 409 | escenario E, P10 |
+| 11 | Cambiar una visita sin tocar las demás | ✅ | escenario H |
+| 12 | Cancelar con la política (gratis con antelación; 50 % con menos de 24 h) | ✅ 0 € y 16 € | escenario H |
+| 13 | Ampliación de 30 min: 32 → 40 € si se acepta y 32 € si se rechaza | ✅ (y no se ofrece si choca con otra visita) | escenario D |
+| 14 | Pago en el entorno de pruebas del proveedor | ⚠️ Solo con el **proveedor simulado** (retención, cobro, fallo, requiere acción). Stripe en modo de pruebas: **no ejecutado**, falta la clave | escenarios A, E2 |
+| 15 | Corte de conexión durante el pago: sin cobro duplicado | ✅ Con el simulado: claves idempotentes y eventos repetidos del proveedor | escenario E (Stripe: claves idempotentes en `tests/stripe.test.js`) |
+| 16 | Servicio completado con justificante | ✅ PDF «Recibo de prueba · Sin valor fiscal» | escenario A |
+| 17 | Valoración que actualiza la reputación | ✅ Una por visita | escenario A |
+| 18 | Volver a contratar a la misma persona | ✅ | escenario H |
+| 19 | Pausar el perfil: deja de salir en las búsquedas | ✅ Y vuelve al reactivarlo | P19 |
+| 20 | Recuperar el acceso desde otro dispositivo | ✅ Dos sesiones y cierre remoto de la antigua | P20 |
+| 21 | Acceso a información privada de otra cuenta, denegado | ✅ 403/404/401 | P21 |
+| 22 | Incidencia gestionada desde el panel | ✅ Con roles: finanzas no puede, administración sí | P22 |
+| 23 | Distintos dispositivos y tamaños | ✅ 320–430 px, teclado y escritorio (capturas) | e2e |
+| 24 | Reiniciar el servidor y que todo siga ahí | ✅ Incluida la sesión | P24 |
+
+## Otras pruebas
+- Producción: base vacía, sin rutas de demo y sin código universal; sin proveedor de envío, el registro responde 503 y lo explica (`tests/produccion.test.js`).
+- Stripe sin red: codificación de parámetros, firma de webhooks (válida, falsa, caducada, cuerpo manipulado), clave idempotente y rechazo de claves reales fuera de producción (`tests/stripe.test.js`).
+- Chat: detección de teléfonos (también escritos con palabras o con prefijo +34), correos («arroba … punto»), enlaces, y sin falsos positivos con metros, fechas o códigos postales (comprobación manual registrada en la sesión).
+- Contraseñas y tokens: el código y el token no aparecen en claro en la base (P1).
+
+## Pendiente de probar
+- Envío real de correo y SMS (faltan las claves).
+- Stripe en modo de pruebas de principio a fin (falta la clave y conectar el flujo).
+- Imagen Docker (no hay Docker en el entorno de desarrollo).
+- Notificaciones push.
+- Cambio de contacto y respuesta a opiniones: sin prueba automática.
