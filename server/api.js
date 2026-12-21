@@ -1275,6 +1275,22 @@ function proEconomics(db, r, v) {
     firstVisit: first ? { service: first.service, commission: first.commission, acquisition: first.acquisition, commissionTax: first.commissionTax, proReceives: first.proReceives } : null,
   };
 }
+// Trayecto desde la casa anterior de ese día (si la hay) hasta esta solicitud. Estimación por zonas.
+function travelInfo(db, p, r, slot) {
+  const prev = busyFor(db, p.id, slot.date, { holds: false, excludeVisitIds: db.visits.filter((x) => x.requestId === r.id).map((x) => x.id) }).filter((b) => b.end <= slot.start).at(-1);
+  if (!prev) return null;
+  const g = gapNeeded(p, prev.zoneId, r.zoneId);
+  return { prevEnd: prev.end, travelMin: g.travel, neededMin: g.minutes, estimated: g.estimated, freeMin: slot.start - prev.end };
+}
+// Si no da tiempo a llegar, la primera hora que sí encaja (en pasos de 15 min, el mismo día).
+function suggestFor(db, p, r, x, now) {
+  if (x.ok) return null;
+  const t = x.reasons.find((y) => y.code === 'travel');
+  if (!t) return null;
+  const start = Math.ceil(t.earliest / 15) * 15;
+  const chk = checkSlot(db, p, { date: x.date, start, dur: x.dur }, { now, tasks: r.tasks, zoneId: r.zoneId, ignoreNotice: true, excludeVisitIds: db.visits.filter((v) => v.requestId === r.id).map((v) => v.id) });
+  return chk.ok ? { start, text: `Tu visita anterior termina a las ${fmtTime(t.prevEnd)} y necesitas unos ${t.travelMin} min para llegar. Podrías empezar a partir de las ${fmtTime(start)}.` } : { start: null, text: `Tu visita anterior termina a las ${fmtTime(t.prevEnd)} y necesitas unos ${t.travelMin} min para llegar. Ese día no te queda otro hueco de esta duración.` };
+}
 function visitLite(db, v, role) {
   const pay = v.paymentId ? db.payments.find((p) => p.id === v.paymentId) : null;
   return { id: v.id, date: v.date, start: v.start, dur: v.dur, status: v.status, totalCents: v.breakdown.total, serviceCents: v.breakdown.service, proCents: role === 'client' ? undefined : v.breakdown.proReceives, payment: pay ? { id: pay.id, status: pay.status, checking: pay.checking, receiptId: pay.receiptId || null, authorizedCents: pay.authorizedCents, capturedCents: pay.capturedCents, refundedCents: pay.refundedCents } : null, pendingChange: db.changes.find((ch) => ch.visitIds.includes(v.id) && ch.status === 'pendiente')?.id || null, cancel: v.cancel || null };
@@ -1378,7 +1394,7 @@ route('GET', '/api/requests/:id', (c) => {
   const upcoming = c.db.visits.filter((x) => x.requestId === r.id && ACTIVE_VISIT.has(x.status)).sort((a, b) => localToMs(a.date, a.start) - localToMs(b.date, b.start));
   const nextUnpaid = upcoming.find((x) => !x.paymentId || ['pendiente', 'anulado'].includes(c.db.payments.find((pp) => pp.id === x.paymentId)?.status));
   return {
-    request: s, conflicts: s.role === 'pro' ? conflicts.map((x) => ({ date: x.date, start: x.start, dur: x.dur, ok: x.ok, reasons: x.reasons.map((y) => y.text) })) : undefined,
+    request: s, conflicts: s.role === 'pro' ? conflicts.map((x) => ({ date: x.date, start: x.start, dur: x.dur, ok: x.ok, reasons: x.reasons.map((y) => y.text), travel: travelInfo(c.db, p, r, x), suggest: suggestFor(c.db, p, r, x, c.now) })) : undefined,
     home: r.homeId ? homeView(c.db, u, r.homeId, c.now) : null, payments: payments.map(payView), changes, alternatives,
     review: { eligible: !!reviewKey && !reviewed && s.role === 'client' && (r.kind === 'series' || captured), done: !!reviewed, reviewId: reviewed?.id, rule: 'Una opinión por visita puntual y una por bloque recurrente con al menos una visita completada.' },
     profile: publicProfile(c.db, p), payMethod: s.role === 'client' ? c.db.payMethods.find((m) => m.id === r.payMethodId) || null : undefined,
@@ -1993,7 +2009,7 @@ route('PUT', '/api/pro/profile', (c) => {
   if (b.areas) for (const a of b.areas) if (!zoneById(a)) fail(400, 'Zona no válida', { field: 'areas' });
   if (b.transport != null && !TRANSPORTS.some((t) => t.id === b.transport)) fail(400, 'Elige cómo te desplazas', { field: 'transport' });
   for (const [k, lo, hi] of [['travelMarginMin', 0, 60], ['maxMinutesDay', 60, 16 * 60], ['maxMinutesWeek', 60, 80 * 60]]) {
-    if (b[k] === null || b[k] === '' || b[k] === 0) next[k] = null;
+    if (b[k] === null || b[k] === '' || (b[k] === 0 && k !== 'travelMarginMin')) next[k] = null;
     else if (b[k] != null) { const n = Number(b[k]); if (!(n >= lo && n <= hi)) fail(400, 'Revisa los límites de horas', { field: k }); next[k] = n; }
   }
   if (next.acceptsSingle === false && next.acceptsSeries === false) fail(400, 'Acepta al menos visitas puntuales o visitas periódicas', { field: 'acceptsSingle' });
@@ -2157,7 +2173,7 @@ function cleanHome(b, prev = {}) {
   const txt = (k, max) => String(b[k] ?? prev[k] ?? '').slice(0, max);
   const shared = { ...(prev.shared || {}), ...(b.shared || {}) };
   for (const k of Object.keys(shared)) if (!['pets', 'products', 'notes'].includes(k)) delete shared[k]; else shared[k] = String(shared[k] || '').slice(0, 300);
-  return { kind, name, zoneId: kind === 'personal' ? null : zoneId, contactName: txt('contactName', 60), priceCents: kind === 'personal' ? null : priceCents, priceKind, tasks, notesPrivate: txt('notesPrivate', 1000), shared, schedule: cleanSchedule(b.schedule ?? prev.schedule) };
+  return { kind, name, zoneId: kind === 'personal' ? null : zoneId, contactName: txt('contactName', 60), address: kind === 'personal' ? '' : txt('address', 120), priceCents: kind === 'personal' ? null : priceCents, priceKind, tasks, notesPrivate: txt('notesPrivate', 1000), shared, schedule: cleanSchedule(b.schedule ?? prev.schedule) };
 }
 function homeOf(c) {
   const p = needPro(c);
@@ -2296,7 +2312,8 @@ function dayPlan(db, p, date, now) {
   let prev = null;
   for (const it of items) {
     const done = date < nowP.date || (date === nowP.date && it.end <= nowP.min) || ['completada', 'pendiente_cierre', 'no_realizada'].includes(it.status);
-    it.state = it.status === 'en_curso' ? 'en_curso' : done ? 'hecha' : 'pendiente';
+    const now_ = date === nowP.date && it.start <= nowP.min && nowP.min < it.end;
+    it.state = it.status === 'en_curso' ? 'en_curso' : done ? 'hecha' : now_ && it.kind !== 'chachat' ? 'ahora' : 'pendiente';
     if (prev && it.kind !== 'bloqueo' && it.kind !== 'personal') {
       const gap = gapNeeded(p, prev.zoneId, it.zoneId);
       const free = it.start - prev.end;

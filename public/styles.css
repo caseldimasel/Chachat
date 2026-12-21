@@ -833,3 +833,35 @@ html.hso-lock, html.hso-lock body { overflow: hidden; }
 /* Cambio de modo en Cuenta */
 .mode-switch .option { align-items: center; }
 .stack-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+
+/* ── Agenda de quien trabaja en varias casas ── */
+.timeline-day { margin-top: 8px; }
+.tl-item { background: var(--blanco); border: 1px solid var(--linea); border-radius: var(--r); padding: 12px; margin-top: 6px; }
+.tl-item.next { border: 2px solid var(--marca); }
+.tl-item.done { opacity: .62; }
+.tl-item.personal { background: var(--superficie); border-style: dashed; }
+.tl-flag { color: var(--marca); display: flex; gap: 4px; align-items: center; margin-bottom: 4px; }
+.tl-gap { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--apoyo); padding: 6px 4px 0 14px; border-left: 2px dotted var(--linea); margin-left: 12px; min-height: 30px; }
+.tl-gap.warn { color: var(--tinta); border-left-color: var(--marca); }
+.alert-card { display: flex; gap: 10px; align-items: center; }
+.week-strip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.strip-day { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0; border-radius: 12px; text-decoration: none; color: var(--tinta); background: var(--superficie); min-height: 64px; }
+.strip-day.today b { text-decoration: underline; text-underline-offset: 3px; }
+.strip-day.sel { background: var(--marca); color: #fff; }
+.strip-day .xs { display: inline-flex; align-items: center; gap: 2px; }
+i.pend { font-style: normal; font-weight: 700; border: 1px dashed currentColor; border-radius: 999px; padding: 0 5px; font-size: 11px; line-height: 15px; }
+.month-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.month-grid .h { text-align: center; }
+.month-day { min-height: 58px; padding: 4px 0; border-radius: 10px; background: var(--superficie); text-decoration: none; color: var(--tinta); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 14px; min-height: 44px; }
+.month-day.idle { background: var(--blanco); color: var(--apoyo); }
+.month-day.has { background: var(--blanco); border: 1.5px solid var(--marca); }
+.month-day.today b { text-decoration: underline; text-underline-offset: 3px; }
+.month-day .cnt { font-size: 12px; font-weight: 700; color: var(--marca); }
+.month-day .marks { display: inline-flex; gap: 2px; align-items: center; min-height: 14px; }
+.month-day .marks .ic, .month-day .marks svg { width: 12px; height: 12px; }
+.list-row { padding: 6px 0; border-bottom: 1px solid var(--linea); min-height: 48px; }
+.list-row.hl { background: var(--superficie); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.chip-opt { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--linea); border-radius: 999px; padding: 0 12px; min-height: 44px; cursor: pointer; font-size: 15px; }
+.chip-opt:has(input:checked) { border-color: var(--marca); background: var(--superficie); font-weight: 700; }
+fieldset.field { border: 0; padding: 0; margin: 12px 0 0; }

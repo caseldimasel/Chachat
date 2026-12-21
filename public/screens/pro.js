@@ -3,6 +3,7 @@ import { route, act, api, navigate, rerender, S, store, esc, icon, logo, avatar,
 import { CONFIG } from '../shared/config.js';
 import { ZONES, zoneById, TASKS, taskById, tasksPhrase, LANGUAGES } from '../shared/catalog.js';
 import { visitBreakdown } from '../shared/money.js';
+import { TRANSPORTS } from '../shared/agenda.js';
 import { fmtTime, fmtSlot, fmtDayNum, durLabel, durShort, daysLabel, addDays, weekday, localParts, fmtDateLong, fmtDateShort, fmtStamp, cap, DAY_INITIALS, dayNameByIdx, dayShortByIdx, mondayOf, localToMs, parseTime } from '../shared/time.js';
 import { bookingDetail, changePanel, cancelPanel } from './booking.js';
 import { draft, saveDraft, todayStr, refMonday, proCard, personCard } from './search.js';
@@ -31,7 +32,7 @@ async function saveProfile(patch, { next } = {}) {
     return r;
   } catch (e) {
     const box = document.getElementById('formErr');
-    if (box) box.innerHTML = `<div class="note bad" role="alert" style="margin-top:12px">${icon('alert')}<div>${esc(e.message)}${e.data.conflicts ? `<ul class="small">${e.data.conflicts.map((v) => `<li><a href="/visitas/${v.id}">${esc(fmtSlot(v))}</a></li>`).join('')}</ul>` : ''}</div></div>`;
+    if (box) box.innerHTML = `<div class="note ${e.data.code === 'affected_visits' ? 'warn' : 'bad'}" role="alert" style="margin-top:12px">${icon('alert')}<div>${esc(e.message)}${e.data.conflicts ? `<ul class="small">${e.data.conflicts.map((v) => `<li><a href="/visitas/${v.id}">${esc(fmtSlot(v))}${v.clientName ? ` · ${esc(v.clientName)}` : ''}</a></li>`).join('')}</ul>` : ''}${e.data.code === 'affected_visits' ? `<p class="small">No cancelamos ninguna. Puedes proponer otra hora desde cada visita o hablarlo por chat.</p><button type="button" class="btn secondary sm" style="margin-top:8px" data-act="saveAvail" data-keep="1">Guardar igualmente</button>` : ''}</div></div>`;
     if (e.data.field) { const f = document.querySelector(`[name="${e.data.field}"]`); f?.setAttribute('aria-invalid', 'true'); f?.focus(); }
     else toast(e.message);
     throw e;
@@ -142,7 +143,8 @@ route('/profesional/tarifas', async () => {
     <div class="note section">${icon('info')}<div><b>Si te piden varias tareas en la misma visita</b><p class="small" style="margin:4px 0 0">Cada hora se cobra una sola vez, a la tarifa más alta de las tareas pedidas. Nunca se suman las tarifas: dos tareas en la misma hora no cuestan el doble.</p></div></div>
     <label class="field"><span class="lbl">Duración mínima por visita</span><select class="input" name="minDurationMin">${[60, 90, 120, 180].map((v) => `<option value="${v}" ${p.minDurationMin === v ? 'selected' : ''}>${durLabel(v)}</option>`).join('')}</select></label>
     <label class="check"><input type="checkbox" name="acceptsOneHour" ${p.acceptsOneHour ? 'checked' : ''}/> Acepto visitas de una hora</label>
-    <label class="check"><input type="checkbox" name="acceptsSeries" ${p.acceptsSeries ? 'checked' : ''}/> Acepto reservas periódicas</label>
+    <label class="check"><input type="checkbox" name="acceptsSingle" ${p.acceptsSingle !== false ? 'checked' : ''}/> Acepto visitas sueltas</label>
+    <label class="check"><input type="checkbox" name="acceptsSeries" ${p.acceptsSeries ? 'checked' : ''}/> Acepto visitas que se repiten</label>
     <label class="check"><input type="checkbox" name="acceptsStable" ${p.acceptsStable ? 'checked' : ''}/> Me interesan propuestas estables</label>
     <label class="check"><input type="checkbox" name="petsOk" ${p.petsOk ? 'checked' : ''}/> Acepto casas con mascotas</label>
     <div class="note info section" aria-live="polite" id="simBox">${icon('euro')}<div>Si trabajas dos horas a <b class="num">${money(sim.rateCents)}/h</b>, el cliente paga <b class="num">${money(sim.total)}</b> y recibirás <b class="num">${money(sim.proReceives)}</b>. Estimación con la comisión de tu nivel para clientes que repiten. <a href="/profesional/calculadora">Ver el cálculo completo</a>.</div></div>
@@ -161,7 +163,7 @@ act('saveRates', async (f) => {
   const fd = new FormData(f);
   const services = fd.getAll('svc').map((id) => ({ taskId: id, rateCents: Math.round(Number(fd.get(`rate_${id}`)) * 100), minDurationMin: Number(fd.get(`min_${id}`)) || 0, materials: fd.get(`mat_${id}`), supplementCents: Math.round(Number(fd.get(`supp_${id}`) || 0) * 100), limits: fd.get(`lim_${id}`) || '' }));
   const anyPro = services.some((s) => s.materials === 'profesional');
-  await saveProfile({ services, minDurationMin: Number(fd.get('minDurationMin')), acceptsOneHour: !!fd.get('acceptsOneHour'), acceptsSeries: !!fd.get('acceptsSeries'), acceptsStable: !!fd.get('acceptsStable'), petsOk: !!fd.get('petsOk'), products: anyPro ? 'profesional' : 'cliente', draftStep: 'zonas' }, { next: nextStepOf('/profesional/tarifas') }).catch(() => {});
+  await saveProfile({ services, minDurationMin: Number(fd.get('minDurationMin')), acceptsOneHour: !!fd.get('acceptsOneHour'), acceptsSingle: !!fd.get('acceptsSingle'), acceptsSeries: !!fd.get('acceptsSeries'), acceptsStable: !!fd.get('acceptsStable'), petsOk: !!fd.get('petsOk'), products: anyPro ? 'profesional' : 'cliente', draftStep: 'zonas' }, { next: nextStepOf('/profesional/tarifas') }).catch(() => {});
 });
 
 // ───────── 29 · Área de trabajo ─────────
@@ -174,7 +176,9 @@ route('/profesional/zonas', async () => {
     <p class="muted small">Elige barrios o municipios. Usamos su punto público de referencia: nunca te pediremos tu dirección para situarte en el mapa.</p>
     <fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">Zonas donde trabajas</legend>${ZONES.map((z) => `<label class="check" style="min-height:44px;padding:4px 0"><input type="checkbox" name="areas" value="${z.id}" ${p.areas.includes(z.id) ? 'checked' : ''} data-change="zonesLive"/> ${esc(z.name)} <span class="small muted">· ${esc(z.city)}</span></label>`).join('')}</fieldset>
     <label class="field"><span class="lbl">Radio alrededor de esos puntos públicos</span><select class="input" name="radiusKm" data-change="zonesLive">${[1, 2, 3, 5].map((v) => `<option value="${v}" ${p.radiusKm === v ? 'selected' : ''}>${v} km</option>`).join('')}</select><span class="hint">Si tus zonas se solapan, se aplica una única tarifa: la de tu perfil.</span></label>
-    <label class="field"><span class="lbl">Margen de desplazamiento entre visitas</span><select class="input" name="bufferMin">${[15, 30, 45, 60].map((v) => `<option value="${v}" ${p.bufferMin === v ? 'selected' : ''}>${v} min</option>`).join('')}</select><span class="hint">No aceptaremos visitas que no te dejen este tiempo entre casas.</span></label>
+    <fieldset class="field"><legend class="lbl">¿Cómo te mueves entre casas?</legend><div class="chips">${TRANSPORTS.map((t) => `<label class="chip-opt"><input type="radio" name="transport" value="${t.id}" ${(p.transport || 'publico') === t.id ? 'checked' : ''}/> ${esc(t.label)}</label>`).join('')}</div><span class="hint">Con esto estimamos cuánto tardas de una casa a otra según la zona. No usamos tu ubicación.</span></fieldset>
+    <label class="field"><span class="lbl">Margen extra por si hay retrasos</span><select class="input" name="travelMarginMin">${[0, 5, 10, 15, 20, 30].map((v) => `<option value="${v}" ${(p.travelMarginMin ?? 10) === v ? 'selected' : ''}>${v ? `${v} min` : 'Sin margen'}</option>`).join('')}</select></label>
+    <label class="field"><span class="lbl">Tiempo mínimo entre dos visitas</span><select class="input" name="bufferMin">${[0, 15, 30, 45, 60].map((v) => `<option value="${v}" ${p.bufferMin === v ? 'selected' : ''}>${v ? `${v} min` : 'Solo el trayecto'}</option>`).join('')}</select><span class="hint">Aunque dos casas estén cerca, nunca te pediremos visitas más juntas que esto.</span></label>
     <div class="card section" id="zonePrev" aria-live="polite">${zonePreview(p.areas, p.radiusKm)}</div>
     <div id="formErr"></div></form>`;
   return { title: 'Área de trabajo', body, actionBar: `<div class="btns"><button class="btn primary" data-act="submitForm">Guardar y continuar</button></div>` };
@@ -187,7 +191,7 @@ act('zonesLive', () => { const fd = new FormData(document.querySelector('main fo
 act('saveZones', async (f) => {
   const fd = new FormData(f);
   if (!fd.getAll('areas').length) return toast('Elige al menos una zona');
-  await saveProfile({ areas: fd.getAll('areas'), radiusKm: Number(fd.get('radiusKm')), bufferMin: Number(fd.get('bufferMin')), draftStep: 'disponibilidad' }, { next: nextStepOf('/profesional/zonas') }).catch(() => {});
+  await saveProfile({ areas: fd.getAll('areas'), radiusKm: Number(fd.get('radiusKm')), bufferMin: Number(fd.get('bufferMin')), transport: fd.get('transport'), travelMarginMin: Number(fd.get('travelMarginMin')), draftStep: 'disponibilidad' }, { next: nextStepOf('/profesional/zonas') }).catch(() => {});
 });
 
 // ───────── 30 · Disponibilidad ─────────
@@ -211,7 +215,9 @@ route('/profesional/disponibilidad', async () => {
     <h2 class="h3">¿Qué días puedes trabajar?</h2><p class="muted small" style="margin-top:4px">Marca los días y las horas en las que puedes ir a casas. Por ejemplo: lunes a viernes · 09:00–14:00 y 16:00–19:00.</p>${dayRows}
     <div class="section"><h2 class="h3">Excepciones y vacaciones</h2>${ex.map((e, i) => `<div class="row between" style="padding:6px 0;border-bottom:1px solid var(--linea)"><span class="small">${esc(cap(fmtDateLong(e.date)))}: ${e.windows.length ? e.windows.map(([a, b]) => `${fmtTime(a)}–${fmtTime(b)}`).join(' y ') : 'no disponible'}</span><button type="button" class="icon-btn" data-act="exDel" data-i="${i}" aria-label="Quitar excepción">${icon('close')}</button></div>`).join('') || '<p class="small muted">Sin excepciones.</p>'}
       <form class="card flat" style="margin-top:8px" data-submit="exAdd"><div class="row wrap" style="gap:8px"><label class="field grow" style="margin-top:0"><span class="lbl small">Desde</span><input class="input" type="date" name="from" min="${todayStr()}" required/></label><label class="field grow" style="margin-top:0"><span class="lbl small">Hasta (opcional)</span><input class="input" type="date" name="to"/></label></div><label class="check"><input type="checkbox" name="partial"/> Solo cambia el horario ese día</label><div class="row" style="gap:8px"><label class="field grow" style="margin-top:0"><span class="lbl small">De</span><select class="input" name="a">${opts(660)}</select></label><label class="field grow" style="margin-top:0"><span class="lbl small">A</span><select class="input" name="b">${opts(840)}</select></label></div><button class="btn secondary block" style="margin-top:8px">Añadir excepción</button></form></div>
-    <div class="row wrap section" style="gap:8px"><label class="field grow" style="margin-top:0"><span class="lbl">Antelación mínima</span><select class="input" id="notice">${[2, 12, 24, 48].map((h) => `<option value="${h}" ${p.minNoticeHours === h ? 'selected' : ''}>${h} h</option>`).join('')}</select></label><label class="field grow" style="margin-top:0"><span class="lbl">Tiempo entre domicilios</span><select class="input" id="buffer">${[15, 30, 45, 60].map((v) => `<option value="${v}" ${p.bufferMin === v ? 'selected' : ''}>${v} min</option>`).join('')}</select></label></div>
+    <div class="row wrap section" style="gap:8px"><label class="field grow" style="margin-top:0"><span class="lbl">Antelación mínima</span><select class="input" id="notice">${[2, 12, 24, 48].map((h) => `<option value="${h}" ${p.minNoticeHours === h ? 'selected' : ''}>${h} h</option>`).join('')}</select></label></div>
+    <div class="row wrap" style="gap:8px;margin-top:8px"><label class="field grow" style="margin-top:0"><span class="lbl">Máximo de horas al día</span><select class="input" id="maxDay"><option value="">Sin límite</option>${[2, 3, 4, 5, 6, 7, 8, 9, 10].map((h) => `<option value="${h * 60}" ${p.maxMinutesDay === h * 60 ? 'selected' : ''}>${h} h</option>`).join('')}</select></label><label class="field grow" style="margin-top:0"><span class="lbl">Máximo a la semana</span><select class="input" id="maxWeek"><option value="">Sin límite</option>${[10, 15, 20, 25, 30, 35, 40].map((h) => `<option value="${h * 60}" ${p.maxMinutesWeek === h * 60 ? 'selected' : ''}>${h} h</option>`).join('')}</select></label></div>
+    <p class="xs muted" style="margin-top:4px">Cuentan las visitas de Chachat y las casas que añades tú. El tiempo entre casas se ajusta en <a href="/profesional/zonas">Zonas y desplazamientos</a>.</p>
     <div class="card section"><p class="xs muted bold">Así verán tus franjas las próximas dos semanas</p><ul style="list-style:none;padding:0;margin:6px 0 0">${preview.join('') || '<li class="small muted">Sin franjas publicadas.</li>'}</ul></div>
     <div id="formErr"></div></div>`;
   return { title: 'Disponibilidad', body, actionBar: `<div class="btns"><button class="btn primary" data-act="saveAvail">Guardar y continuar</button></div>` };
@@ -235,7 +241,8 @@ act('saveAvail', async (el) => {
   const wk = await wkGet(); const ex = await exGet();
   for (const [d, wins] of Object.entries(wk)) for (const [a, b] of wins) if (b <= a) return toast(`${cap(dayNameByIdx(Number(d)))}: el final debe ser posterior al inicio`);
   try {
-    await saveProfile({ weekly: wk, exceptions: ex, minNoticeHours: Number(document.getElementById('notice').value), bufferMin: Number(document.getElementById('buffer').value), draftStep: 'publicar' });
+    const mx = (id) => document.getElementById(id).value ? Number(document.getElementById(id).value) : null;
+    await saveProfile({ weekly: wk, exceptions: ex, minNoticeHours: Number(document.getElementById('notice').value), maxMinutesDay: mx('maxDay'), maxMinutesWeek: mx('maxWeek'), keepAffected: el.dataset.keep === '1', draftStep: 'publicar' });
     store.sdel('ch.weekEdit'); store.sdel('ch.exEdit');
     navigate(nextStepOf('/profesional/disponibilidad'));
   } catch {}
@@ -269,33 +276,6 @@ act('publishPro', async () => { try { await api('/pro/publish', { method: 'POST'
 act('pausePro', async () => { if (!await confirmDlg('¿Pausar tu perfil? Dejarás de aparecer en búsquedas nuevas. Tus visitas confirmadas se mantienen.')) return; const r = await api('/pro/pause', { method: 'POST' }); toast(`Perfil pausado. Mantienes ${r.keptVisits} visitas confirmadas.`); rerender(); });
 act('resumePro', async () => { try { await api('/pro/pause', { method: 'POST', body: { resume: true } }); toast('Perfil reactivado'); rerender(); } catch (e) { toast(e.message); } });
 
-// ───────── 32 · Hoy ─────────
-route('/profesional/hoy', async () => {
-  if (!needLogin('Entra como profesional')) return { body: '' };
-  const m = await myProfile();
-  if (!m) { navigate('/profesional', { replace: true }); return { body: '' }; }
-  if (S.me.activeMode !== 'pro') { try { S.me = (await api('/me/mode', { method: 'POST', body: { mode: 'pro' } })).user; } catch {} }
-  const t = await api('/pro/today');
-  const n = t.next;
-  let nextCard = '';
-  if (n) {
-    const mins = Math.round((n.startMs - nowMs()) / 60000);
-    const when = mins < 0 ? (n.status === 'en_curso' ? 'En curso' : 'Ahora') : mins < 60 ? `En ${mins} minutos` : mins < 24 * 60 ? `Hoy a las ${fmtTime(n.start)}` : `${fmtDayNum(n.date)} a las ${fmtTime(n.start)}`;
-    nextCard = `<div class="banner-ink"><p class="xs bold" style="opacity:.9">Próxima visita</p><p class="h2" style="color:#fff;margin-top:4px">${esc(when)} · ${esc(n.zone || '')} · ${durShort(n.dur)} · <span class="num">${money(n.proCents)}</span></p><p class="small" style="margin-top:4px">${esc(n.clientName)} · ${esc(fmtSlot(n))}</p><div class="row wrap" style="margin-top:12px"><a class="btn secondary sm" href="/visitas/${n.id}">Ver visita</a><button class="btn secondary sm" data-act="visitNote" data-id="${n.id}" data-t="retraso">Avisar de retraso</button><a class="btn secondary sm" href="/mensajes/${n.conversationId}">Escribir</a></div></div>`;
-  }
-  const reqs = t.requests.map((r) => `<a class="card link" style="margin-top:8px" href="/profesional/solicitudes/${r.id}"><div class="row between"><b>${esc(r.clientName)} · ${esc(r.zone || '')}</b><span class="chip warn">${r.status === 'contrapropuesta' ? 'Responde al cambio' : 'Nueva'}</span></div><p class="small">${r.version.slots.length === 1 ? esc(fmtSlot(r.version.slots[0])) : `${r.version.slots.length} visitas · desde ${esc(fmtDayNum(r.version.slots[0].date))}`}</p><p class="small num">Recibirás <b>${money(r.version.proTotalCents)}</b> · responde antes de ${esc(fmtStamp(r.expiresAt))}</p></a>`).join('');
-  const body = `<div class="pad section">
-    ${t.status === 'draft' ? `<div class="note warn">${icon('alert')}<div>Tu perfil está en borrador. <a href="/profesional/presentacion">Continuar mi perfil</a></div></div>` : t.status === 'paused' ? `<div class="note warn">${icon('pause')}<div>Tu perfil está pausado: no recibes solicitudes nuevas. <a href="/profesional/publicar">Reactivar</a></div></div>` : ''}
-    ${nextCard}
-    <div class="section"><div class="row between"><h2 class="h3">Solicitudes</h2><a class="small" href="/profesional/solicitudes">Ver todas</a></div>${reqs || '<p class="small muted" style="margin-top:6px">No tienes solicitudes pendientes.</p>'}</div>
-    <div class="kpis section"><div class="kpi"><div class="v">${durShort(t.weekMinutes || 0) === '0 min' ? '0 h' : durShort(t.weekMinutes)}</div><div class="l">confirmadas esta semana</div></div><div class="kpi"><div class="v num">${money(t.earnings.previsto)}</div><div class="l">ingresos previstos</div></div><div class="kpi"><div class="v num">${money(t.earnings.pendiente)}</div><div class="l">pendiente de cobro</div></div><div class="kpi"><div class="v num">${money(t.earnings.disponible + t.earnings.transferido)}</div><div class="l">cobrado (disponible + transferido)</div></div></div>
-    <a class="btn ghost block" href="/profesional/ingresos">${icon('euroCircle')} Ver ingresos</a>
-    ${!n && !t.requests.length ? `<div class="section"><h2 class="h3">Así te ven</h2><div style="margin-top:8px">${proCard({ ...t.profile, zone: { label: `Trabaja en ${t.profile.areas.map((a) => a.name).join(', ')}` }, coverage: null, next: t.openSlots[0] ? { date: t.openSlots[0].date, start: t.openSlots[0].start } : null, perVisitCents: visitBreakdown({ rateCents: t.profile.rateCents, durMin: Math.max(t.profile.minDurationMin, 120) }).total, perVisitDur: Math.max(t.profile.minDurationMin, 120), why: ['Vista previa'] }, null, { compact: true })}</div>
-      <h2 class="h3 section">Tus próximos huecos publicados</h2>${t.openSlots.map((s) => `<p class="small">${esc(fmtDayNum(s.date))}: ${fmtTime(s.start)}–${fmtTime(s.end)}</p>`).join('') || '<p class="small muted">Sin huecos. <a href="/profesional/disponibilidad">Editar disponibilidad</a></p>'}</div>` : ''}
-  </div>`;
-  return { title: 'Hoy', header: proHeader('Hoy'), body, tabs: 'pro' };
-});
-
 // ───────── 33 · Solicitudes ─────────
 route('/profesional/solicitudes', async ({ query }) => {
   if (!needLogin('Entra como profesional')) return { body: '' };
@@ -325,13 +305,14 @@ route('/profesional/solicitudes/:id', async ({ params, query }) => {
   const timeOpts = (sel) => { let o = ''; for (let t = 7 * 60; t <= 21 * 60; t += 30) o += `<option value="${t}" ${t === sel ? 'selected' : ''}>${fmtTime(t)}</option>`; return o; };
   const body = `<div class="pad section">
     <div class="card"><p class="xs muted bold">Solicitud de</p><p class="h3">${esc(q.clientName)}</p><p style="margin-top:4px">${esc(`Te piden ayuda con ${tasksPhrase(q.tasks)}.`)}</p>${q.details?.otras ? `<p class="small muted">También pregunta por: «${esc(q.details.otras)}». Es una consulta: respóndela por chat.</p>` : ''}
-      <table class="table small" style="margin-top:8px"><tr><td>Barrio</td><td class="r">${esc(q.zone || '')}</td></tr><tr><td>Tareas</td><td class="r" style="white-space:normal">${esc(q.tasks.map((t) => taskById(t)?.name).join(', '))}</td></tr>${q.priorities?.length ? `<tr><td>Prioridades</td><td class="r" style="white-space:normal">${esc(q.priorities.join(' > '))}</td></tr>` : ''}<tr><td>Duración</td><td class="r">${durLabel(v.slots[0].dur)}${v.slots.some((s) => s.dur !== v.slots[0].dur) ? ' (varía)' : ''} por visita</td></tr><tr><td>Productos</td><td class="r">${(q.details?.products || h.products) === 'profesional' ? 'Los traes tú' : 'Los pone el hogar'}</td></tr><tr><td>Mascotas</td><td class="r">${esc(h.pets || q.details?.pets || 'No')}</td></tr><tr><td>Ascensor</td><td class="r">${h.lift ? 'Sí' : h.lift === false ? 'No' : '—'}</td></tr><tr><td>Desplazamiento estimado</td><td class="r">No disponible</td></tr><tr><td>Responder antes de</td><td class="r"><b>${esc(fmtStamp(q.expiresAt))}</b></td></tr></table>
+      <table class="table small" style="margin-top:8px"><tr><td>Barrio</td><td class="r">${esc(q.zone || '')}</td></tr><tr><td>Tareas</td><td class="r" style="white-space:normal">${esc(q.tasks.map((t) => taskById(t)?.name).join(', '))}</td></tr>${q.priorities?.length ? `<tr><td>Prioridades</td><td class="r" style="white-space:normal">${esc(q.priorities.join(' > '))}</td></tr>` : ''}<tr><td>Duración</td><td class="r">${durLabel(v.slots[0].dur)}${v.slots.some((s) => s.dur !== v.slots[0].dur) ? ' (varía)' : ''} por visita</td></tr><tr><td>Productos</td><td class="r">${(q.details?.products || h.products) === 'profesional' ? 'Los traes tú' : 'Los pone el hogar'}</td></tr><tr><td>Mascotas</td><td class="r">${esc(h.pets || q.details?.pets || 'No')}</td></tr><tr><td>Ascensor</td><td class="r">${h.lift ? 'Sí' : h.lift === false ? 'No' : '—'}</td></tr><tr><td>Desplazamiento estimado</td><td class="r" style="white-space:normal">${conflicts[0]?.travel?.travelMin != null ? `Unos ${conflicts[0].travel.travelMin} min desde tu visita anterior (termina a las ${fmtTime(conflicts[0].travel.prevEnd)})` : 'Es tu primera casa ese día'}</td></tr><tr><td>Responder antes de</td><td class="r"><b>${esc(fmtStamp(q.expiresAt))}</b></td></tr></table>
       ${proEconomicsCard(q)}
       ${v.slots.length > 1 ? `<p class="num" style="margin-top:8px"><span class="small">Recibirás en total</span> <b style="font-size:20px">${money(v.proTotalCents)}</b> <span class="small muted">por el bloque de ${v.slots.length} visitas</span></p>` : ''}
       ${q.previous ? `<p class="xs muted">Versión ${v.v}. Antes: ${q.previous.count || q.previous.slots.length} visitas · ${money(q.previous.proTotalCents)}</p>` : ''}</div>
     <p class="small muted section">${q.status === 'contrapropuesta' && q.pendingWith === 'client' ? `Has propuesto un cambio. Esperando a ${esc(q.clientName)}.` : `Estado: ${esc(statusText.request[q.status])}`}</p>
     ${bad.length && canAnswer ? `<div class="note warn" role="alert">${icon('alert')}<div><b>${bad.length === 1 ? 'Una fecha no encaja' : `${bad.length} fechas no encajan`} en tu agenda.</b> Puedes proponer otra hora solo para ${bad.length === 1 ? 'esa' : 'esas'} y mantener el resto.</div></div>` : ''}
-    <form id="counterForm" class="section" data-submit="sendCounter" data-id="${q.id}"><h2 class="h3">${v.slots.length > 1 ? `Las ${v.slots.length} fechas` : 'Fecha'}</h2><ul style="list-style:none;padding:0;margin:6px 0 0">${v.slots.map((s, i) => { const c = conflicts[i]; return `<li style="padding:8px 0;border-bottom:1px solid var(--linea)"><div class="row between"><span class="small">${esc(fmtSlot(s))}</span>${c?.ok ? '<span class="badge-ok small">Libre</span>' : `<span class="badge-warn small">${esc(c?.reasons?.[0] || 'Conflicto')}</span>`}</div>
+    <form id="counterForm" class="section" data-submit="sendCounter" data-id="${q.id}"><h2 class="h3">${v.slots.length > 1 ? `Las ${v.slots.length} fechas` : 'Fecha'}</h2><ul style="list-style:none;padding:0;margin:6px 0 0">${v.slots.map((s, i) => { const c = conflicts[i]; return `<li style="padding:8px 0;border-bottom:1px solid var(--linea)"><div class="row between"><span class="small">${esc(fmtSlot(s))}</span>${c?.ok ? `<span class="badge-ok small">${icon('check', 'sm')} Te da tiempo</span>` : `<span class="badge-warn small">${icon('alert', 'sm')} No encaja</span>`}</div>
+      ${!c?.ok && canAnswer ? `<p class="small" style="margin-top:4px">${esc(c?.suggest?.text || c?.reasons?.[0] || 'Choca con tu agenda')}</p>${!editing ? `<div class="row wrap" style="gap:6px;margin-top:6px">${c?.suggest?.start != null ? `<button type="button" class="btn secondary sm" data-act="proposeAt" data-id="${q.id}" data-i="${i}" data-start="${c.suggest.start}">Proponer las ${fmtTime(c.suggest.start)}</button>` : ''}<a class="btn ghost sm" href="?cambiar=1">Buscar otro horario</a></div>` : ''}` : ''}
       ${editing ? `<div class="row wrap" style="gap:8px;margin-top:6px"><label class="check" style="min-height:40px;padding:0"><input type="checkbox" name="chg" value="${i}" ${!c?.ok ? 'checked' : ''}/> Cambiar</label><label class="small">Nueva hora <select class="input" style="width:100px;min-height:44px;padding:6px" name="start_${i}">${timeOpts(s.start)}</select></label><label class="check" style="min-height:40px;padding:0"><input type="checkbox" name="drop" value="${i}"/> Quitar</label></div>` : ''}</li>`; }).join('')}</ul>
       ${editing ? `<label class="field"><span class="lbl">Mensaje (opcional)</span><input class="input" name="note" placeholder="Ese jueves puedo desde las 11:00"/></label><p class="small muted" style="margin-top:8px">Si quitas o cambias fechas, ${esc(q.clientName)} revisará el conjunto antes de confirmar. Nunca se confirman menos visitas sin que lo sepa.</p><div class="row" style="margin-top:12px"><a class="btn secondary grow" href="/profesional/solicitudes/${q.id}">Cancelar</a><button class="btn primary grow">Enviar propuesta</button></div>` : ''}</form>
     <div class="row section"><a class="btn soft grow" href="/mensajes/${q.conversationId}">${icon('chat')} Escribir</a></div>
@@ -362,6 +343,15 @@ act('proAccept', async (el) => {
   rerender();
 });
 act('proReject', async (el) => { if (!await confirmDlg('¿Rechazar la solicitud? No hay penalización y se anula la preautorización del cliente.')) return; await api(`/requests/${el.dataset.id}/reject`, { method: 'POST', body: {} }); toast('Rechazada'); rerender(); });
+// «Proponer las 12:30»: cambia solo esa fecha y deja el resto como está. El hogar decide.
+act('proposeAt', async (el) => {
+  const r = await api(`/requests/${el.dataset.id}`);
+  const i = Number(el.dataset.i), start = Number(el.dataset.start);
+  const slots = r.request.version.slots.map((s, j) => ({ date: s.date, start: j === i ? start : s.start, dur: s.dur }));
+  if (!await confirmDlg(`¿Proponer empezar a las ${fmtTime(start)}? ${r.request.clientName} tendrá que aceptarlo. El resto de fechas no cambia.`)) return;
+  try { await api(`/requests/${el.dataset.id}/counter`, { method: 'POST', body: { slots, note: `¿Te va bien empezar a las ${fmtTime(start)}? Así me da tiempo a llegar desde la casa anterior.` } }); toast('Propuesta enviada'); rerender(); }
+  catch (e) { toast(e.message); }
+});
 act('sendCounter', async (f, data) => {
   const r = await api(`/requests/${f.dataset.id}`);
   const fd = new FormData(f);
@@ -370,44 +360,6 @@ act('sendCounter', async (f, data) => {
   try { await api(`/requests/${f.dataset.id}/counter`, { method: 'POST', body: { slots, note: data.note } }); toast('Propuesta enviada'); navigate(`/profesional/solicitudes/${f.dataset.id}`, { replace: true }); }
   catch (e) { toast(e.message); }
 });
-
-// ───────── 34 · Agenda ─────────
-route('/profesional/agenda', async ({ query }) => {
-  if (!needLogin('Entra como profesional')) return { body: '' };
-  const view = query.vista || 'dia';
-  const today = todayStr();
-  const from = query.desde || (view === 'semana' ? mondayOf(today) : today);
-  const days = view === 'dia' ? 1 : view === 'semana' ? 7 : 28;
-  const { days: ag } = await api(`/pro/agenda?from=${from}&days=${days}`);
-  const step = view === 'dia' ? 1 : view === 'semana' ? 7 : 28;
-  const nav = `<div class="row between" style="margin-top:12px"><a class="icon-btn" href="?vista=${view}&desde=${addDays(from, -step)}" aria-label="Anterior">${icon('back')}</a><b>${view === 'dia' ? esc(cap(fmtDateLong(from))) : `${esc(fmtDateShort(from))} – ${esc(fmtDateShort(addDays(from, days - 1)))}`}</b><a class="icon-btn" href="?vista=${view}&desde=${addDays(from, step)}" aria-label="Siguiente" style="transform:scaleX(-1)">${icon('back')}</a></div>`;
-  const dayBlock = (d) => {
-    const items = [];
-    for (const v of d.visits) items.push({ t: v.start, html: `<div class="slot travel">${icon('walk', 'sm')} Desplazamiento · ${d.buffer} min</div><a class="slot visit" href="/visitas/${v.id}">${icon('door', 'sm')}<span class="grow"><b>${fmtTime(v.start)}–${fmtTime(v.start + v.dur)}</b> · ${esc(v.clientName)} · ${esc(v.zone || '')}<br><span class="xs">${esc(statusText.visit[v.status])} · ${money(v.proCents)}</span></span></a><div class="slot travel">${icon('walk', 'sm')} Desplazamiento · ${d.buffer} min</div>` });
-    for (const p of d.pending) items.push({ t: p.start, html: `<a class="slot req" href="/profesional/solicitudes/${p.requestId}">${icon('inbox', 'sm')}<span class="grow"><b>${fmtTime(p.start)}–${fmtTime(p.start + p.dur)}</b> · Solicitud de ${esc(p.clientName)}${p.conflict ? ' · <b>choca con otra visita</b>' : ''}<br><span class="xs">${p.pendingWith === 'pro' ? 'Te toca responder' : 'Esperando al cliente'}</span></span></a>` });
-    for (const b of d.blocks) items.push({ t: b.start, html: `<div class="slot block">${icon('ban', 'sm')}<span class="grow">${fmtTime(b.start)}–${fmtTime(b.end)} · Bloqueado</span><button class="btn ghost sm" data-act="unblockSlot" data-id="${b.id}">Quitar</button></div>` });
-    for (const [a, b] of d.windows) items.push({ t: a - 0.5, html: `<button class="slot free" data-act="freeSlot" data-date="${d.date}" data-a="${a}" data-b="${b}">${icon('clock', 'sm')}<span class="grow">Disponible ${fmtTime(a)}–${fmtTime(b)}</span>${icon('chev', 'sm')}</button>` });
-    items.sort((x, y) => x.t - y.t);
-    return `<div class="agenda-day"><p class="bold">${esc(cap(fmtDayNum(d.date)))}${d.exception ? ' <span class="chip warn xs">excepción</span>' : ''}</p>${items.map((x) => x.html).join('') || '<p class="small muted">Sin disponibilidad publicada.</p>'}</div>`;
-  };
-  let content;
-  if (view === 'semana') {
-    const H0 = 7 * 60, H1 = 21 * 60, px = 360 / (H1 - H0);
-    content = `<div class="week-grid section" role="table" aria-label="Semana"><span></span>${ag.map((d) => `<span class="h" role="columnheader">${DAY_INITIALS[weekday(d.date) - 1]} ${d.date.slice(8)}</span>`).join('')}<span class="xs muted">${[7, 9, 11, 13, 15, 17, 19].map((h) => `<div style="height:${120 * px}px">${String(h).padStart(2, "0")}:00</div>`).join("")}</span>${ag.map((d) => `<div class="cell" role="cell">${d.windows.map(([a, b]) => `<div class="blk" style="top:${(a - H0) * px}px;height:${(b - a) * px}px;background:var(--linea)" aria-hidden="true"></div>`).join('')}${d.visits.map((v) => `<a class="blk" href="/visitas/${v.id}" style="top:${(v.start - H0) * px}px;height:${v.dur * px}px;background:var(--frambuesa);color:#fff" aria-label="Visita ${fmtTime(v.start)} ${esc(v.clientName)}">${fmtTime(v.start)}</a>`).join('')}${d.pending.map((p) => `<a class="blk" href="/profesional/solicitudes/${p.requestId}" style="top:${(p.start - H0) * px}px;height:${p.dur * px}px;background:#fff;color:var(--tinta);border:1px dashed var(--tinta)" aria-label="Solicitud ${fmtTime(p.start)}">?</a>`).join('')}</div>`).join('')}</div><p class="xs muted" style="margin-top:6px">Rosa: visitas · Borde discontinuo con «?»: solicitudes · Gris: disponible. Toca un día en la vista Día para gestionar huecos.</p>`;
-  } else if (view === 'lista') {
-    const all = ag.flatMap((d) => [...d.visits.map((v) => ({ ...v, date: d.date, kind: 'v' })), ...d.pending.map((p) => ({ ...p, date: d.date, kind: 'p' }))]);
-    content = `<div class="section">${all.map((x) => x.kind === 'v' ? `<a class="list-item" href="/visitas/${x.id}">${icon('door')}<span class="grow"><b>${esc(fmtSlot(x))}</b><br><span class="small muted">${esc(x.clientName)} · ${esc(statusText.visit[x.status])}</span></span><span class="num bold">${money(x.proCents)}</span></a>` : `<a class="list-item" href="/profesional/solicitudes/${x.requestId}">${icon('inbox')}<span class="grow"><b>${esc(fmtSlot(x))}</b><br><span class="small muted">Solicitud de ${esc(x.clientName)}</span></span></a>`).join('') || '<p class="muted">Sin visitas ni solicitudes en estas cuatro semanas.</p>'}</div>`;
-  } else content = `<div class="section">${ag.map(dayBlock).join('')}</div>`;
-  const body = `<div class="pad" style="padding-top:12px"><div class="seg" role="group" aria-label="Vista">${[['dia', 'Día'], ['semana', 'Semana'], ['lista', 'Lista']].map(([k, l]) => `<a href="?vista=${k}" ${view === k ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</div>${nav}${content}</div>`;
-  return { title: 'Agenda', header: proHeader('Agenda'), body, tabs: 'pro' };
-});
-act('freeSlot', (el) => {
-  const { date, a, b } = el.dataset;
-  const opts = (sel, lo, hi) => { let o = ''; for (let t = Number(lo); t <= Number(hi); t += 30) o += `<option value="${t}" ${t === Number(sel) ? 'selected' : ''}>${fmtTime(t)}</option>`; return o; };
-  const p = panel(`<h2>${esc(cap(fmtDayNum(date)))} · ${fmtTime(Number(a))}–${fmtTime(Number(b))}</h2><form><div class="row" style="gap:8px"><label class="field grow"><span class="lbl">Bloquear desde</span><select class="input" name="s">${opts(a, a, b)}</select></label><label class="field grow"><span class="lbl">hasta</span><select class="input" name="e">${opts(b, a, b)}</select></label></div><button class="btn primary block" style="margin-top:12px">Bloquear este hueco</button></form><a class="btn ghost block" href="/profesional/disponibilidad">Editar disponibilidad semanal</a>`, { label: 'Gestionar hueco' });
-  p.el.querySelector('form').onsubmit = async (e) => { e.preventDefault(); const fd = new FormData(e.target); try { await api('/pro/blocks', { method: 'POST', body: { date, start: fd.get('s'), end: fd.get('e') } }); p.close(); toast('Hueco bloqueado'); rerender(); } catch (err) { toast(err.message); } };
-});
-act('unblockSlot', async (el) => { await api(`/pro/blocks/${el.dataset.id}`, { method: 'DELETE' }); rerender(); });
 
 // ───────── 35 · Ingresos ─────────
 route('/profesional/ingresos', async ({ query }) => {

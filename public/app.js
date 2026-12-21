@@ -6,6 +6,7 @@ import './screens/search.js';
 import './screens/home.js';
 import './screens/booking.js';
 import './screens/pro.js';
+import './screens/agenda.js';
 import './screens/ops.js';
 import './screens/dinero.js';
 
