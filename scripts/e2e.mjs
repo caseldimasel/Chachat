@@ -24,12 +24,16 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'chachat-e2e-'));
 const { server, port } = LOCAL ? await staticWeb() : await startServer({ port: 0, dbFile: path.join(tmp, 'db.json'), quiet: true });
 // En la versión web la ruta va en el fragmento: /index.html#/buscar
 const base = LOCAL ? `http://localhost:${port}/index.html#` : `http://localhost:${port}`;
+// La versión web se prueba sobre dist/, exactamente lo que se publica (construido en el momento).
 async function staticWeb() {
   const http = await import('node:http');
+  const { execFileSync } = await import('node:child_process');
+  execFileSync(process.execPath, [path.join(root, 'scripts', 'build-web.mjs')], { stdio: 'ignore' });
+  const dist = path.join(root, 'dist');
   const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.svg': 'image/svg+xml' };
   const srv = http.createServer((req, res) => {
     const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-    const file = p === '/' || p === '/index.html' ? path.join(root, 'web', 'index.html') : /^\/(public|server)\//.test(p) && !p.includes('..') ? path.join(root, p) : null;
+    const file = p === '/' || p === '/index.html' ? path.join(dist, 'index.html') : /^\/(public|server)\//.test(p) && !p.includes('..') ? path.join(dist, p) : null;
     if (!file || !fs.existsSync(file)) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'content-type': types[path.extname(file)] || 'application/octet-stream' });
     fs.createReadStream(file).pipe(res);

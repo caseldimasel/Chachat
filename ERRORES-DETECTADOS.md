@@ -12,6 +12,7 @@
 | Se podía compartir el teléfono antes de reservar | Sin filtro | Detección y bloqueo con explicación |
 | «Perfiles de ejemplo» visible sin ejemplos | Texto fijo | Solo si hay perfiles de ejemplo |
 | `busy()` sobre un formulario restauraba su HTML y borraba lo escrito | Se le pasaba el formulario | Se le pasa el botón |
+| La web publicada no cargaba el acceso («Failed to fetch dynamically imported module») | El script de construcción copiaba una lista fija de módulos y no incluía los nuevos (auth, migrations). El e2e `--web` probaba los archivos del repositorio, no `dist/` | build-web sigue los import automáticamente y falla si falta alguno; el e2e `--web` prueba ahora `dist/`. Detectado al comprobar la web publicada |
 | En la portada, a 320–390 px, los tres botones de inicio se cortaban | Fila sin espacio | «Ya tengo cuenta» arriba y enlace a «Ofrece tus servicios» |
 
 ## Abiertos
