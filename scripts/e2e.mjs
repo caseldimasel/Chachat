@@ -54,7 +54,7 @@ const step = async (name, fn) => {
 };
 const wait = (ms = 500) => page.waitForTimeout(ms);
 const text = async () => (await page.evaluate(() => document.body.innerText)).replace(/[\u00a0\u202f]/g, ' ');
-const expectText = async (s) => { const t = await text(); if (!t.includes(s)) throw new Error(`No aparece «${s}»`); };
+const expectText = async (s) => { const t = await text(); if (!t.includes(s)) throw new Error(`No aparece «${s}»${process.env.E2E_DEBUG ? ' · ' + t.slice(-600) : ''}`); };
 const shot = async (name) => { if (SHOTS) { await page.evaluate(() => document.querySelector('.toast')?.remove()); await wait(300); await page.screenshot({ path: path.join(outDir, `${name}.png`) }); } };
 const click = async (sel) => { try { await page.locator(sel).first().click({ timeout: 5000 }); } catch (e) { throw new Error(`No se pudo pulsar ${sel} en ${page.url().replace(base, "")}`); } await wait(); };
 const demoLogin = async (userId, mode) => { await page.goto(base + '/cuenta'); await wait(700); await click('[data-act=openDemo]'); await click(mode ? `[data-login=${userId}][data-mode=${mode}]` : `[data-login=${userId}]`); await wait(700); };
@@ -82,10 +82,10 @@ try {
     await click('[data-act=homeDur][data-d="-30"]'); await click('[data-act=homeDur][data-d="-30"]');
     await expectText('1 hora');
   });
-  await step('A3 · Resultados: Ana a 18 € por visita', async () => {
+  await step('A3 · Resultados: Ana a 18,90 € por visita (con gastos de gestión)', async () => {
     await click('[data-act=homeGo]'); await wait(1000);
     await expectText('Ana P.');
-    await expectText('18 € por visita');
+    await expectText('18,90 € por visita');
     if ((await overflow()) > 0) throw new Error('Desbordamiento horizontal en resultados');
     await shot('02-resultados');
   });
@@ -123,20 +123,23 @@ try {
     await click('button[aria-label=Enviar]'); await wait(800);
     await expectText('Enviado');
   });
-  await step('A8 · Solicitud: dónde, resumen y envío (0 € ahora)', async () => {
+  await step('A8 · Solicitud: resumen económico, cuánto se autoriza y envío', async () => {
     await page.goto(base + '/p/ana'); await wait(900);
     await click('[data-act=startBooking]'); await wait(800);
     await click('.action-bar .btn.primary'); await wait(1000);
-    await expectText('Enviar solicitud · 0 € ahora');
+    await expectText('Resumen económico'); await expectText('Gastos de gestión de Chachat'); await expectText('Cuánto se autoriza ahora');
+    // Si la visita es dentro del plazo de preautorización se retiene al enviar; si no, se retiene más tarde.
+    const bar = (await page.evaluate(() => document.querySelector('.action-bar')?.innerText || '')).replace(/[\u00a0\u202f]/g, ' ');
+    if (!bar.includes('Autorizar 18,90 € y solicitar') && !bar.includes('Solicitar · hoy no se retiene nada')) throw new Error(`Botón inesperado: ${bar}`);
     await shot('06-resumen');
     await click('.action-bar .btn.primary'); await wait(1000);
     await expectText('Ana ha recibido tu solicitud');
   });
-  await step('A9 · Ana (otra cuenta) acepta desde Solicitudes', async () => {
+  await step('A9 · Ana ve el desglose de comisiones y acepta', async () => {
     await demoLogin('u_ana', 'pro');
     await page.goto(base + '/profesional/solicitudes'); await wait(900);
     await click('main a[href^="/profesional/solicitudes/req"]'); await wait(900);
-    await expectText('Recibirás');
+    await expectText('RECIBIRÁS'); await expectText('Comisión ordinaria Chachat');
     await shot('07-solicitud-profesional');
     await click('[data-act=proAccept]'); await wait(1000);
     await expectText('Reserva con Marina');
@@ -155,12 +158,12 @@ try {
     await click('a[href$="/cierre"]'); await wait(800);
     await click('form[data-submit=finishVisit] button.btn.primary, .action-bar .btn.primary'); await wait(1000);
   });
-  await step('A12 · Marina confirma y paga 18 €, recibo de prueba', async () => {
+  await step('A12 · Marina confirma y paga 18,90 €, recibo de prueba', async () => {
     await demoLogin('u_marina');
     await page.goto(base + '/'); await wait(900);
     await page.getByText('Confirmar y pagar').first().click(); await wait(900);
     await click('[data-act=confirmPay]'); await wait(1200);
-    await expectText('Cobrado 18 €');
+    await expectText('Cobrado 18,90 €');
     await page.getByText('Ver recibo').first().click(); await wait(900);
     await expectText('Recibo de prueba · Sin valor fiscal');
     await shot('08-recibo');
@@ -203,17 +206,17 @@ try {
     await expectText('8 visitas · 2 horas cada una');
     await shot('05-calendario-semanal');
     await click('[data-act=stepNext]'); await wait(1000);
-    await expectText('unos 277 € al mes');
+    await expectText('67,20 € por semana');
   });
-  await step('B2 · «Ver con este cambio» y solicitud de 8 visitas · 240 €', async () => {
+  await step('B2 · «Ver con este cambio» y solicitud de 8 visitas · 252 €', async () => {
     // La alternativa parcial se ve en la misma lista: 7 de 8 frente a 8 de 8
     await expectText('Si puedes cambiar la hora');
     await expectText('Puede 7 de 8 fechas');
     await page.getByText('Ver con este cambio').first().click(); await wait(1000);
     await click('[data-act=startBooking]'); await wait(800);
     await click('.action-bar .btn.primary'); await wait(1000);
-    await expectText('8 visitas en 4 semanas');
-    await expectText('240 €');
+    await expectText('Cuatro semanas (8 visitas)'); await expectText('Por semana (2 visitas)');
+    await expectText('252 €');
     await click('.action-bar .btn.primary'); await wait(1000);
   });
   await step('B3 · Lucía acepta y su agenda muestra el jueves a las 11:00', async () => {
@@ -227,9 +230,49 @@ try {
     await shot('09-agenda-profesional');
   });
 
+  // ── Dinero: profesional y equipo
+  await step('C1 · Marina abre la cancelación y ve el desglose completo antes de confirmar', async () => {
+    await demoLogin('u_marina');
+    await page.goto(base + '/reservas'); await wait(900);
+    await click('main a[href^="/reservas/req"]'); await wait(900);
+    const btn = page.locator('[data-act=cancelDates]').first();
+    if (!(await btn.count())) throw new Error('No hay botón de cancelar en la reserva');
+    await btn.click(); await wait(1200);
+    await expectText('Importe de la visita'); await expectText('Mantener reserva'); await expectText('Confirmar cancelación');
+    await shot('10-cancelacion-desglose');
+    await click('[data-x=keep]'); await wait(400);
+  });
+  await step('C2 · Ana: Mi saldo, Mi nivel, cuenta de cobro y calculadora', async () => {
+    await demoLogin('u_ana', 'pro');
+    await page.goto(base + '/profesional/saldo'); await wait(900);
+    await expectText('Disponible'); await expectText('Pendiente'); await expectText('Movimientos');
+    await shot('11-mi-saldo');
+    await page.goto(base + '/profesional/nivel'); await wait(900);
+    await expectText('Tu nivel'); await expectText('Todos los niveles');
+    await shot('12-mi-nivel');
+    await page.goto(base + '/profesional/cobros'); await wait(900);
+    await expectText('Tu cuenta de cobro');
+    await page.goto(base + '/profesional/calculadora'); await wait(900);
+    await expectText('Primer servicio con un cliente nuevo'); await expectText('Siguientes servicios con ese cliente');
+    await shot('13-calculadora');
+  });
+  await step('C3 · Equipo: finanzas, tarifas, promociones y simulador', async () => {
+    await demoLogin('u_soporte');
+    await page.goto(base + '/gestion/finanzas'); await wait(1200);
+    await expectText('Dinero procesado'); await expectText('Ingresos brutos'); await expectText('Conciliación');
+    await shot('14-finanzas');
+    await page.goto(base + '/gestion/tarifas'); await wait(900);
+    await expectText('Nueva versión'); await expectText('Aprobación comercial');
+    await page.goto(base + '/gestion/promociones'); await wait(900);
+    await expectText('Nueva promoción');
+    await page.goto(base + '/gestion/simulador'); await wait(900);
+    await expectText('Estimación, no datos reales'); await expectText('50.000');
+    await shot('15-simulador');
+  });
+
   // ── Anchuras
   await step('Sin desbordamiento horizontal a 320, 360, 390 y 430 px', async () => {
-    const paths = ['/buscar', '/resultados', '/p/elena', '/reservar/resumen', '/profesional/hoy', '/profesional/agenda?vista=semana', '/reservas', '/cuenta'];
+    const paths = ['/buscar', '/resultados', '/p/elena', '/reservar/resumen', '/profesional/hoy', '/profesional/agenda?vista=semana', '/reservas', '/cuenta', '/profesional/saldo', '/profesional/nivel', '/profesional/calculadora'];
     const bad = [];
     for (const w of [320, 360, 390, 430]) {
       await page.setViewportSize({ width: w, height: 800 });

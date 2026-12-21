@@ -6,6 +6,7 @@ import './screens/search.js';
 import './screens/booking.js';
 import './screens/pro.js';
 import './screens/ops.js';
+import './screens/dinero.js';
 
 async function boot() {
   try {
@@ -13,6 +14,7 @@ async function boot() {
     S.config = cfg;
     // Los ajustes de negocio editables viven en el servidor: la app usa siempre los vigentes.
     for (const k of ['money', 'booking', 'cancellation', 'payments']) if (cfg.config?.[k]) Object.assign(CONFIG[k], cfg.config[k]);
+    if (cfg.config?.tariff) CONFIG.tariff = cfg.config.tariff;
     S.demo = cfg.demo;
     S.offsetMs = cfg.demo?.offsetMs || 0;
   } catch {

@@ -621,7 +621,8 @@ function syncConfigFromTariff(t) {
   CONFIG.cancellation.freeUntilHours = tiers.find((x) => x.pct === 0)?.fromHours ?? 0;
   CONFIG.cancellation.tiers = tiers;
   CONFIG.cancellation.text = tiers.every((x) => !x.pct) ? 'Cancelación sin coste.' : `Sin coste hasta ${CONFIG.cancellation.freeUntilHours} h antes. Después: ${tiers.filter((x) => x.pct).map((x, i, arr) => `${x.pct} % del servicio ${x.fromHours ? `entre ${x.fromHours} y ${tiers[tiers.indexOf(x) - 1].fromHours} h antes` : `con menos de ${tiers[tiers.indexOf(x) - 1].fromHours} h`}`).join(', ')}. Los gastos de gestión se devuelven. Si cancela la profesional, recuperas todo.`;
-  CONFIG.tariff = { version: t.version, name: t.name, scenario: t.scenario, clientFeePct: P.clientFee.pct, levels: P.levels, cancellation: P.cancellation, schedule: P.schedule, payouts: P.payouts, tax: P.tax, promotionsEnabled: P.promotionsEnabled };
+  CONFIG.tariff = { version: t.version, name: t.name, scenario: t.scenario, clientFeePct: P.clientFee.pct, levels: P.levels, cancellation: P.cancellation, schedule: P.schedule, payouts: P.payouts, tax: P.tax, promotionsEnabled: P.promotionsEnabled,
+    captureText: P.schedule.captureMode === 'on_accept' ? 'El cobro se confirma cuando la profesional acepta.' : `El cobro de cada visita se hace ${P.schedule.captureAfterEndHours} h después de terminar, salvo que abras una incidencia.` };
 }
 export function tick(db, now) {
   const tNow = activeTariff(db, now);
@@ -1241,13 +1242,13 @@ route('POST', '/api/quote', (c) => {
   const weekly = slots.length > 1 ? sumQuotes(v.slots.filter((s) => s.date < addDays(mondayOf(slots[0].date), 7)).map((s) => s.breakdown)) : null;
   return {
     slots: v.slots.map((s) => ({ date: s.date, start: s.start, dur: s.dur, breakdown: clientView(s.breakdown) })), totals: clientView(sumQuotes(v.slots.map((s) => s.breakdown))),
-    perVisit: clientView(v.slots[0].breakdown), weekly: weekly ? { total: weekly.total, service: weekly.service, count: weekly.count } : null, fourWeeks: slots.length > 1 ? sumQuotes(v.slots.filter((s) => s.date < addDays(mondayOf(slots[0].date), 28)).map((s) => s.breakdown)).total : null,
+    perVisit: clientView(v.slots[0].breakdown), weekly: weekly ? { total: weekly.total, service: weekly.service, count: weekly.count } : null, fourWeeks: slots.length > 1 ? (() => { const q4 = sumQuotes(v.slots.filter((s) => s.date < addDays(mondayOf(slots[0].date), 28)).map((s) => s.breakdown)); return { total: q4.total, service: q4.service, count: q4.count }; })() : null,
     authorize: authorizeNow ? { cents: v.slots[0].breakdown.total, when: 'ahora', text: `Al enviar la solicitud se preautorizan ${fmtMoney(v.slots[0].breakdown.total)}. No es un cobro: se anula si no te aceptan.` } : { cents: 0, when: 'despues', text: `Hoy no se retiene nada. Guardamos tu tarjeta y retendremos el importe ${S2.recurringAuthorizeBeforeHours} h antes de la visita.` },
     captureText: S2.captureMode === 'on_accept' ? 'El cobro se confirma cuando la profesional acepta.' : `El cobro definitivo de cada visita se hace ${S2.captureAfterEndHours} h después de terminar, salvo que abras una incidencia.`,
     recurringText: slots.length > 1 ? `Cada visita tiene su propio pago: se retiene ${S2.recurringAuthorizeBeforeHours} h antes y se cobra al terminar. Nunca cobramos varias semanas por adelantado.` : null,
     cancellation: t.params.cancellation.tiers.map((x, i, arr) => ({ fromHours: x.fromHours, pct: x.pct, label: cancellationQuote(t.params, v.slots[0].breakdown, { hoursBefore: x.fromHours, by: 'client' }).rule })),
     tariff: { version: t.version, name: t.name, scenario: t.scenario }, promo: fake.promoDiscount ? { code: fake.promoDiscount.code, cents: fake.promoDiscount.cents } : null,
-    feeExplain: t.params.clientFee.pct ? `Gastos de gestión de Chachat: ${String(t.params.clientFee.pct).replace('.', ',')} % del servicio. Cubren la gestión del pago, la atención en incidencias y las garantías de la reserva dentro de Chachat.` : 'Ahora mismo Chachat no cobra gastos de gestión.',
+    feeExplain: t.params.clientFee.pct ? `Gastos de gestión de Chachat: ${String(t.params.clientFee.pct).replace('.', ',')} % del servicio. Cubren la gestión del pago, la atención al cliente y la mediación en incidencias dentro de Chachat.` : 'Ahora mismo Chachat no cobra gastos de gestión.',
   };
 });
 
@@ -1308,6 +1309,7 @@ route('GET', '/api/requests/:id', (c) => {
     home: r.homeId ? homeView(c.db, u, r.homeId, c.now) : null, payments: payments.map(payView), changes, alternatives,
     review: { eligible: !!reviewKey && !reviewed && s.role === 'client' && (r.kind === 'series' || captured), done: !!reviewed, reviewId: reviewed?.id, rule: 'Una opinión por visita puntual y una por bloque recurrente con al menos una visita completada.' },
     profile: publicProfile(c.db, p), payMethod: s.role === 'client' ? c.db.payMethods.find((m) => m.id === r.payMethodId) || null : undefined,
+    methods: s.role === 'client' && r.status === 'pago_fallido' ? c.db.payMethods.filter((m) => m.userId === u.id && m.id !== r.payMethodId) : undefined,
     billing: {
       perVisitCents: v.slots[0]?.breakdown.total, count: upcoming.length, upcomingCents: upcoming.reduce((a, x) => a + x.breakdown.total, 0),
       nextCharge: nextUnpaid ? { date: nextUnpaid.date, start: nextUnpaid.start, cents: nextUnpaid.breakdown.total, authorizeAt: localToMs(nextUnpaid.date, nextUnpaid.start) - S2.recurringAuthorizeBeforeHours * 3600000 } : null,
@@ -1495,7 +1497,7 @@ route('POST', '/api/requests/:id/cancel-dates', (c) => {
   const desc = vis.length === 1 ? `la visita del ${fmtDayNum(vis[0].date).toLowerCase()}` : `${vis.length} visitas`;
   notify(c.db, c.now, other, `${role === 'client' ? firstName(c.db, r.clientId) : profileOf(c.db, r.profileId).firstName} ha cancelado ${desc}${role === 'client' && preview.compensationCents ? ` · recibirás ${fmtMoney(preview.compensationCents)} de compensación` : ''}${role === 'pro' ? '. Recuperas el importe íntegro.' : ''}`, role === 'client' ? `/profesional/solicitudes/${r.id}` : `/reservas/${r.id}`, { kind: role === 'pro' ? 'action' : 'info', group: r.id });
   sysMessage(c.db, c.now, r.conversationId, `Cancelada ${desc}`);
-  return { preview, request: requestSummary(c.db, c.user, r), replacement: role === 'pro' ? { zoneId: r.zoneId, tasks: r.tasks, slots: vis.map((v) => ({ date: v.date, start: v.start, dur: v.dur })) } : null };
+  return { preview, reviewOpened: justified && preview.feeCents > 0, request: requestSummary(c.db, c.user, r), replacement: role === 'pro' ? { zoneId: r.zoneId, tasks: r.tasks, slots: vis.map((v) => ({ date: v.date, start: v.start, dur: v.dur })) } : null };
 });
 
 // ── Lista de reservas del cliente
@@ -1838,7 +1840,7 @@ route('POST', '/api/incidents', (c) => {
   return { incident: incidentView(inc, u) };
 });
 function incidentView(i, u) {
-  return { id: i.id, ref: i.ref, status: i.status, reason: i.reason, description: i.description, unsafe: i.unsafe, visitId: i.visitId, createdAt: i.createdAt, history: i.history, messages: i.messages, files: i.files.map((f) => ({ id: f.id, name: f.name, type: f.type, size: f.size })), nextStep: { abierta: 'Soporte revisará tu caso. Te avisaremos en Avisos.', en_revision: 'Una persona del equipo está revisando el caso.', pendiente_info: 'Necesitamos que añadas información.', resuelta: 'Caso resuelto. Puedes responder si necesitas algo más.' }[i.status], mine: i.reporterId === u.id };
+  return { id: i.id, ref: i.ref, status: i.status, reason: i.reason, description: i.description, unsafe: i.unsafe, visitId: i.visitId, createdAt: i.createdAt, history: i.history, messages: i.messages, files: i.files.map((f) => ({ id: f.id, name: f.name, type: f.type, size: f.size })), nextStep: { abierta: 'Soporte revisará tu caso. Te avisaremos en Avisos.', en_revision: 'Una persona del equipo está revisando el caso.', pendiente_info: 'Necesitamos que añadas información.', resuelta: 'Caso resuelto. Puedes responder si necesitas algo más.' }[i.status], mine: i.reporterId === u.id, resolution: i.resolution ? { outcome: i.resolution.outcome, summary: i.resolution.summary, reason: u.roles?.includes('support') ? i.resolution.reason : undefined, at: i.resolution.at } : null };
 }
 const incFor = (c) => {
   const u = needUser(c);
@@ -2353,7 +2355,9 @@ route('GET', '/api/admin/search', (c) => {
   for (const i of db.incidents) if (i.ref === q) hits.push({ kind: 'incidencia', id: i.id, ref: i.ref, status: i.status });
   for (const rc of db.receipts) if (rc.ref.toUpperCase() === q) hits.push({ kind: 'recibo', id: rc.id, ref: rc.ref, status: rc.status });
   for (const p of db.payments) if (p.ref === q) hits.push({ kind: 'pago', id: p.id, ref: p.ref, status: p.status });
-  return { hits };
+  const qn = String(c.query.q || '').trim().toLowerCase();
+  if (qn.length >= 3) for (const p of db.profiles) if (`${p.firstName} ${p.lastInitial}`.toLowerCase().includes(qn) || p.id === c.query.q) hits.push({ kind: 'profesional', id: p.id, ref: `${p.firstName} ${p.lastInitial}.`, status: p.status, level: p.level || 'bronce', levelOverride: p.levelOverride?.level || null });
+  return { hits: hits.slice(0, 30) };
 });
 route('GET', '/api/admin/incidents/:id', (c) => {
   needStaff(c, 'incidents');

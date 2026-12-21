@@ -340,7 +340,7 @@ export function tabbar(which) {
     if (h === '/buscar') return p.startsWith('/buscar') || p.startsWith('/resultados') || p.startsWith('/p/');
     if (h === '/reservas') return p.startsWith('/reservas') || p.startsWith('/solicitudes') || p.startsWith('/visitas');
     if (h === '/profesional/solicitudes') return p.startsWith('/profesional/solicitudes');
-    if (h === '/profesional/perfil') return ['/profesional/perfil', '/profesional/presentacion', '/profesional/tarifas', '/profesional/zonas', '/profesional/disponibilidad', '/profesional/publicar', '/profesional/opiniones', '/profesional/ingresos'].some((x) => p.startsWith(x));
+    if (h === '/profesional/perfil') return ['/profesional/perfil', '/profesional/presentacion', '/profesional/tarifas', '/profesional/zonas', '/profesional/disponibilidad', '/profesional/publicar', '/profesional/opiniones', '/profesional/ingresos', '/profesional/saldo', '/profesional/nivel', '/profesional/cobros', '/profesional/calculadora'].some((x) => p.startsWith(x));
     return p.startsWith(h);
   };
   return `<nav class="tabbar" aria-label="Navegación principal"><a class="tb-brand" href="${tabs[0][0]}" aria-label="${esc(CONFIG.brand.name)}: inicio">${logo({ white: false, kind: 'firma', width: 128 })}</a>${tabs.map(([href, ic, label, extra]) => `<a href="${href}" ${isCur(href) ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span>${extra || ''}</a>`).join('')}</nav>`;
@@ -391,11 +391,12 @@ export function errorBlock(e) {
 act('reload', () => rerender());
 
 export const statusText = {
-  request: { borrador: 'Borrador', enviada: 'Enviada', contrapropuesta: 'Contrapropuesta', aceptada: 'Aceptada', rechazada: 'Rechazada', retirada: 'Retirada', caducada: 'Caducada' },
-  visit: { pendiente_confirmacion: 'Pendiente de confirmación', confirmada: 'Confirmada', en_curso: 'En curso', pendiente_cierre: 'Pendiente de cierre', completada: 'Completada', cancelada: 'Cancelada' },
-  payment: { sin_iniciar: 'Sin iniciar', requiere_accion: 'Requiere acción', autorizado: 'Importe reservado', cobrado: 'Cobrado', fallido: 'Fallido', anulado: 'Anulado', reembolsado_parcial: 'Reembolsado parcialmente', reembolsado: 'Reembolsado' },
+  request: { borrador: 'Borrador', enviada: 'Enviada', contrapropuesta: 'Contrapropuesta', aceptada: 'Aceptada', rechazada: 'Rechazada', retirada: 'Retirada', caducada: 'Caducada', pendiente_pago: 'Pendiente de confirmar el pago', pago_fallido: 'Pago no autorizado' },
+  visit: { pendiente_confirmacion: 'Pendiente de confirmación', confirmada: 'Confirmada', en_curso: 'En curso', pendiente_cierre: 'Pendiente de cierre', completada: 'Completada', cancelada: 'Cancelada', incidencia: 'En revisión por incidencia' },
+  payment: { sin_iniciar: 'Sin iniciar', requiere_accion: 'Requiere acción', autorizado: 'Preautorizado (no cobrado)', cobrado: 'Cobrado', fallido: 'Rechazado por el banco', anulado: 'Preautorización anulada', caducado: 'Preautorización caducada', disputado: 'En disputa con el banco', reembolsado_parcial: 'Reembolsado parcialmente', reembolsado: 'Reembolsado' },
   incident: { abierta: 'Abierta', en_revision: 'En revisión', pendiente_info: 'Pendiente de información', resuelta: 'Resuelta' },
-  payout: { pendiente: 'Pendiente', disponible: 'Disponible', enviada: 'Enviada', confirmada: 'Confirmada', fallida: 'Fallida' },
+  payout: { pendiente: 'Pendiente', retenido: 'Retenido por incidencia', disponible: 'Disponible', anulado: 'Anulado', enviada: 'Enviada', confirmada: 'Confirmada', fallida: 'Fallida' },
+  withdrawal: { solicitada: 'Solicitada', procesando: 'En proceso', enviada: 'Enviada al banco', confirmada: 'Recibida', fallida: 'Fallida', devuelta: 'Devuelta a tu saldo' },
 };
 
 // Diálogos propios (sustituyen a confirm/prompt, que algunos marcos bloquean).

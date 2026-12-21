@@ -486,7 +486,7 @@ export function proCard(c, d, { compact = false } = {}) {
   const rate = `<span class="nowrap">${money(c.rateCents)}/h</span>`;
   const price = cov
     ? `<b class="num">${money(c.perVisitCents)}</b> por visita · ${n > 1 ? (d && d.freq === 'weekly' && d.weekly?.days?.length && !d.weekly.custom
-      ? `<span class="num">unos ${money(Math.round(c.perVisitCents * d.weekly.days.length * 4.33 / (d.weekly.interval || 1) / 100) * 100)} al mes</span>`
+      ? `<span class="num">${money(Math.round(c.perVisitCents * d.weekly.days.length / (d.weekly.interval || 1)))} por semana</span>`
       : `<span class="num">${n} visitas · ${money(c.totalCents)}</span>`) : rate}`
     : `<b class="num">${money(c.perVisitCents)}</b> por ${durShort(c.perVisitDur)} · ${rate}`;
   const where = (c.zone?.label || '').replace(/^Trabaja en /, '');

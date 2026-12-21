@@ -67,7 +67,7 @@ route('/gestion', async ({ query }) => {
   const dashHtml = `<div class="card"><div class="row between"><p class="bold">Resumen</p><span class="chip xs">${esc(roleName)}</span></div>
     <div class="kpis">${kpi(dash.users.total, 'cuentas')}${kpi(dash.profiles.published, 'perfiles publicados')}${kpi(dash.activity.requests30, 'solicitudes (30 días)')}${kpi(dash.activity.conversion == null ? '—' : dash.activity.conversion + ' %', 'aceptadas')}${kpi(dash.activity.visitsDone, 'visitas hechas')}${kpi(dash.activity.openIncidents, 'incidencias abiertas')}${dash.money ? kpi(money(dash.money.capturedCents), 'cobrado') + kpi(money(dash.money.commissionCents), 'comisiones') : ''}</div>
     ${dash.users.examples ? `<p class="xs muted" style="margin-top:6px">Incluye ${dash.users.examples} cuentas de ejemplo.</p>` : ''}${dash.money && !dash.money.realCharges ? `<p class="xs muted">Pagos: ${esc(dash.money.provider)} (sin cargos reales).</p>` : ''}
-    <div class="row wrap" style="gap:8px;margin-top:10px">${q.role === 'admin' ? '<a class="btn soft sm" href="/gestion/ajustes">Ajustes de negocio</a><a class="btn soft sm" href="/gestion/equipo">Equipo</a>' : ''}</div></div>`;
+    <div class="row wrap" style="gap:8px;margin-top:10px">${['admin', 'finance'].includes(q.role) ? '<a class="btn soft sm" href="/gestion/finanzas">Finanzas</a><a class="btn soft sm" href="/gestion/tarifas">Tarifas y niveles</a><a class="btn soft sm" href="/gestion/promociones">Promociones</a><a class="btn soft sm" href="/gestion/simulador">Simulador</a>' : ''}${q.role === 'admin' ? '<a class="btn soft sm" href="/gestion/ajustes">Ajustes</a><a class="btn soft sm" href="/gestion/equipo">Equipo</a>' : ''}</div></div>`;
   let hits = '';
   if (query.q) { const r = await api(`/admin/search?q=${encodeURIComponent(query.q)}`); hits = `<div class="card section"><p class="bold">Resultados para «${esc(query.q)}»</p>${r.hits.map((h) => `<p class="small"><b>${esc(h.kind)}</b> · ${esc(h.ref)} · ${esc(h.status)} ${h.kind === 'incidencia' ? `<a href="/gestion/incidencias/${h.id}">Abrir</a>` : ''}</p>`).join('') || '<p class="small muted">Sin coincidencias.</p>'}</div>`; }
   const sec = (t, n, inner) => `<details class="card section" ${n ? 'open' : ''}><summary class="row between" style="cursor:pointer;min-height:44px"><b>${t}</b><span class="chip ${n ? 'warn' : ''}">${n}</span></summary>${inner || '<p class="small muted">Nada pendiente.</p>'}</details>`;
@@ -90,7 +90,7 @@ act('ticketNote', async (el) => { const note = await askText(el.dataset.close ? 
 route('/gestion/ajustes', async () => {
   const ok = needSupport(); if (!ok) return { body: '' }; if (ok === 'denied') return denied;
   let r; try { r = await api('/admin/settings'); } catch (e) { return { title: 'Ajustes', body: `<div class="pad section"><p class="note bad">${esc(e.message)}</p></div>` }; }
-  return { title: 'Ajustes de negocio', body: `<div class="pad section"><p class="small muted">Cada cambio pide un motivo y queda en el registro de actuaciones. Se aplica al momento en la app y en los textos legales.</p>
+  return { title: 'Ajustes de negocio', body: `<div class="pad section"><p class="small muted">Cada cambio pide un motivo y queda en el registro de actuaciones. Las comisiones, gastos de gestión, cancelaciones y plazos de cobro se gestionan como versiones en <a href="/gestion/tarifas">Tarifas</a>.</p>
     ${r.settings.map((x) => `<form class="card section" data-submit="saveSetting" data-key="${esc(x.key)}"><label class="field"><span class="lbl">${esc(x.label)}</span><input class="input num" type="number" name="value" value="${esc(x.value)}" min="${x.min}" max="${x.max}" step="1" required/></label><label class="field"><span class="lbl">Motivo</span><input class="input" name="reason" required/></label><button class="btn secondary sm" style="margin-top:8px">Guardar</button></form>`).join('')}</div>`, tabs: 'support' };
 });
 act('saveSetting', async (f, d) => { try { await api('/admin/settings', { method: 'PUT', body: { key: f.dataset.key, value: d.value, reason: d.reason } }); const cfg = await api('/config'); Object.assign(CONFIG.money, cfg.config.money); Object.assign(CONFIG.booking, cfg.config.booking); Object.assign(CONFIG.cancellation, cfg.config.cancellation); toast('Ajuste guardado'); rerender(); } catch (e) { toast(e.message); } });
@@ -128,6 +128,14 @@ route('/gestion/incidencias/:id', async ({ params }) => {
       ${i.files.length ? `<p class="small section"><b>Archivos:</b> ${i.files.map((f) => esc(f.name)).join(', ')}</p>` : ''}
       ${r.access.length ? `<ul class="xs muted" style="padding-left:18px;margin-top:8px">${r.access.map((a) => `<li>${esc(a.what)} · ${esc(a.by)} · ${esc(fmtStamp(a.at))} · ${esc(a.reason)}</li>`).join('')}</ul>` : ''}</div>
     <div class="card section"><p class="bold">Mensajes</p>${i.messages.map((m) => `<p class="small"><b>${esc(m.by)}</b>: ${esc(m.text)}</p>`).join('') || '<p class="small muted">Sin mensajes.</p>'}</div>
+    ${i.status !== 'resuelta' ? `<form class="card section" data-submit="opsResolve" data-id="${i.id}"><p class="bold">Resolver</p><p class="xs muted">Escucha a las dos partes antes de decidir. Cada decisión mueve dinero en el libro contable y queda registrada.</p>
+      <label class="field"><span class="lbl">Decisión</span><select class="input" name="outcome">${[['refund_full', 'Devolver todo al cliente'], ['refund_partial', 'Devolución parcial'], ['pay_pro_full', 'Pagar el servicio completo a la profesional'], ['no_show', 'Ausencia del cliente confirmada'], ['justified_cancel', 'Cancelación justificada: devolver la compensación'], ['compensation', 'Compensación a la profesional (la paga Chachat)'], ['request_info', 'Pedir más información']].map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
+      <div class="row wrap" style="gap:8px"><label class="field" style="width:150px"><span class="lbl small">Importe € (parcial o compensación)</span><input class="input num" name="amount" inputmode="decimal"/></label><label class="field" style="width:150px"><span class="lbl small">% ausencia (máx. tarifa)</span><input class="input num" type="number" name="pct" min="0" max="100"/></label></div>
+      <label class="check"><input type="checkbox" name="faultPro"/> Responsabilidad confirmada de la profesional (cuenta para su nivel)</label>
+      <label class="field"><span class="lbl">Mensaje a las partes (opcional)</span><input class="input" name="message"/></label>
+      <label class="field"><span class="lbl">Motivo (queda registrado)</span><input class="input" name="reason" required/></label>
+      <label class="check"><input type="checkbox" name="confirm" required/> Confirmo la decisión</label>
+      <p class="small" id="resErr" role="alert" style="color:var(--rojo)"></p><button class="btn primary block" style="margin-top:8px">Aplicar decisión</button></form>` : `<div class="card section"><p class="bold">Resolución</p><p class="small">${esc(i.resolution?.summary || '')}${i.resolution?.reason ? ` · ${esc(i.resolution.reason)}` : ''}</p></div>`}
     <form class="card section" data-submit="opsUpdate" data-id="${i.id}"><p class="bold">Actuar</p><label class="field"><span class="lbl">Estado</span><select class="input" name="status"><option value="">Sin cambio</option>${Object.entries(statusText.incident).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label><label class="check"><input type="checkbox" name="assign"/> Asignármela</label><label class="field"><span class="lbl">Mensaje a quien informa (opcional)</span><textarea class="input" name="message"></textarea></label><label class="field"><span class="lbl">Motivo de la decisión</span><input class="input" name="reason" required/></label><button class="btn primary block" style="margin-top:12px">Guardar</button></form>
   </div>`;
   return { title: i.ref, body, backTo: '/gestion', tabs: 'support' };
@@ -142,6 +150,13 @@ act('opsAccess', async (el) => {
     if (r.messages) cur.messages = r.messages;
     store.sset(k, cur); rerender();
   } catch (e) { toast(e.message); }
+});
+act('opsResolve', async (f, d) => {
+  try {
+    const amountCents = d.amount ? Math.round(Number(String(d.amount).replace(',', '.')) * 100) : undefined;
+    await api(`/admin/incidents/${f.dataset.id}/resolve`, { method: 'POST', body: { outcome: d.outcome, amountCents, pct: d.pct === '' || d.pct == null ? undefined : Number(d.pct), faultPro: !!d.faultPro, message: d.message || undefined, reason: d.reason, confirm: !!d.confirm } });
+    toast('Decisión aplicada y registrada'); rerender();
+  } catch (e) { f.querySelector('#resErr').textContent = e.message; }
 });
 act('opsUpdate', async (f, d) => {
   try { await api(`/admin/incidents/${f.dataset.id}/update`, { method: 'POST', body: { status: d.status || undefined, assign: !!d.assign, message: d.message || undefined, reason: d.reason } }); toast('Guardado y registrado'); rerender(); }

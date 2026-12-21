@@ -60,7 +60,7 @@ route('/seguridad', () => page('Seguridad y confianza', `<h1 class="h2">Segurida
   <p class="small muted section">Chachat no ofrece seguros ni comprueba antecedentes penales. Lo que no comprobamos, no lo mostramos.</p>${footer()}`));
 
 route('/precios', () => page('Precios', `<h1 class="h2">Precios claros</h1>
-  ${paras(['Cada profesional pone su precio por hora y su duración mínima. Lo ves en su perfil y en cada resultado.', 'Ejemplo: 2 horas a 16 €/h son 32 € por visita. Martes y jueves durante 4 semanas: 8 visitas, 256 €.', HELP[2].items[1].a()[0], CONFIG.cancellation.text, 'Pagas por el tiempo real trabajado: si termina antes, pagas menos. Si necesita más, te lo pide y tú decides.'])}
+  ${paras(['Cada profesional pone su precio por hora y su duración mínima. Lo ves en su perfil y en cada resultado.', (() => { const f = CONFIG.tariff?.clientFeePct || 0; const v = Math.round(3200 * (1 + f / 100)); const e = (c) => (c / 100).toLocaleString('es-ES', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 }) + ' €'; return `Ejemplo: 2 horas a 16 €/h son 32 € de servicio${f ? ` + ${e(v - 3200)} de gastos de gestión = ${e(v)} por visita` : ' por visita'}. Martes y jueves: ${e(v * 2)} por semana y ${e(v * 8)} en 4 semanas (8 visitas; 4 semanas no son un mes natural).`; })(), HELP[2].items[1].a()[0], CONFIG.cancellation.text, 'Pagas por el tiempo real trabajado: si termina antes, pagas menos. Si necesita más, te lo pide y tú decides.'])}
   <a class="btn primary block xl section" href="/buscar">Ver precios cerca de mí</a>${footer()}`));
 
 route('/zonas', () => {

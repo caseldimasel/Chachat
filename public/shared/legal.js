@@ -6,6 +6,10 @@ import { CONFIG } from './config.js';
 
 const C = () => CONFIG;
 const PEND = '[pendiente: datos de la sociedad titular]';
+const T = () => C().tariff || null;
+const pct = (n) => `${String(n ?? 0).replace('.', ',')} %`;
+const tariffNote = () => (T()?.scenario === 'prueba' ? ' Porcentajes del escenario de pruebas, pendientes de aprobación comercial y jurídica.' : '');
+const levelsText = () => (T() ? Object.entries(T().levels).map(([l, v]) => `${l[0].toUpperCase()}${l.slice(1)}: ${pct(v.commissionPct)} y ${pct(v.acquisitionPct)} de captación`).join('; ') : '');
 
 export const HELP = [
   { cat: 'Empezar', items: [
@@ -35,14 +39,16 @@ export const HELP = [
   ] },
   { cat: 'Pagos', items: [
     { slug: 'cuando-pago', q: '¿Cuándo se me cobra?', a: () => [
-      `Antes de cada visita se reserva el importe en tu tarjeta (unas ${C().booking.authorizeBeforeHours} h antes). Es una retención, no un cargo.`,
-      'El cargo se hace al terminar la visita, por el tiempo real. Si la visita se cancela a tiempo, la retención se anula.',
+      'Al enviar una solicitud se preautoriza en tu tarjeta el importe de la primera visita. Es una retención, no un cargo: si la profesional no acepta, la solicitud caduca o la retiras, se anula.',
+      `En las reservas recurrentes, cada visita siguiente se preautoriza unas ${C().booking.authorizeBeforeHours} h antes. Nunca cobramos varias semanas por adelantado.`,
+      `${T()?.captureText || 'El cargo se hace después de la visita.'}`,
       'Un mensaje en el chat nunca activa un cobro: solo los botones de aceptar.'] },
     { slug: 'comisiones', q: '¿Cuánto se queda Chachat?', a: () => [
-      C().money.commissionPct || C().money.clientFeeCents ? `Comisión de ${C().money.commissionPct} % sobre el importe de la profesional y ${(C().money.clientFeeCents / 100).toFixed(2).replace('.', ',')} € de gestión por visita para el cliente. Lo ves desglosado antes de aceptar.` : 'Ahora mismo no cobramos comisión. Si cambia, lo verás desglosado antes de aceptar y te avisaremos.'] },
+      T() && (T().clientFeePct || T().levels?.bronce?.commissionPct) ? `El cliente paga unos gastos de gestión del ${pct(T().clientFeePct)} sobre el servicio. La profesional paga una comisión según su nivel (${levelsText()}). La comisión de captación solo se aplica al primer servicio cobrado con cada cliente nuevo.${tariffNote()}` : 'Ahora mismo no cobramos comisión ni gastos de gestión. Si cambia, lo verás desglosado antes de aceptar y te avisaremos.',
+      'Antes de confirmar ves siempre el desglose completo: servicio, gastos de gestión, descuentos, impuestos y total.'] },
     { slug: 'recibos', q: '¿Dónde están mis recibos?', a: () => ['En «Cuenta» → «Pagos y recibos». Cada visita cobrada tiene su recibo descargable.'] },
     { slug: 'cobro-profesional', q: 'Soy profesional: ¿cuándo cobro?', a: () => [
-      `El importe de cada visita queda pendiente ${C().booking.closeReviewHours} h por si hay una reclamación. Después pasa a «Disponible» y se transfiere a tu cuenta bancaria verificada.`,
+      `El importe de cada visita queda pendiente ${C().booking.payoutHoldHours} h desde que terminas, por si hay una reclamación. Después pasa a «Disponible» y puedes retirarlo a tu cuenta bancaria: transferencia estándar (${T()?.payouts?.standardLabel || 'unos días hábiles'}) o instantánea (${T()?.payouts?.instantLabel || 'en minutos'}, con un coste del ${pct(T()?.payouts?.instantPct)}).`,
       'No hacemos pagos en efectivo ni a cuentas de otras personas.'] },
   ] },
   { cat: 'Confianza y seguridad', items: [
@@ -82,30 +88,33 @@ export const LEGAL = {
     ['Qué es Chachat', 'Una plataforma de intermediación. El servicio de limpieza lo presta la profesional, que es una persona particular que limpia personalmente. No se admiten empresas, agencias ni perfiles compartidos.'],
     ['Cuenta', 'Una cuenta por persona, verificada con un código enviado a tu correo o teléfono. Puedes usarla como cliente y como profesional.'],
     ['Cómo se contrata', 'El cliente envía una solicitud o acepta una propuesta. El acuerdo queda cerrado cuando la otra parte lo acepta expresamente en la app. Los mensajes no crean compromisos económicos.'],
-    ['Precios y pagos', `Precio por hora fijado por la profesional, con su duración mínima. ${C().money.commissionPct ? `Comisión de ${C().money.commissionPct} %.` : 'Sin comisión en este momento.'} Retención antes de la visita y cargo al terminar, por el tiempo real.`],
+    ['Precios y pagos', `Precio por hora fijado por la profesional, con su duración mínima. ${T() && T().clientFeePct ? `Gastos de gestión para el cliente del ${pct(T().clientFeePct)} y comisión para la profesional según su nivel.${tariffNote()}` : 'Sin comisión en este momento.'} Preautorización al solicitar y cargo después de la visita. Cada reserva conserva las condiciones vigentes cuando se solicitó.`],
     ['Fuera de la plataforma', 'No está permitido desviar pagos o servicios fuera de Chachat para eludir la plataforma. Puede suponer la suspensión de la cuenta.'],
     ['Responsabilidad', 'Chachat responde de su servicio de intermediación. No ofrece seguros ni garantías sobre el servicio de limpieza más allá de lo que digan estas condiciones y la ley. (Pendiente de revisión jurídica.)'],
   ] },
   'condiciones-clientes': { title: 'Condiciones para clientes', body: () => [
-    ['Tu solicitud', `Caduca si no hay respuesta en ${C().booking.requestExpiryHours} h. Mientras no se acepta no se cobra nada.`],
+    ['Tu solicitud', `Al enviarla se preautoriza el importe de la primera visita. Caduca si no hay respuesta en ${C().booking.requestExpiryHours} h. Mientras no se acepta no se cobra nada y, si no se acepta, la preautorización se anula.`],
     ['Durante la visita', 'Facilita el acceso y unas condiciones seguras. No se piden códigos de alarma ni fotos de llaves por el chat.'],
     ['Después', `Tienes ${C().booking.closeReviewHours} h para comunicar un problema. Puedes dejar una opinión por visita.`],
   ] },
   'condiciones-profesionales': { title: 'Condiciones para profesionales', body: () => [
     ['Quién puede anunciarse', 'Personas mayores de edad que realizan personalmente la limpieza. Un perfil por persona, con tu foto real. No se permiten empresas, agencias ni equipos.'],
     ['Tus precios y tu horario', 'Los decides tú. Debes mantener tu disponibilidad al día; las reservas solo entran en los huecos que marcas.'],
-    ['Cobros', `Recibes el importe de la visita menos la comisión vigente (${C().money.commissionPct} %), tras ${C().booking.payoutHoldHours} h de retención, en una cuenta bancaria a tu nombre verificada por el proveedor de pagos.`],
+    ['Comisiones y niveles', `Pagas una comisión ordinaria y, solo en el primer servicio cobrado con cada cliente nuevo, una comisión de captación. Ambas dependen de tu nivel (${levelsText() || 'sin comisiones ahora'}).${tariffNote()} El nivel se calcula con servicios completados, valoraciones verificadas, clientes distintos y recurrentes, antigüedad e incidencias confirmadas tras revisión. Puedes pedir que se revise.`],
+    ['Cobros', `Recibes el importe del servicio menos tus comisiones. Queda pendiente ${C().booking.payoutHoldHours} h desde que terminas y luego pasa a disponible para retirarlo a una cuenta bancaria a tu nombre verificada por el proveedor de pagos. Las promociones de Chachat no reducen lo que recibes.`],
     ['Obligaciones fiscales y laborales', 'Eres responsable de tus obligaciones fiscales y de Seguridad Social según tu situación. Las plataformas digitales deben comunicar a la Administración tributaria información sobre los ingresos obtenidos a través de ellas (pendiente de validar alcance y umbrales).'],
   ] },
   cancelacion: { title: 'Política de cancelación y modificaciones', body: () => [
     ['Cliente', C().cancellation.text],
-    ['Profesional', 'Si cancelas una visita aceptada, el cliente no paga nada y le avisamos al momento. Las cancelaciones repetidas sin causa justificada pueden suponer la suspensión del perfil.'],
+    ['Compensación', 'Cuando el cliente cancela tarde, el importe de cancelación va íntegro a la profesional y los gastos de gestión se devuelven al cliente. Antes de confirmar ves el desglose exacto: qué se cobra, qué recibe la profesional y qué se te devuelve.'],
+    ['Profesional', 'Si cancelas una visita aceptada, el cliente recupera todo, le avisamos al momento y le ofrecemos buscar otra profesional (nunca se asigna sin su permiso). Las cancelaciones repetidas sin causa justificada cuentan para tu nivel y pueden suponer la suspensión del perfil.'],
     ['Causas justificadas', 'Fallecimiento de un familiar cercano, enfermedad o accidente, causa grave e imprevista o un riesgo para la seguridad. Soporte puede pedir justificantes. En ese caso no se aplica cargo ni penalización.'],
     ['Modificaciones', 'Cualquier cambio de fecha, hora o duración necesita que la otra persona lo acepte. Hasta entonces se mantiene lo acordado. Puedes cambiar una sola visita o toda la serie.'],
-    ['Retrasos y ausencias', 'Si la profesional no llega, avísanos desde la visita: no se cobra. Si el cliente no está, la profesional espera 30 minutos y lo comunica desde la app; soporte decide el importe aplicable según esta política (pendiente de fijar el porcentaje).'],
+    ['Retrasos y ausencias', 'Si la profesional no llega, avísanos desde la visita: no se cobra. Si el cliente no está, la profesional espera 30 minutos y lo comunica desde la app; soporte revisa las pruebas y puede aplicar hasta el ${pct(T()?.cancellation?.noShowPct)} del servicio a favor de la profesional.'],
   ] },
   reembolsos: { title: 'Política de pagos y reembolsos', body: () => [
-    ['Cuándo se cobra', `Retención unas ${C().booking.authorizeBeforeHours} h antes de cada visita y cargo al terminarla. Si falla, no se cobra nada y te pedimos otro método.`],
+    ['Cuándo se cobra', `Preautorización al enviar la solicitud (y, en reservas recurrentes, unas ${C().booking.authorizeBeforeHours} h antes de cada visita siguiente). ${T()?.captureText || ''} Si la preautorización falla, no se cobra nada y te pedimos otro método.`],
+    ['Justificantes', 'Tras cada cobro recibes un justificante de pago. No es una factura: la emisión de facturas está pendiente de definir con asesoría fiscal.'],
     ['Reembolsos', 'Totales o parciales, tras revisar una incidencia o por una cancelación con derecho a devolución. Vuelven a la misma tarjeta; el plazo depende de tu banco.'],
     ['Cobros duplicados', 'Cada cobro tiene una clave única: aunque se repita la petición (por ejemplo, si se corta la conexión), solo se cobra una vez.'],
   ] },

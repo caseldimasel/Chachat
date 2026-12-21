@@ -143,7 +143,7 @@ route('/profesional/tarifas', async () => {
     <label class="check"><input type="checkbox" name="acceptsSeries" ${p.acceptsSeries ? 'checked' : ''}/> Acepto reservas periódicas</label>
     <label class="check"><input type="checkbox" name="acceptsStable" ${p.acceptsStable ? 'checked' : ''}/> Me interesan propuestas estables</label>
     <label class="check"><input type="checkbox" name="petsOk" ${p.petsOk ? 'checked' : ''}/> Acepto casas con mascotas</label>
-    <div class="note info section" aria-live="polite" id="simBox">${icon('euro')}<div>Si trabajas dos horas a <b class="num">${money(sim.rateCents)}/h</b>, el cliente paga <b class="num">${money(sim.total)}</b> y recibirás <b class="num">${money(sim.proReceives)}</b>. Comisión en la demo: ${CONFIG.money.commissionPct} %.</div></div>
+    <div class="note info section" aria-live="polite" id="simBox">${icon('euro')}<div>Si trabajas dos horas a <b class="num">${money(sim.rateCents)}/h</b>, el cliente paga <b class="num">${money(sim.total)}</b> y recibirás <b class="num">${money(sim.proReceives)}</b>. Estimación con la comisión de tu nivel para clientes que repiten. <a href="/profesional/calculadora">Ver el cálculo completo</a>.</div></div>
     <p class="xs muted">Los cambios de tarifa se aplican a futuras propuestas. Las visitas confirmadas conservan el precio pactado.</p>
     <div id="formErr"></div></form>`;
   return { title: 'Servicios y tarifas', body, actionBar: `<div class="btns"><button class="btn primary" data-act="submitForm">Guardar y continuar</button></div>` };
@@ -153,7 +153,7 @@ act('ratesLive', () => {
   const first = fd.getAll('svc')[0] || 'habitual';
   const rate = Math.round(Number(fd.get(`rate_${first}`) || 15) * 100);
   const b = visitBreakdown({ rateCents: rate, durMin: 120 });
-  document.getElementById('simBox').innerHTML = `${icon('euro')}<div>Si trabajas dos horas a <b class="num">${money(rate)}/h</b>, el cliente paga <b class="num">${money(b.total)}</b> y recibirás <b class="num">${money(b.proReceives)}</b>.${b.commission ? ` Comisión: ${money(b.commission)}.` : ` Comisión en la demo: ${CONFIG.money.commissionPct} %.`}</div>`;
+  document.getElementById('simBox').innerHTML = `${icon('euro')}<div>Si trabajas dos horas a <b class="num">${money(rate)}/h</b>, el cliente paga <b class="num">${money(b.total)}</b> y recibirás <b class="num">${money(b.proReceives)}</b>.${b.commission ? ` Comisión: ${money(b.commission)}.` : ''} <a href="/profesional/calculadora?tarifa=${rate / 100}&min=120">Ver el cálculo completo</a></div>`;
 });
 act('saveRates', async (f) => {
   const fd = new FormData(f);
@@ -324,7 +324,8 @@ route('/profesional/solicitudes/:id', async ({ params, query }) => {
   const body = `<div class="pad section">
     <div class="card"><p class="xs muted bold">Solicitud de</p><p class="h3">${esc(q.clientName)}</p>
       <table class="table small" style="margin-top:8px"><tr><td>Barrio</td><td class="r">${esc(q.zone || '')}</td></tr><tr><td>Tareas</td><td class="r" style="white-space:normal">${esc(q.tasks.map((t) => taskById(t)?.name).join(', '))}</td></tr>${q.priorities?.length ? `<tr><td>Prioridades</td><td class="r" style="white-space:normal">${esc(q.priorities.join(' > '))}</td></tr>` : ''}<tr><td>Duración</td><td class="r">${durLabel(v.slots[0].dur)}${v.slots.some((s) => s.dur !== v.slots[0].dur) ? ' (varía)' : ''} por visita</td></tr><tr><td>Productos</td><td class="r">${(q.details?.products || h.products) === 'profesional' ? 'Los traes tú' : 'Los pone el hogar'}</td></tr><tr><td>Mascotas</td><td class="r">${esc(h.pets || q.details?.pets || 'No')}</td></tr><tr><td>Ascensor</td><td class="r">${h.lift ? 'Sí' : h.lift === false ? 'No' : '—'}</td></tr><tr><td>Desplazamiento estimado</td><td class="r">No disponible</td></tr><tr><td>Responder antes de</td><td class="r"><b>${esc(fmtStamp(q.expiresAt))}</b></td></tr></table>
-      <p class="num" style="margin-top:8px"><span class="small">Recibirás</span> <b style="font-size:22px">${money(v.proTotalCents)}</b> <span class="small muted">${v.slots.length > 1 ? `por el bloque de ${v.slots.length} visitas` : ''}</span></p>
+      ${proEconomicsCard(q)}
+      ${v.slots.length > 1 ? `<p class="num" style="margin-top:8px"><span class="small">Recibirás en total</span> <b style="font-size:20px">${money(v.proTotalCents)}</b> <span class="small muted">por el bloque de ${v.slots.length} visitas</span></p>` : ''}
       ${q.previous ? `<p class="xs muted">Versión ${v.v}. Antes: ${q.previous.count || q.previous.slots.length} visitas · ${money(q.previous.proTotalCents)}</p>` : ''}</div>
     <p class="small muted section">${q.status === 'contrapropuesta' && q.pendingWith === 'client' ? `Has propuesto un cambio. Esperando a ${esc(q.clientName)}.` : `Estado: ${esc(statusText.request[q.status])}`}</p>
     ${bad.length && canAnswer ? `<div class="note warn" role="alert">${icon('alert')}<div><b>${bad.length === 1 ? 'Una fecha no encaja' : `${bad.length} fechas no encajan`} en tu agenda.</b> Puedes proponer otra hora solo para ${bad.length === 1 ? 'esa' : 'esas'} y mantener el resto.</div></div>` : ''}
@@ -336,15 +337,29 @@ route('/profesional/solicitudes/:id', async ({ params, query }) => {
   const bar = canAnswer && !editing ? `<div class="btns"><button class="btn secondary" data-act="proReject" data-id="${q.id}">Rechazar</button><a class="btn secondary" href="?cambiar=1">Proponer cambio</a><button class="btn primary" data-act="proAccept" data-id="${q.id}" data-v="${v.v}" ${bad.length ? 'aria-disabled="true"' : ''}>Aceptar</button></div>` : null;
   return { title: 'Solicitud', body, actionBar: bar, backTo: '/profesional/solicitudes' };
 });
+// Desglose de la pantalla de solicitud: 45,00 − 3,60 − 3,15 = RECIBIRÁS 38,25, con el porqué.
+export function proEconomicsCard(q) {
+  const e = q.economics, f = e?.firstVisit;
+  if (!f) return '';
+  const row = (l, v, cls = '') => `<tr class="${cls}"><td>${l}</td><td class="r num">${v}</td></tr>`;
+  return `<div class="card flat" style="margin-top:10px"><p class="xs muted bold">${q.version.slots.length > 1 ? 'Primera visita' : 'Lo que recibes'}</p><table class="table"><tbody>
+    ${row('Importe del servicio', money(f.service))}
+    ${row(`Comisión ordinaria Chachat (${e.commissionPct} %)`, `−${money(f.commission)}`)}
+    ${f.acquisition ? row(`Comisión de captación (${e.acquisitionPct} %)`, `−${money(f.acquisition)}`) : ''}
+    ${f.commissionTax ? row('Impuestos sobre comisiones', `−${money(f.commissionTax)}`) : ''}
+    ${row('RECIBIRÁS', money(f.proReceives), 'bold')}</tbody></table>
+    <p class="xs muted">Nivel ${esc(e.levelLabel)}. Los gastos de gestión que paga el cliente no salen de tu dinero.</p>
+    <details style="margin-top:4px"><summary class="small bold" style="cursor:pointer;min-height:40px;display:flex;align-items:center">Por qué se aplican estas comisiones</summary><ul class="small" style="padding-left:18px;margin:4px 0">${e.why.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></details></div>`;
+}
 act('proAccept', async (el) => {
   if (el.getAttribute('aria-disabled') === 'true') return toast('Hay fechas que no encajan. Propón un cambio para esas fechas.');
   await busy(el, async () => {
     try { await api(`/requests/${el.dataset.id}/accept`, { method: 'POST', body: { version: Number(el.dataset.v) } }); toast('Aceptada. Hemos avisado al cliente.'); }
-    catch (e) { toast(e.message); }
+    catch (e) { if (e.data?.code === 'payout_onboarding' || /cuenta de cobro/i.test(e.message)) { toast(e.message); return navigate('/profesional/cobros'); } toast(e.message); }
   });
   rerender();
 });
-act('proReject', async (el) => { if (!await confirmDlg('¿Rechazar la solicitud? No hay penalización.')) return; await api(`/requests/${el.dataset.id}/reject`, { method: 'POST', body: {} }); toast('Rechazada'); rerender(); });
+act('proReject', async (el) => { if (!await confirmDlg('¿Rechazar la solicitud? No hay penalización y se anula la preautorización del cliente.')) return; await api(`/requests/${el.dataset.id}/reject`, { method: 'POST', body: {} }); toast('Rechazada'); rerender(); });
 act('sendCounter', async (f, data) => {
   const r = await api(`/requests/${f.dataset.id}`);
   const fd = new FormData(f);
@@ -401,7 +416,7 @@ route('/profesional/ingresos', async ({ query }) => {
   const body = `<div class="pad section"><div class="kpis"><div class="kpi"><div class="v num">${money(T.previsto)}</div><div class="l">Previsto</div></div><div class="kpi"><div class="v num">${money(T.pendiente)}</div><div class="l">Pendiente de cobro</div></div><div class="kpi"><div class="v num">${money(T.disponible)}</div><div class="l">Disponible</div></div><div class="kpi"><div class="v num">${money(T.transferido)}</div><div class="l">Transferido</div></div></div>
     <p class="xs muted" style="margin-top:8px">Un importe no está recibido solo porque el cliente haya pagado: primero queda pendiente ${CONFIG.booking.payoutHoldHours} h, luego disponible y después se transfiere.</p>
     <form class="row wrap section" style="gap:8px" data-submit="earnFilter"><label class="field grow" style="margin-top:0"><span class="lbl small">Desde</span><input class="input" type="date" name="desde" value="${esc(query.desde || '')}"/></label><label class="field grow" style="margin-top:0"><span class="lbl small">Hasta</span><input class="input" type="date" name="hasta" value="${esc(query.hasta || '')}"/></label><button class="btn soft sm" style="align-self:flex-end">Filtrar</button></form>
-    <div class="row wrap" style="margin-top:8px"><button class="btn secondary sm" data-act="earnCsv">${icon('download', 'sm')} Descargar resumen</button>${T.disponible ? `<button class="btn primary sm" data-act="transfer">Simular transferencia (sin dinero real)</button>` : ''}</div>
+    <div class="row wrap" style="margin-top:8px"><button class="btn secondary sm" data-act="earnCsv">${icon('download', 'sm')} Descargar resumen</button><a class="btn primary sm" href="/profesional/saldo">Mi saldo y retiradas</a></div>
     <div class="section">${e.rows.map((r) => `<div class="card flat" style="margin-top:8px"><div class="row between"><b class="small">${esc(fmtSlot(r))}</b><span class="chip ${r.state === 'transferido' ? 'ok' : r.state === 'fallida' ? 'bad' : 'warn'}">${lbl[r.state]}</span></div><p class="small">${esc(r.clientName)}</p><table class="table small"><tr><td>Bruto</td><td class="r">${money(r.gross)}</td></tr><tr><td>Gastos</td><td class="r">−${money(r.fees)}</td></tr>${r.adjustments.map((a) => `<tr><td>Ajuste: ${esc(a.reason)}</td><td class="r">${money(a.amountCents)}</td></tr>`).join('')}<tr class="total"><td>Resultado</td><td class="r">${money(r.amount)}</td></tr></table>${r.state === 'fallida' ? '<p class="small badge-bad">La transferencia falló. Revisa tus datos de cobro en el proveedor de pagos.</p>' : ''}</div>`).join('') || '<p class="muted">Sin movimientos todavía.</p>'}</div></div>`;
   return { title: 'Ingresos', body, backTo: '/profesional/hoy', mount: () => { window.__earn = e; } };
 });
@@ -413,7 +428,6 @@ act('earnCsv', () => {
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
   a.download = 'resumen-ingresos.csv'; a.dataset.native = '1'; a.click();
 });
-act('transfer', async () => { const r = await api('/pro/payouts/transfer', { method: 'POST' }); toast(`Transferencia simulada de ${money(r.amountCents)} enviada`); rerender(); });
 
 // ───────── 36 · Mi reputación ─────────
 route('/profesional/opiniones', async () => {
@@ -443,7 +457,7 @@ route('/profesional/perfil', async () => {
   const p = m.profile;
   const row = (href, ic, t, sub = '') => `<a class="list-item" href="${href}">${icon(ic)}<span class="grow"><b>${t}</b>${sub ? `<br><span class="small muted">${sub}</span>` : ''}</span>${icon('chev')}</a>`;
   const body = `<div class="pad section"><div class="card row">${portrait(p, 64)}<div class="grow"><p class="h3">${esc(p.firstName)} ${esc(p.lastInitial)}.</p><p class="small muted">${p.status === 'published' ? 'Perfil publicado' : p.status === 'paused' ? 'Perfil pausado' : 'Borrador'} · ${money(p.rateCents)}/h</p></div></div>
-    <div class="card section" style="padding-top:4px;padding-bottom:4px">${row(`/p/${p.id}`, 'user', 'Así te ven')}${row('/profesional/ingresos', 'euroCircle', 'Ingresos')}${row('/profesional/opiniones', 'star', 'Mi reputación')}${row('/profesional/presentacion', 'edit', 'Presentación')}${row('/profesional/tarifas', 'euro', 'Servicios y tarifas')}${row('/profesional/zonas', 'pin', 'Área de trabajo')}${row('/profesional/disponibilidad', 'calendar', 'Disponibilidad')}${row('/profesional/publicar', 'shield', 'Verificación y publicación')}</div>
+    <div class="card section" style="padding-top:4px;padding-bottom:4px">${row(`/p/${p.id}`, 'user', 'Así te ven')}${row('/profesional/saldo', 'euroCircle', 'Mi saldo')}${row('/profesional/nivel', 'star', 'Mi nivel en Chachat')}${row('/profesional/ingresos', 'euro', 'Ingresos por servicio')}${row('/profesional/cobros', 'lock', 'Cuenta de cobro')}${row('/profesional/opiniones', 'star', 'Mi reputación')}${row('/profesional/presentacion', 'edit', 'Presentación')}${row('/profesional/tarifas', 'euro', 'Servicios y tarifas')}${row('/profesional/zonas', 'pin', 'Área de trabajo')}${row('/profesional/disponibilidad', 'calendar', 'Disponibilidad')}${row('/profesional/publicar', 'shield', 'Verificación y publicación')}</div>
     <div class="card section"><p class="xs muted bold">Modo activo: profesional</p><button class="btn secondary block" style="margin-top:8px" data-act="switchMode" data-m="client">${icon('swap')} Cambiar a modo cliente</button></div>
     <a class="btn ghost block section" href="/cuenta">Cuenta y privacidad</a></div>`;
   return { title: 'Perfil', header: proHeader('Perfil'), body, tabs: 'pro' };

@@ -1,5 +1,5 @@
 // Acceso, mensajes, reserva, visitas, pagos, ayuda, cuenta y avisos.
-import { route, act, api, navigate, rerender, render, S, store, esc, icon, logo, avatar, portrait, stars, money, toast, panel, announce, nowMs, goBack, setToken, loadMe, busy, ApiError, errorBlock, statusText, fileUrl, defaultHome, uidLocal, confirmDlg, askText, loc, shrinkImage } from '../core.js';
+import { route, act, actions, api, navigate, rerender, render, S, store, esc, icon, logo, avatar, portrait, stars, money, toast, panel, announce, nowMs, goBack, setToken, loadMe, busy, ApiError, errorBlock, statusText, fileUrl, defaultHome, uidLocal, confirmDlg, askText, loc, shrinkImage } from '../core.js';
 import { CONFIG } from '../shared/config.js';
 import { zoneById, ZONES, TASKS, taskById, PRIORITIES } from '../shared/catalog.js';
 import { expandSpec } from '../shared/schedule.js';
@@ -244,6 +244,7 @@ async function proposalPanel(conv, profileId, name, isClient) {
   const sel = { mode: d.freq === 'weekly' ? 'weekly' : 'once', date: null, start: null, dur: Math.max((d.freq === 'weekly' ? d.weekly.dur : d.once.dur) || 120, 60), tasks: new Set(d.tasks?.length ? d.tasks : ['habitual']), month: null,
     days: new Set(d.freq === 'weekly' ? d.weekly.days : []), wStart: d.freq === 'weekly' ? d.weekly.start : null, startDate: weekStarts[0], period: d.freq === 'weekly' ? (d.weekly.continuous ? 'cont' : String(Math.min(d.weekly.weeks, 12))) : '12' };
   if (!PERIODS_W.some(([v]) => v === sel.period)) sel.period = '12';
+  Object.assign(sel, { priceMode: 'rate', rate: '', fixed: '', supp: '', prev: '' });
   let av = null;
   const load = async () => { try { av = await api(`/profiles/${profileId}/availability?dur=${sel.dur}&days=120`); } catch (e) { av = { days: {}, error: e.message }; } if (sel.dur < (av.minDur || 60)) sel.dur = av.minDur; };
   await load();
@@ -281,9 +282,9 @@ async function proposalPanel(conv, profileId, name, isClient) {
         <div class="row" style="gap:8px"><label class="field grow"><span class="lbl">Empieza</span><select class="input big" data-k2="wfrom">${weekStarts.map((m, k) => `<option value="${m}" ${sel.startDate === m ? 'selected' : ''}>${k === 0 ? 'Esta semana' : k === 1 ? 'La semana que viene' : `Semana del ${parseDate(m).d} ${esc(monthName(parseDate(m).m).slice(0, 3))}`}</option>`).join('')}</select></label>
         <label class="field grow"><span class="lbl">Durante</span><select class="input big" data-k2="period">${PERIODS_W.map(([v, l]) => `<option value="${v}" ${sel.period === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
       if (plan) {
-        const perMonth = price1 * sel.days.size * 4.33;
+        const perWeek = price1 * sel.days.size;
         summary = `<p class="bold">${esc(daysLabel([...sel.days].sort()))} · ${fmtTime(sel.wStart)} a ${fmtTime(sel.wStart + sel.dur)}</p>
-          <p>${sel.period === 'cont' ? `Primeras ${plan.slots.length} visitas (se renueva cada 4 semanas)` : `${plan.slots.length} visitas`}${price1 ? ` · unos <b class="num">${money(Math.round(perMonth / 100) * 100)}</b> al mes` : ''}</p>
+          <p>${sel.period === 'cont' ? `Primeras ${plan.slots.length} visitas (se renueva cada 4 semanas)` : `${plan.slots.length} visitas`}${price1 ? ` · unos <b class="num">${money(perWeek)}</b> por semana` : ''}</p>
           ${plan.busy.length ? `<p class="small" style="margin-top:4px">${icon('alert', 'sm')} ${esc(name)} puede ${plan.ok} de ${plan.slots.length}. Quitamos ${plan.busy.length === 1 ? 'el' : 'los'} ${plan.busy.map((x) => `${parseDate(x).d} ${monthName(parseDate(x).m).slice(0, 3)}`).join(', ')} porque ya está ocupada.</p>` : `<p class="small badge-ok">${icon('check', 'sm')} Puede venir todas las semanas</p>`}`;
       }
     }
@@ -292,7 +293,11 @@ async function proposalPanel(conv, profileId, name, isClient) {
     <div class="stepper sm" role="group" aria-label="Horas por visita"><span class="lbl">Horas por visita</span><button type="button" class="pick" data-k="dur" data-v="-30" ${sel.dur <= (av.minDur || 60) ? 'disabled' : ''} aria-label="Menos tiempo">${icon('minus')}</button><b class="num">${durLabel(sel.dur)}</b><button type="button" class="pick" data-k="dur" data-v="30" ${sel.dur >= 480 ? 'disabled' : ''} aria-label="Más tiempo">${icon('plus')}</button></div>
     ${body}
     <h3 class="ask-h">¿Qué hay que hacer?</h3><div class="row wrap">${TASKS.map((t) => `<button type="button" class="pick ${sel.tasks.has(t.id) ? 'on' : ''}" aria-pressed="${sel.tasks.has(t.id)}" data-k="task" data-v="${t.id}">${esc(t.short)}</button>`).join('')}</div>
-    ${summary ? `<div class="card flat" style="margin-top:14px">${summary}<p class="small muted" style="margin-top:4px">Pagas después de cada visita, por el tiempo real: si acaba antes, pagas menos. Si necesita más tiempo, te lo pide y tú decides.</p></div>` : ''}
+    ${!isClient ? `<h3 class="ask-h">Precio</h3><div class="seg2" role="group" aria-label="Tipo de precio"><button type="button" class="${sel.priceMode === 'rate' ? 'on' : ''}" aria-pressed="${sel.priceMode === 'rate'}" data-k="pmode" data-v="rate">Por horas</button><button type="button" class="${sel.priceMode === 'fixed' ? 'on' : ''}" aria-pressed="${sel.priceMode === 'fixed'}" data-k="pmode" data-v="fixed">Precio cerrado</button></div>
+      <div class="row wrap" style="gap:8px">${sel.priceMode === 'rate' ? `<label class="field" style="width:150px"><span class="lbl small">€/hora (vacío = tu tarifa${av.rateCents ? ` ${money(av.rateCents)}` : ''})</span><input class="input num" inputmode="decimal" data-k2="rate" value="${esc(sel.rate)}"/></label>` : `<label class="field" style="width:150px"><span class="lbl small">Precio cerrado por visita €</span><input class="input num" inputmode="decimal" data-k2="fixed" value="${esc(sel.fixed)}"/></label>`}<label class="field" style="width:150px"><span class="lbl small">Suplemento € (productos, etc.)</span><input class="input num" inputmode="decimal" data-k2="supp" value="${esc(sel.supp)}"/></label></div>
+      ${ready ? `<button type="button" class="btn soft sm" data-k="preview" style="margin-top:8px">Ver importes antes de enviar</button>` : ''}${sel.prev}
+      <p class="xs muted" style="margin-top:4px">La propuesta caduca en ${CONFIG.tariff?.schedule?.proposalExpiryHours || 48} h. Si la cambias, se crea una versión nueva y el cliente ve qué ha cambiado.</p>` : ''}
+    ${summary ? `<div class="card flat" style="margin-top:14px">${summary}<p class="small muted" style="margin-top:4px">${isClient ? 'Al enviarla se preautoriza el importe de la primera visita (no es un cobro). Si necesita más tiempo, te lo pide y tú decides.' : 'El cliente verá el total con gastos de gestión y tendrá que aceptarlo.'}</p></div>` : ''}
     <button class="btn primary block" data-k="send" style="margin-top:12px" ${ready ? '' : 'disabled'}>${isClient ? `Enviar solicitud a ${esc(name)}` : 'Enviar propuesta'}</button>
     ${isClient ? `<p class="xs muted center" style="margin-top:6px">${esc(name)} tiene que aceptarla. Te avisamos en cuanto responda.</p>` : ''}<button class="btn ghost block" data-close>Ahora no</button>`;
   };
@@ -305,6 +310,7 @@ async function proposalPanel(conv, profileId, name, isClient) {
     if (k === 'wstart' && v) sel.wStart = Number(v);
     if (k === 'wfrom') sel.startDate = v;
     if (k === 'period') sel.period = v;
+    if (['rate', 'fixed', 'supp'].includes(k)) { sel[k] = v; sel.prev = ''; }
     paint(`[data-k2="${k}"]`);
   });
   p.el.addEventListener('click', async (e) => {
@@ -316,11 +322,23 @@ async function proposalPanel(conv, profileId, name, isClient) {
     else if (k === 'wd') { const n = Number(b.dataset.v); if (sel.days.has(n)) sel.days.delete(n); else sel.days.add(n); }
     else if (k === 'task') { if (sel.tasks.has(b.dataset.v)) sel.tasks.delete(b.dataset.v); else sel.tasks.add(b.dataset.v); }
     else if (k === 'dur') { sel.dur = Math.min(480, Math.max(60, sel.dur + Number(b.dataset.v))); await load(); if (sel.date && !av.days[sel.date]?.includes(sel.start)) sel.start = null; }
-    else if (k === 'send') {
+    else if (k === 'pmode') { sel.priceMode = b.dataset.v; sel.prev = ''; }
+    else if (k === 'send' || k === 'preview') {
       let spec;
       if (sel.mode === 'once') spec = { type: 'once', date: sel.date, start: sel.start, dur: sel.dur };
       else { const plan = weeklyPlan(); spec = { ...weeklySpec(), removed: plan.busy }; }
-      try { await api(`/conversations/${conv}/proposals`, { method: 'POST', body: { spec, tasks: [...sel.tasks] } }); p.close(); toast(isClient ? `Solicitud enviada a ${name}` : 'Propuesta enviada'); rerender(); }
+      const c100 = (x) => (x === '' || x == null ? undefined : Math.round(Number(String(x).replace(',', '.')) * 100));
+      const terms = isClient ? {} : { rateCents: sel.priceMode === 'rate' ? c100(sel.rate) : undefined, fixedCents: sel.priceMode === 'fixed' ? c100(sel.fixed) : undefined, supplementCents: c100(sel.supp) };
+      if (k === 'preview') {
+        try {
+          const r = await api(`/conversations/${conv}/proposals`, { method: 'POST', body: { spec, tasks: [...sel.tasks], ...terms, preview: true } });
+          const v = r.preview.version, f = r.preview.economics?.firstVisit;
+          sel.prev = `<div class="card flat" style="margin-top:8px"><p class="small">El cliente pagará <b>${money(v.slots[0].breakdown.total)}</b> por visita${v.slots.length > 1 ? ` (${v.slots.length} visitas · ${money(v.totalCents)})` : ''}.</p>${f ? `<p class="small">Tú recibirás <b>${money(f.proReceives)}</b>${f.acquisition ? ` en la primera visita (incluye captación de ${money(f.acquisition)}); en las siguientes, ${money(f.service - f.commission)}` : ''}.</p>` : ''}</div>`;
+        } catch (err) { sel.prev = `<p class="small" role="alert" style="color:var(--rojo)">${esc(err.message)}</p>`; }
+        paint('[data-k="preview"]');
+        return;
+      }
+      try { await api(`/conversations/${conv}/proposals`, { method: 'POST', body: { spec, tasks: [...sel.tasks], ...terms } }); p.close(); toast(isClient ? `Solicitud enviada a ${name}` : 'Propuesta enviada'); rerender(); }
       catch (err) { toast(err.message); }
       return;
     }
@@ -390,6 +408,10 @@ route('/reservar/resumen', async () => {
   if (!b) { navigate('/buscar', { replace: true }); return { body: '' }; }
   if (!requireLogin('Entra para enviar tu solicitud')) return { body: '' };
   const [m, { homes }, { methods }, prof] = await Promise.all([bookingMatch(b), api('/homes'), api('/paymethods'), api(`/profiles/${b.profileId}`)]);
+  // Resumen económico calculado en el servidor (mismas reglas que el cobro): nunca en el navegador.
+  let qt = null, quoteErr = '';
+  try { qt = await api('/quote', { method: 'POST', body: { profileId: b.profileId, spec: b.spec, tasks: b.tasks, promoCode: b.promoCode || undefined } }); }
+  catch (e) { quoteErr = e.message; if (b.promoCode && e.status === 409) { quoteErr = `${e.message} Hemos quitado el código.`; delete b.promoCode; saveBooking(b); try { qt = await api('/quote', { method: 'POST', body: { profileId: b.profileId, spec: b.spec, tasks: b.tasks } }); } catch { qt = null; } } }
   const home = homes.find((h) => h.id === b.homeId);
   const ok = m.per.filter((x) => x.ok);
   const bad = m.per.filter((x) => !x.ok);
@@ -422,12 +444,12 @@ route('/reservar/resumen', async () => {
       <hr><p class="bold">Qué queda fuera</p><p class="small muted">${esc(excludes.join('; '))}.</p>
       <hr><p class="bold">Condiciones</p><p class="small">${esc(CONFIG.cancellation.text)} ${esc(m.firstName)} tiene ${CONFIG.booking.requestExpiryHours} h para responder.</p>
     </div>
-    <div class="card section" aria-live="polite"><h2 class="h3">Precio</h2><table class="table" style="margin-top:4px"><tbody>${rows}</tbody></table>
-      <p class="bold" style="margin-top:8px" id="sumLine">${ok.length} ${ok.length === 1 ? 'visita' : 'visitas'} · ${money(total)}</p>
-      <p class="small muted">Se pagará cada visita por separado. Sin gastos adicionales en la demo.${isSeries ? ` ${weeks} semanas no son un mes natural: sumamos las visitas reales.` : ''}</p></div>
-    <div class="card section"><div class="row between"><h2 class="h3">Pago</h2><a class="small" href="/reservar/pago">${pm ? 'Cambiar' : 'Elegir'}</a></div><p class="small" style="margin-top:4px">${pm ? `${esc(pm.label)} •••• ${pm.last4} · <span class="muted">simulado</span>` : 'Aún no has preparado un método de prueba.'}</p><p class="xs muted" style="margin-top:4px">Hoy no se cobra nada. Si ${esc(m.firstName)} acepta, reservaremos el importe de la ${isSeries ? 'primera visita; las siguientes, 24 h antes de cada una' : 'visita'}. Se cobra al confirmar que ha terminado.</p></div>
+    ${qt ? economicSummary(qt, { isSeries: isSeries || qt.totals.count > 1, firstName: m.firstName }) : `<div class="note warn" role="alert">${icon('alert')}<div>No hemos podido calcular el precio: ${esc(quoteErr)}. No se enviará nada hasta que lo veas.</div></div>`}
+    <div class="card section"><div class="row between"><h2 class="h3">Pago</h2><a class="small" href="/reservar/pago">${pm ? 'Cambiar' : 'Elegir'}</a></div><p class="small" style="margin-top:4px">${pm ? `${esc(pm.label)} •••• ${pm.last4} · <span class="muted">simulado</span>` : 'Aún no has preparado un método de prueba.'}</p>
+      <form data-submit="applyPromo" class="row" style="margin-top:8px;gap:8px"><label class="grow"><span class="sr-only">Código promocional</span><input name="code" placeholder="Código promocional" value="${esc(b.promoCode || '')}" autocomplete="off"/></label><button class="btn ghost">Aplicar</button></form></div>
   </div>`;
-  const main = pm ? `<button class="btn primary" data-act="sendRequest" ${!ok.length ? 'disabled' : ''}>Enviar solicitud · 0 € ahora</button>` : `<a class="btn primary" href="/reservar/pago">Elegir método de pago</a>`;
+  const nowCents = qt?.authorize?.cents || 0;
+  const main = pm ? `<button class="btn primary" data-act="sendRequest" data-total="${qt ? qt.totals.total : ''}" ${!ok.length || !qt ? 'disabled' : ''}>${nowCents ? `Autorizar ${money(nowCents)} y solicitar` : 'Solicitar · hoy no se retiene nada'}</button>` : `<a class="btn primary" href="/reservar/pago">Elegir método de pago</a>`;
   return { title: 'Revisa tu solicitud', body, actionBar: bookingBar(b, m, main, `<button class="btn secondary" data-act="askFirst">Preguntar antes</button>`) };
 });
 act('removeDate', (el) => {
@@ -437,6 +459,38 @@ act('removeDate', (el) => {
   saveBooking(b);
   rerender().then(() => announce(document.getElementById('sumLine')?.textContent || ''));
 });
+act('applyPromo', (f, data) => { const b = booking(); b.promoCode = String(data.code || '').trim().toUpperCase() || undefined; saveBooking(b); rerender(); });
+// Resumen económico de la pantalla 7: base, suplementos, gestión, descuentos, impuestos, total,
+// lo que se autoriza ahora, cuándo se cobra y qué pasa si cancelas. Todo viene del servidor.
+export function economicSummary(qt, { isSeries = false, firstName = 'la profesional' } = {}) {
+  const t = qt.totals, pv = qt.perVisit;
+  const line = (l, v, cls = '') => `<tr class="${cls}"><td>${l}</td><td class="r num">${v}</td></tr>`;
+  const per = [
+    line(`Servicio · ${durLabel(pv.durMin)}${pv.rateCents ? ` × ${money(pv.rateCents)}/h` : ''}`, money(pv.base)),
+    pv.supplement ? line('Suplementos', money(pv.supplement)) : '',
+    pv.minTopUp ? line('Hasta el importe mínimo de reserva', money(pv.minTopUp)) : '',
+    pv.fee ? line('Gastos de gestión de Chachat', money(pv.fee)) : '',
+    pv.discount ? line(`Descuento${qt.promo ? ` (${esc(qt.promo.code)})` : ''}`, `−${money(pv.discount)}`) : '',
+    pv.taxMode === 'added' && pv.taxCents ? line('Impuestos', money(pv.taxCents)) : '',
+    line(isSeries ? 'Total por visita' : 'Total', money(pv.total), 'bold'),
+  ].join('');
+  const series = isSeries ? [
+    qt.weekly ? line(`Por semana (${qt.weekly.count} ${qt.weekly.count === 1 ? 'visita' : 'visitas'})`, money(qt.weekly.total)) : '',
+    qt.fourWeeks ? line(`Cuatro semanas (${qt.fourWeeks.count} visitas)`, money(qt.fourWeeks.total)) : '',
+    line(`Todas las visitas solicitadas (${t.count})`, money(t.total), 'bold'),
+  ].join('') : '';
+  return `<div class="card section" aria-live="polite"><h2 class="h3">Resumen económico</h2>
+    <table class="table" style="margin-top:4px"><tbody>${per}</tbody></table>
+    ${pv.taxMode !== 'added' && pv.includedTax ? `<p class="xs muted">Impuestos incluidos: ${money(pv.includedTax)}.</p>` : ''}
+    ${qt.feeExplain ? `<p class="xs muted" style="margin-top:4px">${esc(qt.feeExplain)}</p>` : ''}
+    ${series ? `<table class="table" style="margin-top:8px"><tbody>${series}</tbody></table><p class="xs muted">Cuatro semanas no son un mes natural: sumamos las visitas reales.</p>` : ''}
+    <p class="bold" id="sumLine" style="margin-top:10px">${t.count} ${t.count === 1 ? 'visita' : 'visitas'} · ${money(t.total)}</p>
+    <hr><p class="bold">Cuánto se autoriza ahora</p><p class="small">${esc(qt.authorize.text)}</p>
+    <p class="bold" style="margin-top:8px">Cuándo se cobra</p><p class="small">${esc(qt.captureText)}${qt.recurringText ? ` ${esc(qt.recurringText)}` : ''}</p>
+    <p class="bold" style="margin-top:8px">Si cancelas</p><ul class="small" style="margin:4px 0 0;padding-left:18px">${qt.cancellation.map((x) => `<li>${esc(x.label)}</li>`).join('')}<li>Antes de que ${esc(firstName)} acepte: sin coste. Si cancela ${esc(firstName)}, recuperas todo.</li></ul>
+    ${qt.tariff?.scenario === 'prueba' ? `<p class="xs muted" style="margin-top:8px">Tarifa de pruebas (versión ${qt.tariff.version}). Pendiente de aprobación comercial y jurídica: no se aplica a cobros reales.</p>` : ''}
+  </div>`;
+}
 act('restoreDates', () => { const b = booking(); b.spec.removed = []; saveBooking(b); rerender(); });
 act('dropBad', async () => { const b = booking(); const m = await bookingMatch(b); b.spec.removed = [...(b.spec.removed || []), ...m.per.filter((x) => !x.ok).map((x) => x.date)]; saveBooking(b); rerender(); });
 act('editWhen', () => {
@@ -458,13 +512,14 @@ act('sendRequest', async (el) => {
   await busy(el, async () => {
     el.textContent = 'Comprobando disponibilidad…';
     try {
-      const r = await api('/requests', { method: 'POST', body: { profileId: b.profileId, spec: b.spec, tasks: b.tasks, priorities: b.priorities, details: b.details, homeId: b.homeId, payMethodId: b.payMethodId, idempotencyKey: b.key } });
+      const r = await api('/requests', { method: 'POST', body: { profileId: b.profileId, spec: b.spec, tasks: b.tasks, priorities: b.priorities, details: b.details, homeId: b.homeId, payMethodId: b.payMethodId, idempotencyKey: b.key, promoCode: b.promoCode || undefined, expectedTotal: el.dataset.total ? Number(el.dataset.total) : undefined } });
+      if (r.paymentFailed || r.needsAction) toast(r.message);
       store.sdel('ch.booking');
       clearSearchCache();
       navigate(`/solicitudes/${r.request.id}`, { replace: true });
     } catch (e) {
       if (e.data?.offline) { toast('Sin conexión. Al reconectar consultaremos si tu solicitud llegó antes de reenviarla.'); return; }
-      if (e.status === 409 && e.data.conflicts) { toast(e.message); rerender(); return; }
+      if (e.status === 409 && (e.data.conflicts || e.data.code === 'price_changed')) { toast(e.message); rerender(); return; }
       if (e.data?.step === 'pago') return navigate('/reservar/pago');
       if (e.data?.step === 'hogar') return navigate('/reservar/hogar');
       toast(e.message);
@@ -499,19 +554,18 @@ route('/reservar/pago', async ({ query }) => {
       <a class="option" href="#" data-act="askFirst" style="text-decoration:none;color:inherit"><span class="ic">${icon('chat')}</span><span><b>Hablar antes de reservar</b><br><span class="small muted">Abrimos el chat con tu propuesta guardada. No se envía nada hasta que lo pidas.</span></span></a>
       <div class="option" aria-disabled="true" style="opacity:.55"><span class="ic">${icon('euro')}</span><span><b>Pago directo al profesional</b><br><span class="small muted">Modalidad futura con condiciones y registros propios. Desactivada.</span></span></div></div>
     <div class="card section"><h2 class="h3">Así funciona el pago</h2><ol class="timeline" style="margin-top:12px">
-      <li class="now"><span class="dotc"></span><div><b>Hoy, al enviar la solicitud: 0 €</b><p class="small muted">Solo guardamos el método de prueba.</p></div></li>
-      <li><span class="dotc"></span><div><b>Si ${esc(m?.firstName || 'la profesional')} acepta</b><p class="small muted">Reservamos ${first ? money(first.totalCents) : 'el importe'} de la ${isSeries ? 'primera visita' : 'visita'}. Reservar no es cobrar.</p></div></li>
-      ${isSeries ? `<li><span class="dotc"></span><div><b>Antes de cada visita siguiente</b><p class="small muted">Reservamos su importe ${CONFIG.booking.authorizeBeforeHours} h antes.</p></div></li>` : ''}
-      <li><span class="dotc"></span><div><b>Cuando confirmes que ha terminado</b><p class="small muted">Se cobra el importe de esa visita y recibes el recibo.</p></div></li></ol></div>
+      <li class="now"><span class="dotc"></span><div><b>Al enviar la solicitud: preautorización${first ? ` de ${money(first.totalCents)}` : ''}</b><p class="small muted">Tu banco retiene el importe de la ${isSeries ? 'primera visita' : 'visita'}. Retener no es cobrar: si ${esc(m?.firstName || 'la profesional')} no acepta, la solicitud caduca o la retiras, se anula.</p></div></li>
+      ${isSeries ? `<li><span class="dotc"></span><div><b>Antes de cada visita siguiente</b><p class="small muted">Se retiene su importe ${CONFIG.booking.authorizeBeforeHours} h antes. Nunca cobramos varias semanas por adelantado.</p></div></li>` : ''}
+      <li><span class="dotc"></span><div><b>Después de la visita</b><p class="small muted">${esc(CONFIG.tariff?.captureText || 'Se cobra el importe de esa visita al terminar, salvo que abras una incidencia.')} Recibes el justificante de pago.</p></div></li></ol></div>
     <div class="section"><h2 class="h3">Método de prueba</h2>${methods.length ? `<div role="radiogroup" aria-label="Métodos guardados" style="margin-top:8px">${methods.map((x) => `<button class="option" role="radio" aria-checked="${x.id === sel}" data-act="pickPm" data-id="${x.id}"><span class="ic">${icon('lock')}</span><span><b>${esc(x.label)} •••• ${x.last4}</b><br><span class="small muted">${pmHint(x.last4)}</span></span></button>`).join('')}</div>` : ''}
       <form data-submit="savePm" class="card flat" style="margin-top:12px"><p class="bold">Añadir tarjeta de prueba</p><p class="small muted">No introduzcas datos reales. Elige un comportamiento para probar.</p>
-        ${[['4242', 'Funciona normalmente'], ['3155', 'Pide una comprobación adicional'], ['0002', 'El banco la rechaza'], ['1117', 'El proveedor responde con retraso']].map(([v, l], i) => `<label class="check"><input type="radio" name="last4" value="${v}" ${i === 0 ? 'checked' : ''}/> <span>•••• ${v} · ${l}</span></label>`).join('')}
+        ${[['4242', 'Funciona normalmente'], ['3155', 'Pide una comprobación adicional'], ['0002', 'El banco la rechaza'], ['9995', 'Fondos insuficientes'], ['1117', 'El proveedor responde con retraso']].map(([v, l], i) => `<label class="check"><input type="radio" name="last4" value="${v}" ${i === 0 ? 'checked' : ''}/> <span>•••• ${v} · ${l}</span></label>`).join('')}
         <button class="btn secondary block" style="margin-top:8px">Guardar método de prueba</button></form></div>
   </div>`;
-  const bar = b ? `<div class="sum"><span class="small muted">Hoy</span><span class="t">0 €</span></div><div class="btns">${sel ? `<a class="btn primary" href="/reservar/resumen">Revisar y enviar · 0 € ahora</a>` : `<button class="btn primary" disabled>Guarda un método de prueba</button>`}</div>` : null;
+  const bar = b ? `<div class="sum"><span class="small muted">Se retendrá</span><span class="t">${first ? money(first.totalCents) : '—'}</span></div><div class="btns">${sel ? `<a class="btn primary" href="/reservar/resumen">Revisar el resumen</a>` : `<button class="btn primary" disabled>Guarda un método de prueba</button>`}</div>` : null;
   return { title: 'Pago', body, actionBar: bar };
 });
-const pmHint = (l4) => ({ '4242': 'Funciona normalmente', '3155': 'Pedirá una comprobación adicional', '0002': 'Será rechazada', '1117': 'Respuesta con retraso' })[l4] || '';
+const pmHint = (l4) => ({ '4242': 'Funciona normalmente', '3155': 'Pedirá una comprobación adicional', '0002': 'Será rechazada', '9995': 'Fondos insuficientes', '1117': 'Respuesta con retraso' })[l4] || '';
 act('pickPm', (el) => { const b = booking(); if (b) { b.payMethodId = el.dataset.id; saveBooking(b); } rerender(); });
 act('savePm', async (f, data) => { const r = await api('/paymethods', { method: 'POST', body: { last4: data.last4 } }); const b = booking(); if (b) { b.payMethodId = r.method.id; saveBooking(b); } toast('Método de prueba guardado. No se ha cobrado nada.'); rerender(); });
 
@@ -526,7 +580,17 @@ route('/solicitudes/:id', async ({ params, query }) => {
   const hoursLeft = Math.max(0, Math.round((exp - nowMs()) / 3600000));
   const steps = [['Solicitud', 'done'], ['Aceptación', q.status === 'enviada' ? 'now' : ''], ['Preparación del pago', ''], ['Confirmación', '']];
   let head, extra = '';
-  if (q.status === 'enviada') head = `<h1 class="h2">${esc(name)} ha recibido tu solicitud</h1><p style="margin-top:6px"><span class="chip warn">Pendiente de respuesta</span> <span class="small muted">Tiene hasta el ${esc(fmtStamp(exp))} (${hoursLeft} h).</span></p>`;
+  const pre = q.preauth;
+  if (q.status === 'pendiente_pago' && pre?.status === 'requiere_accion') {
+    head = `<h1 class="h2">Tu banco pide una confirmación</h1><p class="small" style="margin-top:6px">La solicitud se enviará a ${esc(name)} en cuanto confirmes la preautorización de ${money(pre.amountCents)}. No es un cobro.</p>`;
+    extra = `<div class="card section"><p class="small muted">Simulación de la autenticación bancaria (3D Secure). En el proveedor real se abre la ventana de tu banco; la reserva solo se confirma cuando el proveedor lo notifica, nunca por volver a esta página.</p><div class="stack" style="margin-top:10px"><button class="btn primary block" data-act="confirmBank" data-id="${q.id}" data-pay="${pre.id}">Confirmar en mi banco (simulado)</button><a class="btn ghost block" href="/reservar/pago">Usar otra tarjeta</a></div></div>`;
+  } else if (q.status === 'pendiente_pago') {
+    head = `<h1 class="h2">Esperando la respuesta del banco</h1><p class="small" style="margin-top:6px">Estamos confirmando la preautorización de ${money(pre?.amountCents || q.version.slots[0].breakdown.total)}. La solicitud llegará a ${esc(name)} cuando el banco responda. No se ha cobrado nada.</p>`;
+    extra = `<button class="btn secondary block section" data-act="reloadReq">Comprobar ahora</button>`;
+  } else if (q.status === 'pago_fallido') {
+    head = `<h1 class="h2">Tu banco no ha autorizado el importe</h1><p class="small" style="margin-top:6px">${pre?.declineCode === 'insufficient_funds' ? 'Motivo: fondos insuficientes.' : 'El banco ha rechazado la operación.'} No se ha cobrado nada y ${esc(name)} todavía no ha recibido la solicitud.</p>`;
+    extra = `<div class="card section"><p class="bold">Prueba con otro método</p><div role="radiogroup" style="margin-top:8px">${(r.methods || []).map((x) => `<button class="option" role="radio" aria-checked="false" data-act="retryPay" data-id="${q.id}" data-pm="${x.id}"><span class="ic">${icon('lock')}</span><span><b>${esc(x.label)} •••• ${x.last4}</b></span></button>`).join('')}</div><a class="btn ghost block" style="margin-top:8px" href="/reservar/pago">Añadir otro método de prueba</a></div>`;
+  } else if (q.status === 'enviada') head = `<h1 class="h2">${esc(name)} ha recibido tu solicitud</h1><p style="margin-top:6px"><span class="chip warn">Pendiente de respuesta</span> <span class="small muted">Tiene hasta el ${esc(fmtStamp(exp))} (${hoursLeft} h).</span></p>`;
   else if (q.status === 'contrapropuesta' && q.pendingWith === 'client') {
     const changed = q.version.slots.filter((s) => !q.previous?.slots.some((o) => o.date === s.date && o.start === s.start && o.dur === s.dur));
     const removed = (q.previous?.slots || []).filter((o) => !q.version.slots.some((s) => s.date === o.date));
@@ -536,15 +600,18 @@ route('/solicitudes/:id', async ({ params, query }) => {
       ${!r.payMethod || !q.homeId ? `<p class="small" style="margin-top:8px">Antes de aceptar te pediremos ${!q.homeId ? 'la dirección' : ''}${!q.homeId && !r.payMethod ? ' y ' : ''}${!r.payMethod ? 'un método de pago de prueba' : ''}.</p>` : ''}
       <div class="stack" style="margin-top:12px"><button class="btn primary block" data-act="acceptCounter" data-id="${q.id}" data-v="${q.version.v}">Aceptar propuesta</button><a class="btn secondary block" href="/mensajes/${q.conversationId}">Volver a hablar</a><button class="btn ghost block" data-act="rejectReq" data-id="${q.id}">Rechazar</button></div></div>`;
   } else if (q.status === 'contrapropuesta') head = `<h1 class="h2">Has propuesto un cambio</h1><p><span class="chip warn">Esperando a ${esc(name)}</span></p>`;
-  else head = `<h1 class="h2">Solicitud ${esc(statusText.request[q.status].toLowerCase())}</h1>${q.status === 'caducada' ? `<p class="small muted">${esc(name)} no respondió a tiempo. No se ha cobrado nada.</p>` : q.status === 'rechazada' ? `<p class="small muted">No se ha cobrado nada.</p>` : ''}`;
+  else head = `<h1 class="h2">Solicitud ${esc(statusText.request[q.status].toLowerCase())}</h1>${q.status === 'caducada' ? `<p class="small muted">${esc(name)} no respondió a tiempo. Hemos anulado la preautorización: no se ha cobrado nada.</p>` : ['rechazada', 'retirada'].includes(q.status) ? `<p class="small muted">Hemos anulado la preautorización: no se ha cobrado nada. Según tu banco, la retención puede tardar unos días en desaparecer del extracto.</p>` : ''}`;
   const alts = r.alternatives?.length ? `<div class="section"><h2 class="h3">Perfiles compatibles con los mismos datos</h2>${r.alternatives.map((c) => `<div style="margin-top:8px">${proCard(c, draft(), { compact: true })}</div>`).join('')}</div>` : '';
   const body = `<div class="pad section">${head}${extra}
     <ol class="timeline section">${steps.map(([l, st]) => `<li class="${st}"><span class="dotc">${st === 'done' ? icon('check', 'sm') : ''}</span><div><b>${l}</b></div></li>`).join('')}</ol>
-    <div class="card">${q.version.slots.length === 1 ? `<p class="bold">${esc(fmtSlot(q.version.slots[0]))}</p>` : `<p class="bold">${q.version.slots.length} visitas · desde el ${esc(fmtDateLong(q.version.slots[0].date))}</p>`}<p class="small">${esc(q.tasks.map((t) => taskById(t)?.name).join(', '))} · ${esc(q.zone || '')}</p><p class="num bold" style="margin-top:6px">${money(q.version.totalCents)} · 0 € cobrados</p></div>
+    <div class="card">${q.version.slots.length === 1 ? `<p class="bold">${esc(fmtSlot(q.version.slots[0]))}</p>` : `<p class="bold">${q.version.slots.length} visitas · desde el ${esc(fmtDateLong(q.version.slots[0].date))}</p>`}<p class="small">${esc(q.tasks.map((t) => taskById(t)?.name).join(', '))} · ${esc(q.zone || '')}</p><p class="num bold" style="margin-top:6px">${money(q.version.totalCents)}${q.version.slots.length > 1 ? ' en total' : ''}</p>${pre ? `<p class="small" style="margin-top:4px">${pre.status === 'autorizado' ? `${money(pre.authorizedCents)} preautorizados. <b>No es un cobro</b>: se anula si no te aceptan.` : pre.status === 'anulado' ? 'Preautorización anulada. No se ha cobrado nada.' : esc(statusText.payment[pre.status] || pre.status)}</p>` : q.paymentPlan === 'retener_mas_tarde' ? `<p class="small" style="margin-top:4px">Hoy no se retiene nada: retendremos el importe ${CONFIG.booking.authorizeBeforeHours} h antes de la visita.</p>` : ''}</div>
     <div class="row section"><a class="btn secondary grow" href="/mensajes/${q.conversationId}">${icon('chat')} Escribir</a>${['enviada', 'contrapropuesta'].includes(q.status) ? `<button class="btn ghost" data-act="withdrawReq" data-id="${q.id}">Retirar solicitud</button>` : ''}</div>${alts}</div>`;
   return { title: 'Tu solicitud', body, backTo: '/reservas' };
 });
-act('withdrawReq', async (el) => { if (!await confirmDlg('¿Retirar la solicitud? No se ha cobrado nada.')) return; await api(`/requests/${el.dataset.id}/withdraw`, { method: 'POST' }); rerender(); });
+act('confirmBank', async (el) => { await busy(el, async () => { try { const r = await api(`/payments/${el.dataset.pay}/complete-check`, { method: 'POST' }); toast(r.payment.status === 'autorizado' ? 'Banco confirmado. Solicitud enviada.' : 'El banco aún no ha confirmado.'); } catch (e) { toast(e.message); } rerender(); }); });
+act('reloadReq', () => rerender());
+act('retryPay', async (el) => { await busy(el, async () => { try { const r = await api(`/requests/${el.dataset.id}/payment`, { method: 'POST', body: { payMethodId: el.dataset.pm } }); toast(r.paymentFailed ? 'El banco ha vuelto a rechazarla. No se ha cobrado nada.' : r.needsAction ? 'Tu banco pide una confirmación.' : 'Preautorización hecha. Solicitud enviada.'); } catch (e) { toast(e.message); } rerender(); }); });
+act('withdrawReq', async (el) => { if (!await confirmDlg('¿Retirar la solicitud? Anularemos la preautorización: no se cobra nada.')) return; await api(`/requests/${el.dataset.id}/withdraw`, { method: 'POST' }); rerender(); });
 act('acceptCounter', async (el) => {
   const r = await api(`/requests/${el.dataset.id}`);
   let homeId = r.request.homeId, payMethodId = r.payMethod?.id;
@@ -669,29 +736,55 @@ export async function cancelPanel(reqId, role, mode) {
   if (!sel.length) sel = [opts[0]?.id];
   const p = panel(`<h2>${mode === 'end' ? (opts.length > 1 ? 'Terminar la serie' : 'Cancelar visita') : role === 'pro' ? 'No puedo ir' : 'Pausar próximas fechas'}</h2>
     <form data-x><fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">Fechas afectadas</legend>${opts.map((v) => `<label class="check" style="min-height:40px;padding:4px 0"><input type="checkbox" name="v" value="${v.id}" ${sel.includes(v.id) ? 'checked' : ''}/> ${esc(fmtSlot(v))}</label>`).join('')}</fieldset>
-    <div id="cxPrev" aria-live="polite"></div><button class="btn danger block" style="margin-top:12px" disabled>Confirmar</button></form>`, { label: 'Cancelar fechas' });
+    <div id="cxPrev" aria-live="polite"></div>
+    ${role === 'client' ? `<label class="check" style="margin-top:8px"><input type="checkbox" name="justified"/> <span class="small">Tengo una causa justificada (enfermedad grave, urgencia familiar…) y quiero que el equipo lo revise. Se cancela igual; si se acepta, te devolvemos el coste.</span></label>` : ''}
+    <div class="stack" style="margin-top:12px"><button class="btn danger block" data-x="confirm" disabled>Confirmar cancelación</button>
+      <button type="button" class="btn secondary block" data-x="keep">Mantener reserva</button>
+      ${role === 'client' ? `<button type="button" class="btn ghost block" data-x="change">Cambiar fecha en su lugar</button>` : ''}</div></form>`, { label: 'Cancelar fechas' });
   const f = p.el.querySelector('form');
-  const btn = f.querySelector('button');
+  const btn = f.querySelector('[data-x="confirm"]');
+  f.querySelector('[data-x="keep"]').onclick = () => p.close();
+  const ch = f.querySelector('[data-x="change"]'); if (ch) ch.onclick = () => { p.close(); actions.changeVisit?.({ dataset: { req: reqId } }); };
+  let last = null;
+  const row = (l, v) => `<tr><td>${l}</td><td class="r num">${v}</td></tr>`;
   const prev = async () => {
-    const ids = new FormData(f).getAll('v');
+    const fd = new FormData(f);
+    const ids = fd.getAll('v');
     if (!ids.length) { document.getElementById('cxPrev').innerHTML = '<p class="small muted">Elige al menos una fecha.</p>'; btn.disabled = true; return; }
-    const res = await api(`/requests/${reqId}/cancel-dates`, { method: 'POST', body: { visitIds: ids, preview: true } });
-    const pv = res.preview;
-    document.getElementById('cxPrev').innerHTML = `<div class="card flat"><p class="small">Se cancelan <b>${pv.lines.length}</b> ${pv.lines.length === 1 ? 'visita' : 'visitas'}.</p>${pv.feeCents ? `<p class="small badge-warn">Coste por cancelar con menos de ${CONFIG.cancellation.freeUntilHours} h: ${money(pv.feeCents)}</p>` : '<p class="small badge-ok">Sin coste de cancelación. Se libera cualquier importe reservado.</p>'}<p class="small num">Quedan ${pv.remainingCount} visitas · ${money(pv.remainingCents)}</p></div>`;
-    btn.disabled = false; btn.textContent = pv.feeCents ? `Cancelar y pagar ${money(pv.feeCents)}` : 'Confirmar cancelación';
+    const res = await api(`/requests/${reqId}/cancel-dates`, { method: 'POST', body: { visitIds: ids, preview: true, justifiedReview: !!fd.get('justified') } });
+    const pv = last = res.preview;
+    document.getElementById('cxPrev').innerHTML = `<div class="card flat">${pv.lines.map((l) => `<p class="bold small">${esc(fmtSlot(l))} · faltan ${String(l.hoursBefore).replace('.', ',')} h</p><table class="table"><tbody>
+        ${row('Importe de la visita', money(l.totalCents))}
+        ${l.heldCents ? row('Preautorizado ahora', money(l.heldCents)) : ''}${l.chargedCents ? row('Ya cobrado', money(l.chargedCents)) : ''}
+        ${row(role === 'pro' ? 'Coste para el cliente' : `Coste de cancelación${l.pct ? ` (${l.pct} % del servicio)` : ''}`, money(l.chargeCents))}
+        ${l.proCompensationCents ? row('Compensación para la profesional', money(l.proCompensationCents)) : ''}
+        ${l.releaseCents ? row('Se libera de la retención', money(l.releaseCents)) : ''}${l.refundCents ? row('Se te devuelve', money(l.refundCents)) : ''}
+      </tbody></table><p class="xs muted">${esc(l.rule)}. ${esc(l.returnText || '')}${l.method ? ` Método: ${esc(l.method)}.` : ''}</p>`).join('<hr>')}
+      <p class="small num" style="margin-top:6px">${pv.feeCents ? `Total a pagar por cancelar: <b>${money(pv.feeCents)}</b>. Los gastos de gestión se devuelven.` : '<b>Sin coste.</b>'}</p>
+      <p class="small num">Quedan ${pv.remainingCount} ${pv.remainingCount === 1 ? 'visita' : 'visitas'} · ${money(pv.remainingCents)}</p>
+      ${role === 'pro' ? '<p class="small">El cliente recupera todo y le ofreceremos buscar otra profesional. Las cancelaciones repetidas cuentan para tu nivel.</p>' : ''}</div>`;
+    btn.disabled = false; btn.textContent = pv.feeCents ? `Confirmar cancelación · ${money(pv.feeCents)}` : 'Confirmar cancelación sin coste';
   };
   f.addEventListener('change', prev); prev();
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const res = await api(`/requests/${reqId}/cancel-dates`, { method: 'POST', body: { visitIds: new FormData(f).getAll('v'), pause: mode === 'pause' } });
-    p.close();
-    toast('Hecho. Hemos avisado a la otra parte.');
-    if (res.replacement && role === 'client') { /* no aplica */ }
-    rerender();
+    const fd = new FormData(f);
+    try {
+      const res = await api(`/requests/${reqId}/cancel-dates`, { method: 'POST', body: { visitIds: fd.getAll('v'), pause: mode === 'pause', justifiedReview: !!fd.get('justified'), expectedFee: last?.feeCents } });
+      p.close();
+      toast(res.reviewOpened ? 'Cancelada. El equipo revisará tu causa y te responderá.' : 'Hecho. Hemos avisado a la otra parte.');
+      rerender();
+    } catch (err) { toast(err.message); if (err.data?.preview) prev(); }
   };
 }
 act('cancelDates', (el) => cancelPanel(el.dataset.req, 'client', el.dataset.mode));
 act('cancelDatesPro', (el) => cancelPanel(el.dataset.req, 'pro', 'pick'));
+act('clientAbsent', async (el) => {
+  const note = await askText('Cuéntanos qué ha pasado (llamadas, mensajes, cuánto has esperado). Lo verá el equipo:', { ok: 'Enviar a revisión' });
+  if (!note) return;
+  try { await api(`/visits/${el.dataset.id}/event`, { method: 'POST', body: { type: 'cliente_ausente', note } }); toast('Enviado a revisión. Te avisaremos de la decisión.'); rerender(); }
+  catch (e) { toast(e.message); }
+});
 act('completeCheck', async (el) => { await api(`/payments/${el.dataset.id}/complete-check`, { method: 'POST' }); toast('Comprobación completada. Importe reservado, no cobrado.'); rerender(); });
 act('changePm', async (el) => {
   const { methods } = await api('/paymethods');
@@ -712,7 +805,7 @@ route('/visitas/:id', async ({ params }) => {
   const now = nowMs();
   let actionsHtml = '';
   if (isPro) {
-    if (v.status === 'confirmada') actionsHtml = `<div class="stack"><button class="btn secondary block" data-act="visitEvent" data-id="${v.id}" data-t="de_camino">${icon('walk')} Voy de camino</button><button class="btn secondary block" data-act="visitEvent" data-id="${v.id}" data-t="he_llegado">${icon('door')} He llegado</button><button class="btn primary block" data-act="visitEvent" data-id="${v.id}" data-t="empezar">Empezar visita</button><button class="btn ghost block" data-act="visitNote" data-id="${v.id}" data-t="retraso">Avisar de retraso</button><button class="btn ghost block" data-act="visitNote" data-id="${v.id}" data-t="no_consigo_entrar">No consigo entrar</button></div>`;
+    if (v.status === 'confirmada') actionsHtml = `<div class="stack"><button class="btn secondary block" data-act="visitEvent" data-id="${v.id}" data-t="de_camino">${icon('walk')} Voy de camino</button><button class="btn secondary block" data-act="visitEvent" data-id="${v.id}" data-t="he_llegado">${icon('door')} He llegado</button><button class="btn primary block" data-act="visitEvent" data-id="${v.id}" data-t="empezar">Empezar visita</button><button class="btn ghost block" data-act="visitNote" data-id="${v.id}" data-t="retraso">Avisar de retraso</button><button class="btn ghost block" data-act="visitNote" data-id="${v.id}" data-t="no_consigo_entrar">No consigo entrar</button><button class="btn ghost block" data-act="clientAbsent" data-id="${v.id}">No había nadie</button><p class="xs muted">«No había nadie» se puede marcar tras esperar ${CONFIG.tariff?.schedule?.noShowWaitMin || 30} minutos desde la hora de inicio. El equipo lo revisa antes de cobrar nada al cliente.</p></div>`;
     else if (v.status === 'en_curso') actionsHtml = `<div class="stack">${ext ? `<div class="note warn">${icon('clock')}<div>Has propuesto ${ext.minutes} min más por ${money(ext.priceDelta)}. Esperando respuesta; si no responde, se mantiene lo acordado.</div></div>` : r.extendCheck.ok ? `<button class="btn secondary block" data-act="proposeExt" data-id="${v.id}">Añadir 30 min · ${money(r.extendCheck.priceDelta)}</button>` : `<div class="note info">${icon('info')}<div class="small">No puedes ampliar: ${esc(r.extendCheck.reason)}</div></div>`}<a class="btn primary block" href="/visitas/${v.id}/cierre">He terminado</a></div>`;
     else if (v.status === 'pendiente_cierre') actionsHtml = `<div class="note info">${icon('clock')}<div>Esperando a que ${esc(r.clientName)} confirme. Si no responde en ${CONFIG.booking.closeReviewHours} h, soporte lo revisará.</div></div>`;
   } else {

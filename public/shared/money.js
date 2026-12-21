@@ -15,10 +15,12 @@ export const fmtRate = (cents) => `${fmtMoney(cents)}/h`;
 // Regla única de redondeo: cada concepto se redondea al céntimo (mitad hacia arriba).
 const r = (x) => Math.round(x);
 
-export function visitBreakdown({ rateCents, durMin, supplementCents = 0, discountCents = 0, feeCents = CONFIG.money.clientFeeCents, commissionPct = CONFIG.money.commissionPct }) {
+// Solo para vistas previas («unos 47 €»). Los importes que se cobran los calcula el servidor con la
+// tarifa vigente (public/shared/pricing.js · quote) y se guardan en la reserva.
+export function visitBreakdown({ rateCents, durMin, supplementCents = 0, discountCents = 0, feeCents = null, commissionPct = CONFIG.money.commissionPct }) {
   const base = r((rateCents * durMin) / 60);
   const supplement = r(supplementCents);
-  const fee = r(feeCents);
+  const fee = r(feeCents ?? ((base + supplement) * (CONFIG.money.clientFeePct || 0)) / 100 + (CONFIG.money.clientFeeCents || 0));
   const discount = r(discountCents);
   const total = base + supplement + fee - discount;
   const commission = r(((base + supplement) * commissionPct) / 100);
