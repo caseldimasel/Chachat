@@ -194,7 +194,7 @@ export function personCard(p) {
   const r = p.stats?.avg ? `<span class="stars num">★ ${(Math.round(p.stats.avg * 10) / 10).toFixed(1).replace('.', ',')} <span class="muted">(${p.stats.reviewCount})</span></span>` : '<span class="chip new xs">Perfil nuevo</span>';
   return `<article class="person" aria-labelledby="pp-${p.id}"><a class="ph" href="/p/${p.id}" tabindex="-1" aria-hidden="true">${portrait(p, 0)}</a>
     <div class="info"><h3 id="pp-${p.id}"><a href="/p/${p.id}">${esc(p.firstName)}</a></h3>${r}<p class="small muted">${esc(p.areas.map((a) => a.name).slice(0, 2).join(' · '))}</p><p class="small"><b class="num">${money(p.rateCents)}</b> la hora</p>${p.acceptsSeries ? `<p class="xs" style="color:var(--marca);font-weight:700">${icon('calendar', 'sm')} ${p.acceptsStable ? 'Cada semana o trabajo fijo' : 'También cada semana'}</p>` : ''}</div>
-    <a class="btn primary sm block" href="/mensajes/nuevo?p=${p.id}">${icon('chat', 'sm')} Escribir a ${esc(p.firstName)}</a></article>`;
+    <a class="btn primary sm block" href="/mensajes/nuevo?p=${p.id}">${icon('chat', 'sm')} Hablar con ${esc(p.firstName)}</a></article>`;
 }
 act('exploreNoDate', () => {
   const d = draft();
@@ -357,7 +357,7 @@ route('/buscar/cuando', ({ query }) => {
   const slots = expandSpec(s);
   const label = s.type === 'once' ? fmtSlot(s) : s.type === 'weekly' ? `${slots.length} visitas · ${durLabel(s.dur)} cada una` : 'Elige día y hora';
   const repeat = d.repeatWith ? `<div class="pad section"><div class="note info">${icon('info')}<div>Repetir con la misma persona: recuperamos tareas y duración. Elige la fecha y comprobaremos de nuevo su disponibilidad y precio.</div></div></div>` : '';
-  return { title: d.freq === 'once' ? '¿Qué día y a qué hora?' : '¿Qué semanas?', body: repeat + body, actionBar: `<div class="sum"><span id="whenSum" class="bold" aria-live="polite">${esc(label)}</span></div><div class="btns"><button class="btn primary" data-act="stepNext" data-next="${esc(nextStep(query, '/buscar/cuando'))}">${query.next?.startsWith('/p/') ? 'Comprobar disponibilidad' : 'Ver profesionales'}</button></div>`, tabs: false };
+  return { title: d.freq === 'once' ? '¿Cuándo te viene bien?' : '¿Qué semanas te vienen bien?', body: repeat + body, actionBar: `<div class="sum"><span id="whenSum" class="bold" aria-live="polite">${esc(label)}</span></div><div class="btns"><button class="btn primary" data-act="stepNext" data-next="${esc(nextStep(query, '/buscar/cuando'))}">${query.next?.startsWith('/p/') ? 'Comprobar disponibilidad' : 'Ver profesionales'}</button></div>`, tabs: false };
 });
 function calendarMonth(d, selDate, { from, weeks = 8, onAct = 'pickDate', mondaysOnly = false } = {}) {
   const today = todayStr();
@@ -490,7 +490,7 @@ export function proCard(c, d, { compact = false } = {}) {
     <p class="meta">${esc([where, exp].filter(Boolean).join(' · '))}</p>
     <div class="fit">${fit}</div>
     <p class="price">${price}</p>
-    ${!compact && c.id !== 'ejemplo' ? `<a class="btn secondary sm block write" href="/mensajes/nuevo?p=${c.id}">${icon('chat', 'sm')} Escribir a ${esc(c.firstName)}</a>` : ''}
+    ${!compact && c.id !== 'ejemplo' ? `<a class="btn secondary sm block write" href="/mensajes/nuevo?p=${c.id}">${icon('chat', 'sm')} Hablar con ${esc(c.firstName)}</a>` : ''}
     ${!compact && c.why?.length ? `<details class="why"><summary>Por qué aparece aquí</summary><ul class="small" style="margin:4px 0;padding-left:20px">${c.why.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}
   </article>`;
 }
@@ -808,7 +808,7 @@ route('/p/:id', async ({ params, query }) => {
   else if (ok) main = `<button class="btn secondary" data-act="startBooking" data-id="${p.id}" data-alt="${esc(query.alt || '')}">${n === 1 ? 'Solicitar visita' : `Solicitar ${n} visitas`}</button>`;
   else if (partialOk) main = `<button class="btn secondary" data-act="reviewDates" data-id="${p.id}">Revisar fechas</button>`;
   else main = `<a class="btn secondary" href="/buscar/cuando?next=${encodeURIComponent('/p/' + p.id)}">Ver horarios</a>`;
-  const bar = `<div class="sum"><span class="t">${money(m.perVisitCents)} por visita</span><span class="small muted">${n > 1 ? `<span class="num">${ok ? `${n} visitas · ${money(total)}` : `${cov.ok} de ${n} fechas`}</span>` : 'Escribir es gratis'}</span></div><div class="btns col">${m.paused ? '' : `<a class="btn primary xl" href="/mensajes/nuevo?p=${p.id}">${icon('chat')} Escribir a ${esc(p.firstName)}</a>`}${main}</div>`;
+  const bar = `<div class="sum"><span class="t">${money(m.perVisitCents)} por visita</span><span class="small muted">${n > 1 ? `<span class="num">${ok ? `${n} visitas · ${money(total)}` : `${cov.ok} de ${n} fechas`}</span>` : 'Escribir es gratis'}</span></div><div class="btns col">${m.paused ? '' : `<a class="btn primary xl" href="/mensajes/nuevo?p=${p.id}">${icon('chat')} Hablar con ${esc(p.firstName)}</a>`}${main}</div>`;
   return { title: p.displayName, header: '', body, actionBar: bar, mainClass: 'profile' };
 });
 export function reviewCard(r) {

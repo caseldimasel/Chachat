@@ -78,7 +78,7 @@ route('/profesional/cobros', async () => {
   const r = await api('/pro/payout-account');
   const a = r.account;
   const body = `<div class="pad section">
-    <h1 class="h2">Tu cuenta de cobro</h1>
+    <h1>Tu cuenta de cobro</h1>
     <p class="small muted" style="margin-top:4px">Aquí recibirás las transferencias de tus servicios. La cuenta tiene que estar a tu nombre: no se puede cobrar en cuentas de otras personas ni en efectivo.</p>
     ${a ? `<div class="card section"><div class="row between"><b>${esc(a.holderName)}</b><span class="chip ${a.status === 'verificada' ? 'ok' : 'warn'}">${a.status === 'verificada' ? (a.simulated ? 'Verificada (simulado)' : 'Verificada') : esc(a.status)}</span></div><p class="small">${esc(a.ibanMasked)}</p>${a.requirements.length ? `<p class="small">Pendiente: ${esc(a.requirements.join(', '))}</p>` : ''}</div>` : ''}
     <div class="card section"><p class="bold">Qué te pedirá el proveedor de pagos</p><ul class="small" style="padding-left:18px;margin:6px 0 0">${r.needs.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></div>

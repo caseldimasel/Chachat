@@ -20,7 +20,7 @@ route('/acceso', ({ query }) => {
   const testCode = store.sget('ch.testCode');
   let body;
   if (step === 'contact') body = `<div class="pad section">
-    <h1 class="h2">${esc(motivo)}</h1><p class="muted" style="margin-top:6px">Te enviamos un código. Sin contraseñas. Si aún no tienes cuenta, se crea al entrar.</p>
+    <h1>${esc(motivo)}</h1><p class="muted" style="margin-top:6px">Te enviamos un código. Sin contraseñas. Si aún no tienes cuenta, se crea al entrar.</p>
     <form data-submit="authStart" style="margin-top:8px" novalidate><label class="field"><span class="lbl">Correo o teléfono móvil</span><input id="contact" class="input" name="contact" autocomplete="username" inputmode="email" required value="${esc(contact)}" placeholder="tu@correo.es o 600 000 000" aria-describedby="contact-err"/></label><p id="contact-err" class="small err" role="alert"></p>
       <label class="check"><input type="checkbox" name="marketing"/> <span class="small">Quiero recibir novedades (opcional). Los avisos de mis reservas llegan siempre.</span></label>
       <p class="xs muted" style="margin-top:8px">Al continuar aceptas las <a href="/legal/terminos">condiciones de uso</a> y la <a href="/legal/privacidad">política de privacidad</a>.</p>
@@ -28,12 +28,12 @@ route('/acceso', ({ query }) => {
     <p class="small muted section"><a href="/ayuda/acceso">No tengo acceso a mi correo o teléfono</a></p>
     ${S.demo ? `<div class="note info section">${icon('info')}<div class="small">Versión de pruebas: no se envían correos ni SMS, el código aparecerá en pantalla. <button type="button" class="link-btn small" style="min-height:0;padding:0" data-act="openDemo">Ver la app con una cuenta de ejemplo</button>.</div></div>` : ''}
   </div>`;
-  else if (step === 'code') body = `<div class="pad section"><h1 class="h2">Escribe el código</h1><p class="muted" style="margin-top:6px">Lo hemos enviado a <b>${esc(store.sget('ch.masked') || contact)}</b>. Caduca en 10 minutos. <a href="/acceso">Cambiar</a></p>
+  else if (step === 'code') body = `<div class="pad section"><h1>Escribe el código</h1><p class="muted" style="margin-top:6px">Lo hemos enviado a <b>${esc(store.sget('ch.masked') || contact)}</b>. Caduca en 10 minutos. <a href="/acceso">Cambiar</a></p>
     ${testCode ? `<div class="note info" style="margin-top:12px">${icon('info')}<div class="small"><b>Modo de prueba</b>: no se ha enviado ningún mensaje. Tu código es <b class="num" id="test-code">${esc(testCode)}</b>.</div></div>` : ''}
     <form data-submit="authVerify" novalidate><label class="field"><span class="lbl">Código de 6 cifras</span><input id="code" class="input num" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required style="letter-spacing:.4em;font-size:24px;text-align:center" aria-describedby="code-err"/></label><p id="code-err" class="small err" role="alert"></p>
       <button class="btn primary block xl" style="margin-top:12px">Entrar</button></form>
     <button class="link-btn" id="resend" data-act="resendCode" disabled>Reenviar código (30 s)</button></div>`;
-  else body = `<div class="pad section"><h1 class="h2">¿Cómo te llamas?</h1><p class="muted" style="margin-top:6px">${intent === 'pro' ? 'Es el nombre que verán tus clientes. Tus apellidos no se publican.' : 'Es lo que verá la persona con la que hables.'}</p>
+  else body = `<div class="pad section"><h1>¿Cómo te llamas?</h1><p class="muted" style="margin-top:6px">${intent === 'pro' ? 'Es el nombre que verán tus clientes. Tus apellidos no se publican.' : 'Es lo que verá la persona con la que hables.'}</p>
     <form data-submit="authName"><label class="field"><span class="lbl">Nombre y apellidos</span><input id="name" class="input" name="name" autocomplete="name" required minlength="2" maxlength="60"/></label><button class="btn primary block xl" style="margin-top:12px">Continuar</button></form></div>`;
   return { title: step === 'name' ? 'Tu nombre' : 'Acceso', body, tabs: false, mount: () => {
     if (step === 'code') {
@@ -373,7 +373,7 @@ route('/reservar/hogar', async () => {
   const d = draft();
   const sel = b.homeId || homes.find((h) => h.zoneId === b.zoneId)?.id || homes[0]?.id || 'new';
   const h = homes.find((x) => x.id === sel);
-  const body = `<div class="pad section"><h1 class="h2">¿Dónde será la visita?</h1><p class="muted small" style="margin-top:4px">La dirección exacta es privada. ${esc(m.firstName)} solo la verá cuando la visita esté confirmada, desde 24 h antes y hasta 12 h después.</p>
+  const body = `<div class="pad section"><h1>¿Dónde será la visita?</h1><p class="muted small" style="margin-top:4px">La dirección exacta es privada. ${esc(m.firstName)} solo la verá cuando la visita esté confirmada, desde 24 h antes y hasta 12 h después.</p>
     <div role="radiogroup" aria-label="Vivienda" style="margin-top:12px">${homes.map((x) => `<button class="option" role="radio" aria-checked="${x.id === sel}" data-act="pickHome" data-id="${x.id}"><span class="ic">${icon('door')}</span><span><b>${esc(x.alias)}</b><br><span class="small muted">${esc(x.address)} · ${esc(x.zone)}</span></span></button>`).join('')}
       <button class="option" role="radio" aria-checked="${sel === 'new'}" data-act="pickHome" data-id="new"><span class="ic">${icon('plus')}</span><span><b>Otra dirección</b></span></button></div>
     ${sel === 'new' ? `<form id="homeForm" data-submit="saveHome" class="card" style="margin-top:12px">
@@ -549,7 +549,7 @@ route('/reservar/pago', async ({ query }) => {
   const isSeries = b?.spec?.type === 'weekly';
   const first = m?.per.find((x) => x.ok);
   const body = `<div class="pad section">
-    <h1 class="h2">¿Cómo quieres pagar?</h1>
+    <h1>¿Cómo quieres pagar?</h1>
     <div style="margin-top:12px"><div class="option sel" style="display:block"><p class="row bold">${icon('lock')} Pagar en ${esc(CONFIG.brand.name)}</p><p class="small muted" style="margin-top:4px">Mediante ${esc(CONFIG.payments.provider)}. Esta versión no hace cargos reales.</p></div>
       <a class="option" href="#" data-act="askFirst" style="text-decoration:none;color:inherit"><span class="ic">${icon('chat')}</span><span><b>Hablar antes de reservar</b><br><span class="small muted">Abrimos el chat con tu propuesta guardada. No se envía nada hasta que lo pidas.</span></span></a>
       <div class="option" aria-disabled="true" style="opacity:.55"><span class="ic">${icon('euro')}</span><span><b>Pago directo al profesional</b><br><span class="small muted">Modalidad futura con condiciones y registros propios. Desactivada.</span></span></div></div>
@@ -582,25 +582,25 @@ route('/solicitudes/:id', async ({ params, query }) => {
   let head, extra = '';
   const pre = q.preauth;
   if (q.status === 'pendiente_pago' && pre?.status === 'requiere_accion') {
-    head = `<h1 class="h2">Tu banco pide una confirmación</h1><p class="small" style="margin-top:6px">La solicitud se enviará a ${esc(name)} en cuanto confirmes la preautorización de ${money(pre.amountCents)}. No es un cobro.</p>`;
+    head = `<h1>Tu banco pide una confirmación</h1><p class="small" style="margin-top:6px">La solicitud se enviará a ${esc(name)} en cuanto confirmes la preautorización de ${money(pre.amountCents)}. No es un cobro.</p>`;
     extra = `<div class="card section"><p class="small muted">Simulación de la autenticación bancaria (3D Secure). En el proveedor real se abre la ventana de tu banco; la reserva solo se confirma cuando el proveedor lo notifica, nunca por volver a esta página.</p><div class="stack" style="margin-top:10px"><button class="btn primary block" data-act="confirmBank" data-id="${q.id}" data-pay="${pre.id}">Confirmar en mi banco (simulado)</button><a class="btn ghost block" href="/reservar/pago">Usar otra tarjeta</a></div></div>`;
   } else if (q.status === 'pendiente_pago') {
-    head = `<h1 class="h2">Esperando la respuesta del banco</h1><p class="small" style="margin-top:6px">Estamos confirmando la preautorización de ${money(pre?.amountCents || q.version.slots[0].breakdown.total)}. La solicitud llegará a ${esc(name)} cuando el banco responda. No se ha cobrado nada.</p>`;
+    head = `<h1>Esperando la respuesta del banco</h1><p class="small" style="margin-top:6px">Estamos confirmando la preautorización de ${money(pre?.amountCents || q.version.slots[0].breakdown.total)}. La solicitud llegará a ${esc(name)} cuando el banco responda. No se ha cobrado nada.</p>`;
     extra = `<button class="btn secondary block section" data-act="reloadReq">Comprobar ahora</button>`;
   } else if (q.status === 'pago_fallido') {
-    head = `<h1 class="h2">Tu banco no ha autorizado el importe</h1><p class="small" style="margin-top:6px">${pre?.declineCode === 'insufficient_funds' ? 'Motivo: fondos insuficientes.' : 'El banco ha rechazado la operación.'} No se ha cobrado nada y ${esc(name)} todavía no ha recibido la solicitud.</p>`;
+    head = `<h1>Tu banco no ha autorizado el importe</h1><p class="small" style="margin-top:6px">${pre?.declineCode === 'insufficient_funds' ? 'Motivo: fondos insuficientes.' : 'El banco ha rechazado la operación.'} No se ha cobrado nada y ${esc(name)} todavía no ha recibido la solicitud.</p>`;
     extra = `<div class="card section"><p class="bold">Prueba con otro método</p><div role="radiogroup" style="margin-top:8px">${(r.methods || []).map((x) => `<button class="option" role="radio" aria-checked="false" data-act="retryPay" data-id="${q.id}" data-pm="${x.id}"><span class="ic">${icon('lock')}</span><span><b>${esc(x.label)} •••• ${x.last4}</b></span></button>`).join('')}</div><a class="btn ghost block" style="margin-top:8px" href="/reservar/pago">Añadir otro método de prueba</a></div>`;
-  } else if (q.status === 'enviada') head = `<h1 class="h2">${esc(name)} ha recibido tu solicitud</h1><p style="margin-top:6px"><span class="chip warn">Pendiente de respuesta</span> <span class="small muted">Tiene hasta el ${esc(fmtStamp(exp))} (${hoursLeft} h).</span></p>`;
+  } else if (q.status === 'enviada') head = `<h1>${esc(name)} ha recibido tu solicitud</h1><p style="margin-top:6px"><span class="chip warn">Pendiente de respuesta</span> <span class="small muted">Tiene hasta el ${esc(fmtStamp(exp))} (${hoursLeft} h).</span></p>`;
   else if (q.status === 'contrapropuesta' && q.pendingWith === 'client') {
     const changed = q.version.slots.filter((s) => !q.previous?.slots.some((o) => o.date === s.date && o.start === s.start && o.dur === s.dur));
     const removed = (q.previous?.slots || []).filter((o) => !q.version.slots.some((s) => s.date === o.date));
-    head = `<h1 class="h2">${esc(name)} propone un cambio</h1><p class="small muted" style="margin-top:4px">Solo cambia lo resaltado. El resto se mantiene.</p>`;
+    head = `<h1>${esc(name)} propone un cambio</h1><p class="small muted" style="margin-top:4px">Solo cambia lo resaltado. El resto se mantiene.</p>`;
     extra = `<div class="card section" style="border:2px solid var(--frambuesa)" aria-live="polite">${changed.map((s) => { const o = q.previous?.slots.find((x) => x.date === s.date); return `<p class="small"><b>${esc(fmtDayNum(s.date))}:</b> ${o ? `<s class="muted">${fmtTime(o.start)}–${fmtTime(o.start + o.dur)}</s> → ` : ''}<b>${fmtTime(s.start)}–${fmtTime(s.start + s.dur)}</b></p>`; }).join('')}${removed.map((o) => `<p class="small"><b>${esc(fmtDayNum(o.date))}:</b> <s>se quita</s></p>`).join('')}
       <p class="num" style="margin-top:8px">${q.version.slots.length} visitas · ${q.previous && q.previous.totalCents !== q.version.totalCents ? `<s class="muted">${money(q.previous.totalCents)}</s> → ` : ''}<b style="font-size:20px">${money(q.version.totalCents)}</b></p>${q.version.note ? `<p class="small muted">«${esc(q.version.note)}»</p>` : ''}
       ${!r.payMethod || !q.homeId ? `<p class="small" style="margin-top:8px">Antes de aceptar te pediremos ${!q.homeId ? 'la dirección' : ''}${!q.homeId && !r.payMethod ? ' y ' : ''}${!r.payMethod ? 'un método de pago de prueba' : ''}.</p>` : ''}
       <div class="stack" style="margin-top:12px"><button class="btn primary block" data-act="acceptCounter" data-id="${q.id}" data-v="${q.version.v}">Aceptar propuesta</button><a class="btn secondary block" href="/mensajes/${q.conversationId}">Volver a hablar</a><button class="btn ghost block" data-act="rejectReq" data-id="${q.id}">Rechazar</button></div></div>`;
-  } else if (q.status === 'contrapropuesta') head = `<h1 class="h2">Has propuesto un cambio</h1><p><span class="chip warn">Esperando a ${esc(name)}</span></p>`;
-  else head = `<h1 class="h2">Solicitud ${esc(statusText.request[q.status].toLowerCase())}</h1>${q.status === 'caducada' ? `<p class="small muted">${esc(name)} no respondió a tiempo. Hemos anulado la preautorización: no se ha cobrado nada.</p>` : ['rechazada', 'retirada'].includes(q.status) ? `<p class="small muted">Hemos anulado la preautorización: no se ha cobrado nada. Según tu banco, la retención puede tardar unos días en desaparecer del extracto.</p>` : ''}`;
+  } else if (q.status === 'contrapropuesta') head = `<h1>Has propuesto un cambio</h1><p><span class="chip warn">Esperando a ${esc(name)}</span></p>`;
+  else head = `<h1>Solicitud ${esc(statusText.request[q.status].toLowerCase())}</h1>${q.status === 'caducada' ? `<p class="small muted">${esc(name)} no respondió a tiempo. Hemos anulado la preautorización: no se ha cobrado nada.</p>` : ['rechazada', 'retirada'].includes(q.status) ? `<p class="small muted">Hemos anulado la preautorización: no se ha cobrado nada. Según tu banco, la retención puede tardar unos días en desaparecer del extracto.</p>` : ''}`;
   const alts = r.alternatives?.length ? `<div class="section"><h2 class="h3">Perfiles compatibles con los mismos datos</h2>${r.alternatives.map((c) => `<div style="margin-top:8px">${proCard(c, draft(), { compact: true })}</div>`).join('')}</div>` : '';
   const body = `<div class="pad section">${head}${extra}
     <ol class="timeline section">${steps.map(([l, st]) => `<li class="${st}"><span class="dotc">${st === 'done' ? icon('check', 'sm') : ''}</span><div><b>${l}</b></div></li>`).join('')}</ol>
@@ -845,7 +845,7 @@ route('/visitas/:id/cierre', async ({ params }) => {
   if (r.role === 'pro') {
     if (v.status !== 'en_curso') { navigate(`/visitas/${v.id}`, { replace: true }); return { body: '' }; }
     const tasks = r.request.priorities?.length ? r.request.priorities : r.request.tasks.map((t) => taskById(t)?.name);
-    const body = `<div class="pad section"><h1 class="h2">Terminar la visita</h1><p class="muted small">Revisa duración y extras. No hace falta subir fotos de la vivienda.</p>
+    const body = `<div class="pad section"><h1>Terminar la visita</h1><p class="muted small">Revisa duración y extras. No hace falta subir fotos de la vivienda.</p>
       <form data-submit="finishVisit" data-id="${v.id}" class="card section"><p class="bold">Duración: ${durLabel(v.dur)} (${fmtTime(v.start)}–${fmtTime(v.start + v.dur)})</p>${v.extensions?.filter((e) => e.status === 'aceptada').map((e) => `<p class="small">Extra aceptado: ${e.minutes} min · ${money(e.priceDelta)}</p>`).join('') || '<p class="small muted">Sin extras aprobados.</p>'}
       <fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">¿Qué has hecho?</legend>${tasks.map((t) => `<label class="check"><input type="checkbox" name="done" value="${esc(t)}" checked/> ${esc(t)}</label>`).join('')}</fieldset>
       <label class="field"><span class="lbl">¿Cuánto tiempo has trabajado?</span><select class="input big" name="workedMin">${Array.from({ length: Math.max(1, (v.dur - 60) / 30 + 1) }, (_, k) => v.dur - k * 30).map((m) => `<option value="${m}">${durLabel(m)}${m === v.dur ? ' (lo reservado)' : ''}</option>`).join('')}</select><span class="hint">Si has terminado antes, el cliente paga solo el tiempo real (con tu mínimo por visita).</span></label>
@@ -857,7 +857,7 @@ route('/visitas/:id/cierre', async ({ params }) => {
   const done = v.status === 'completada';
   const req = await api(`/requests/${r.request.id}`);
   const body = `<div class="pad section">
-    ${!done ? `<h1 class="h2">¿Todo bien con la visita?</h1><div class="card section"><p class="bold">${esc(fmtSlot(v))}</p><p class="small">${esc(r.profile.displayName)} · ${durLabel(v.dur)}</p>${v.bookedDur && v.bookedDur > v.dur ? `<p class="small badge-ok">${icon('check', 'sm')} Terminó antes: pagas ${durLabel(v.dur)} en lugar de ${durLabel(v.bookedDur)}</p>` : ''}${v.extensions?.filter((e) => e.status === 'aceptada').map((e) => `<p class="small">Incluye ${e.minutes} min adicionales aceptados (${money(e.priceDelta)})</p>`).join('') || ''}${(v.tasksDone || []).map((t) => `<p class="small badge-ok">${icon('check', 'sm')} ${esc(t)}</p>`).join('')}${(v.tasksPending || []).map((t) => `<p class="small badge-warn">Pendiente: ${esc(t)}</p>`).join('')}<p class="num" style="margin-top:8px;font-size:20px;font-weight:700">${money(v.breakdown.total)}</p></div>
+    ${!done ? `<h1>¿Todo bien con la visita?</h1><div class="card section"><p class="bold">${esc(fmtSlot(v))}</p><p class="small">${esc(r.profile.displayName)} · ${durLabel(v.dur)}</p>${v.bookedDur && v.bookedDur > v.dur ? `<p class="small badge-ok">${icon('check', 'sm')} Terminó antes: pagas ${durLabel(v.dur)} en lugar de ${durLabel(v.bookedDur)}</p>` : ''}${v.extensions?.filter((e) => e.status === 'aceptada').map((e) => `<p class="small">Incluye ${e.minutes} min adicionales aceptados (${money(e.priceDelta)})</p>`).join('') || ''}${(v.tasksDone || []).map((t) => `<p class="small badge-ok">${icon('check', 'sm')} ${esc(t)}</p>`).join('')}${(v.tasksPending || []).map((t) => `<p class="small badge-warn">Pendiente: ${esc(t)}</p>`).join('')}<p class="num" style="margin-top:8px;font-size:20px;font-weight:700">${money(v.breakdown.total)}</p></div>
       ${v.status === 'pendiente_cierre' ? `<div class="stack section"><button class="btn primary block" data-act="confirmPay" data-id="${v.id}" data-total="${v.breakdown.total}">Confirmar y pagar ${money(v.breakdown.total)}</button><button class="btn secondary block" data-act="needHelp" data-id="${v.id}">Necesito ayuda</button></div><p class="xs muted">Si no respondes en ${CONFIG.booking.closeReviewHours} h, el caso pasa a revisión manual de soporte.</p>` : `<p class="note info">${icon('info')} La visita aún no ha terminado.</p>`}`
     : `<div class="note ok">${icon('checkCircle')}<div><b>Visita confirmada.</b> Cobrado ${money(r.payment?.capturedCents || v.breakdown.total)}. ${r.payment?.receiptId ? `<a href="/cuenta/pagos/${r.payment.receiptId}">Ver recibo</a>` : ''}</div></div>`}
     ${done && req.review.eligible ? reviewForm(r, req) : ''}
@@ -913,7 +913,7 @@ route('/cuenta/pagos/:id', async ({ params }) => {
   const { receipt: rc, payment } = await api(`/receipts/${params.id}`);
   const b = rc.breakdown;
   const net = rc.totalCents - rc.refunds.reduce((a, x) => a + x.amountCents, 0);
-  const body = `<div class="pad section"><div class="card"><div class="banner-pink" style="margin:-16px -16px 16px;border-radius:22px 22px 0 0">${logo({ width: 110 })}<p class="bold" style="margin-top:6px">Recibo de prueba · Sin valor fiscal</p></div>
+  const body = `<div class="pad section"><div class="card"><div class="doc-head">${logo({ width: 120, kind: 'chachat-tinta', white: false })}<p class="bold" style="margin-top:8px">Recibo de prueba · Sin valor fiscal</p></div>
     <table class="table small"><tr><td>Referencia</td><td class="r"><b>${esc(rc.ref)}</b></td></tr><tr><td>Fecha</td><td class="r">${esc(fmtStamp(rc.issuedAt))}</td></tr><tr><td>Emisor</td><td class="r" style="white-space:normal">${esc(rc.issuer)}</td></tr><tr><td>Profesional</td><td class="r">${esc(rc.proName)}</td></tr><tr><td>Servicio</td><td class="r" style="white-space:normal">${esc(rc.service)}</td></tr><tr><td>Visita</td><td class="r">${esc(fmtDayNum(rc.date))} · ${fmtTime(rc.start)}–${fmtTime(rc.start + rc.dur)}</td></tr><tr><td>Horas</td><td class="r">${durLabel(rc.dur)}</td></tr><tr><td>Tarifa</td><td class="r">${money(rc.rateCents)}/h</td></tr>
     <tr><td>${durLabel(b.durMin)} × ${money(b.rateCents)}/h</td><td class="r">${money(b.base)}</td></tr>${rc.extras.map((e) => `<tr><td>Incluye: ${esc(e.label)} (aceptado)</td><td class="r">${money(e.cents)}</td></tr>`).join('')}${b.supplement ? `<tr><td>Suplementos</td><td class="r">${money(b.supplement)}</td></tr>` : ''}${b.fee ? `<tr><td>Gastos</td><td class="r">${money(b.fee)}</td></tr>` : ''}${b.discount ? `<tr><td>Descuento</td><td class="r">−${money(b.discount)}</td></tr>` : ''}
     <tr class="total"><td>Total cobrado</td><td class="r">${money(rc.totalCents)}</td></tr>
@@ -1001,7 +1001,7 @@ act('closeAccount', () => navigate('/cuenta/eliminar'));
 route('/cuenta/eliminar', async () => {
   if (!requireLogin('Entra para gestionar tu cuenta')) return { body: '' };
   const r = await api('/me/close-preview');
-  return { title: 'Eliminar cuenta', body: `<div class="pad section"><h1 class="h2">Eliminar mi cuenta</h1>
+  return { title: 'Eliminar cuenta', body: `<div class="pad section"><h1>Eliminar mi cuenta</h1>
     <p class="muted" style="margin-top:6px">Borramos tu nombre, contacto, viviendas, métodos de pago y avisos. Los recibos se conservan sin tus datos personales el tiempo que exige la ley.</p>
     <div class="card section"><p class="small">Visitas en curso o próximas: <b>${r.activeVisits}</b></p><p class="small">Pagos pendientes: <b>${r.pendingPayments}</b></p><p class="small">Incidencias abiertas: <b>${r.openIncidents}</b></p></div>
     ${r.canClose ? `<form data-submit="doClose" class="section"><label class="field"><span class="lbl">Escribe ELIMINAR para confirmar</span><input class="input" name="confirm" autocomplete="off" required/></label><button class="btn danger block" style="margin-top:12px">Eliminar mi cuenta</button></form>` : `<div class="note warn section">${icon('alert')}<div class="small">Antes hay que cancelar o terminar lo que está en curso. <a href="/reservas">Ver mis reservas</a></div></div>`}

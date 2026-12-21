@@ -7,7 +7,7 @@ import { quote, requote, sumQuotes, clientView, cancellationQuote, payoutQuote, 
 import { activeTariff, snapshot, seedTariffs, createVersion, activate as activateTariff, validateParams, isProduction } from './finance/tariffs.js';
 import { post, balance, proBalances, sumBy, reconcile } from './finance/ledger.js';
 import { simulatedProvider, dueSimEvents, SIM_CARDS } from './finance/provider.js';
-import { localParts, localToMs, addDays, fmtSlot, fmtTime, fmtDayNum, durLabel, weekday, mondayOf, fmtDateLong } from '../public/shared/time.js';
+import { localParts, localToMs, addDays, fmtSlot, fmtTime, fmtDayNum, durLabel, weekday, mondayOf, fmtDateLong, dayNameByIdx } from '../public/shared/time.js';
 import { checkSlot, matchProfile, coversZone, rateFor, minFor, priceSlot, changeSentence, busyFor, ACTIVE_VISIT, windowsFor, PRICING } from './availability.js';
 import { buildSeed, demoNow, emptyDb } from './seed.js';
 import { migrate } from './migrations.js';
@@ -173,6 +173,13 @@ function runSearch(db, body, now) {
       }
       if (best) actions.push(best);
     }
+    // Como en el manual: «El viernes no hay huecos. ¿Probamos el sábado?»
+    let nextDayName = null;
+    if (spec.type === 'once' && spec.date) {
+      const s4 = { ...spec, date: addDays(spec.date, 1) };
+      const r = runSearchCount(db, { ...body, spec: s4, filters: {} }, now);
+      if (r) { nextDayName = dayNameByIdx(weekday(s4.date)); actions.push({ count: r, spec: s4, label: `Probar el ${nextDayName}` }); }
+    }
     if (spec.type === 'once' || spec.type === 'weekly') {
       const s3 = { ...spec, start: (spec.start || 0) + 60 };
       const r = runSearchCount(db, { ...body, spec: s3, filters: {} }, now);
@@ -180,7 +187,7 @@ function runSearch(db, body, now) {
     }
     const daysTxt = spec.type === 'weekly' ? (spec.days?.length === 5 ? 'los cinco días' : `los ${spec.days?.length} días`) : 'esa fecha';
     empty = {
-      title: causes.length ? 'Tus filtros dejan fuera a todo el mundo' : spec.type ? `Nadie cubre ${daysTxt} en este horario` : 'No hay profesionales en esta zona',
+      title: causes.length ? 'Tus filtros dejan fuera a todo el mundo' : spec.type === 'once' && spec.date ? `El ${dayNameByIdx(weekday(spec.date))} no hay huecos. ¿Probamos ${nextDayName ? `el ${nextDayName}` : 'otro día'}?` : spec.type ? `Nadie cubre ${daysTxt} en este horario. ¿Probamos otro horario?` : 'Todavía no hay profesionales en esta zona',
       causes, actions, slots: n,
     };
   }
@@ -1697,7 +1704,10 @@ route('POST', '/api/changes', (c) => {
   c.db.changes.push(ch);
   const first = preview.items[0];
   const desc = ids.length === 1 ? `mover el ${fmtDayNum(first.from.date).toLowerCase()} a las ${fmtTime(first.to.start)}` : `cambiar ${ids.length} visitas`;
-  notify(c.db, c.now, role === 'client' ? r.proUserId : r.clientId, `${role === 'client' ? firstName(c.db, r.clientId) : p.firstName} propone ${desc}`, role === 'client' ? `/profesional/solicitudes/${r.id}` : `/reservas/${r.id}`, { kind: 'action', group: r.id });
+  const proposer = role === 'client' ? firstName(c.db, r.clientId) : p.firstName;
+  // Como en el manual: «Ana propone las 11:00. ¿Te viene bien?»
+  const ask = ids.length === 1 ? (first.to.date === first.from.date ? `${proposer} propone las ${fmtTime(first.to.start)} del ${fmtDayNum(first.to.date).toLowerCase()}. ¿Te viene bien?` : `${proposer} propone el ${fmtDayNum(first.to.date).toLowerCase()} a las ${fmtTime(first.to.start)}. ¿Te viene bien?`) : `${proposer} propone ${desc}. ¿Te viene bien?`;
+  notify(c.db, c.now, role === 'client' ? r.proUserId : r.clientId, ask, role === 'client' ? `/profesional/solicitudes/${r.id}` : `/reservas/${r.id}`, { kind: 'action', group: r.id });
   sysMessage(c.db, c.now, r.conversationId, `Propuesta de cambio: ${desc}. La cita original se mantiene hasta que se acepte.`);
   return { change: ch };
 });

@@ -20,6 +20,16 @@ Fuente: `docs/marca/Chachat-Manual-Marca.pdf` (manual de marca aportado por el c
 
 Tres decisiones, en este orden: **¿Qué necesitas?** (tipo de servicio), **¿Cada cuánto?** (un día o cada semana) y **¿Dónde?** (ciudad o municipio, no barrio: Madrid, Pozuelo de Alarcón, Majadahonda, Alcobendas; también acepta un código postal). El día y la hora se eligen en el paso siguiente. Una búsqueda por ciudad incluye a quien trabaja en cualquier barrio de esa ciudad.
 
+## Resto de pantallas
+
+- **Títulos de pantalla** en el cuerpo (acceso, ayuda, precios, zonas, legal, propuestas…) a 30/34 · 700, como «Pantalla» del manual.
+- **Ejemplos del manual en el producto**: «¿Cuándo te viene bien?» (calendario), «Hablar con Ana» (botones de perfil y resultados), «El viernes no hay huecos. ¿Probamos el sábado?» (sin resultados, con el botón para probar el día siguiente si hay alguien), «Ana propone las 11:00. ¿Te viene bien?» (aviso de cambio de hora).
+- **Rosa solo para acción y selección**: los mensajes propios del chat y la tarjeta «Próxima visita» del modo profesional pasan a tinta; el rosa grande queda para la portada y la portada de profesionales.
+- **Documentos**: el recibo en pantalla y el PDF usan la firma monocroma (tinta sobre blanco); el PDF lleva la firma como imagen del archivo maestro, no el nombre compuesto con una fuente.
+- **Retratos en círculo** en avatares (también en el menú del perfil profesional).
+- **Estados vacíos con una acción concreta** (por ejemplo, solicitudes del profesional → «Revisar disponibilidad»).
+- **«Cómo funciona»** con los mismos pasos que la portada: Encuentra, Habla, Reserva y Paga por el tiempo real.
+
 ## Pendiente de marca
 
 - Archivos vectoriales (SVG) de la firma y del isotipo: el PDF solo trae mapas de bits de alta resolución; los PNG actuales salen del archivo maestro a 2190 px.
