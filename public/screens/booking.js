@@ -8,49 +8,86 @@ import { draft, saveDraft, specOf, refMonday, todayStr, clearSearchCache, proCar
 import { visitBreakdown } from '../shared/money.js';
 
 // ───────── 13 · Acceso ─────────
+// Un solo camino para registrarse y entrar: correo o teléfono + código de un solo uso.
+// Lo que la persona estaba haciendo se guarda (ch.after) y se vuelve allí al terminar.
 route('/acceso', ({ query }) => {
-  const step = query.paso === 'codigo' ? 'code' : 'contact';
+  const step = query.paso === 'codigo' ? 'code' : query.paso === 'nombre' ? 'name' : 'contact';
   const contact = store.sget('ch.contact') || '';
   if (query.next) store.sset('ch.after', query.next);
-  const motivo = query.motivo || 'Entra para continuar';
-  const body = step === 'contact' ? `<div class="pad section">
-    <h1 class="h2">${esc(motivo)}</h1><p class="muted" style="margin-top:6px">Te enviaremos un código de acceso. No necesitas contraseña.</p>
-    <form data-submit="authStart" style="margin-top:8px"><label class="field"><span class="lbl">Teléfono o correo</span><input id="contact" class="input" name="contact" autocomplete="email" inputmode="email" required value="${esc(contact)}" placeholder="tu@correo.es o 600 000 000"/></label>
-      <label class="check"><input type="checkbox" name="marketing"/> <span class="small">Quiero recibir novedades de ${esc(CONFIG.brand.name)} (opcional, puedes cambiarlo cuando quieras). Los avisos de tus reservas no dependen de esto.</span></label>
-      <button class="btn primary block" style="margin-top:12px">Recibir código</button></form>
-    ${CONFIG.demo.enabled ? `<div class="note info section">${icon('info')}<div class="small">Esta versión no envía SMS ni correos: el código es <b>${CONFIG.demo.code}</b>. ¿Quieres ver la app como otra persona? <button type="button" class="link-btn small" style="min-height:0;padding:0" data-act="openDemo">Entra con una cuenta de ejemplo</button>.</div></div>` : ''}
-  </div>` : `<div class="pad section"><h1 class="h2">Escribe el código</h1><p class="muted" style="margin-top:6px">Lo hemos enviado a <b>${esc(contact)}</b>. <a href="/acceso?motivo=${encodeURIComponent(motivo)}">Corregir</a></p>
-    <form data-submit="authVerify"><label class="field"><span class="lbl">Código de 6 cifras</span><input id="code" class="input num" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required style="letter-spacing:.4em;font-size:24px;text-align:center"/></label>
-      <button class="btn primary block" style="margin-top:12px">Entrar</button></form>
-    <button class="link-btn" id="resend" data-act="resendCode" disabled>Reenviar código (30 s)</button>
-    ${CONFIG.demo.enabled ? `<p class="small muted">Esta versión no envía mensajes: el código es ${CONFIG.demo.code}.</p>` : ''}</div>`;
-  return { title: 'Acceso', body, tabs: false, mount: () => {
+  if (query.quiero) store.sset('ch.intent', query.quiero);
+  const intent = store.sget('ch.intent') || '';
+  const motivo = query.motivo || (intent === 'pro' ? 'Empieza a ofrecer tus servicios' : intent === 'cliente' ? 'Encuentra a alguien para tu casa' : 'Entra o crea tu cuenta');
+  const testCode = store.sget('ch.testCode');
+  let body;
+  if (step === 'contact') body = `<div class="pad section">
+    <h1 class="h2">${esc(motivo)}</h1><p class="muted" style="margin-top:6px">Te enviamos un código. Sin contraseñas. Si aún no tienes cuenta, se crea al entrar.</p>
+    <form data-submit="authStart" style="margin-top:8px" novalidate><label class="field"><span class="lbl">Correo o teléfono móvil</span><input id="contact" class="input" name="contact" autocomplete="username" inputmode="email" required value="${esc(contact)}" placeholder="tu@correo.es o 600 000 000" aria-describedby="contact-err"/></label><p id="contact-err" class="small err" role="alert"></p>
+      <label class="check"><input type="checkbox" name="marketing"/> <span class="small">Quiero recibir novedades (opcional). Los avisos de mis reservas llegan siempre.</span></label>
+      <p class="xs muted" style="margin-top:8px">Al continuar aceptas las <a href="/legal/terminos">condiciones de uso</a> y la <a href="/legal/privacidad">política de privacidad</a>.</p>
+      <button class="btn primary block xl" style="margin-top:12px">Recibir código</button></form>
+    <p class="small muted section"><a href="/ayuda/acceso">No tengo acceso a mi correo o teléfono</a></p>
+    ${S.demo ? `<div class="note info section">${icon('info')}<div class="small">Versión de pruebas: no se envían correos ni SMS, el código aparecerá en pantalla. <button type="button" class="link-btn small" style="min-height:0;padding:0" data-act="openDemo">Ver la app con una cuenta de ejemplo</button>.</div></div>` : ''}
+  </div>`;
+  else if (step === 'code') body = `<div class="pad section"><h1 class="h2">Escribe el código</h1><p class="muted" style="margin-top:6px">Lo hemos enviado a <b>${esc(store.sget('ch.masked') || contact)}</b>. Caduca en 10 minutos. <a href="/acceso">Cambiar</a></p>
+    ${testCode ? `<div class="note info" style="margin-top:12px">${icon('info')}<div class="small"><b>Modo de prueba</b>: no se ha enviado ningún mensaje. Tu código es <b class="num" id="test-code">${esc(testCode)}</b>.</div></div>` : ''}
+    <form data-submit="authVerify" novalidate><label class="field"><span class="lbl">Código de 6 cifras</span><input id="code" class="input num" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required style="letter-spacing:.4em;font-size:24px;text-align:center" aria-describedby="code-err"/></label><p id="code-err" class="small err" role="alert"></p>
+      <button class="btn primary block xl" style="margin-top:12px">Entrar</button></form>
+    <button class="link-btn" id="resend" data-act="resendCode" disabled>Reenviar código (30 s)</button></div>`;
+  else body = `<div class="pad section"><h1 class="h2">¿Cómo te llamas?</h1><p class="muted" style="margin-top:6px">${intent === 'pro' ? 'Es el nombre que verán tus clientes. Tus apellidos no se publican.' : 'Es lo que verá la persona con la que hables.'}</p>
+    <form data-submit="authName"><label class="field"><span class="lbl">Nombre y apellidos</span><input id="name" class="input" name="name" autocomplete="name" required minlength="2" maxlength="60"/></label><button class="btn primary block xl" style="margin-top:12px">Continuar</button></form></div>`;
+  return { title: step === 'name' ? 'Tu nombre' : 'Acceso', body, tabs: false, mount: () => {
     if (step === 'code') {
       let s = 30; const b = document.getElementById('resend');
       const t = setInterval(() => { if (!b.isConnected) return clearInterval(t); s--; b.textContent = s > 0 ? `Reenviar código (${s} s)` : 'Reenviar código'; if (s <= 0) { b.disabled = false; clearInterval(t); } }, 1000);
+      document.getElementById('code')?.focus();
     }
   } };
 });
+const fieldErr = (id, msg) => { const i = document.getElementById(id); const e = document.getElementById(`${id}-err`); if (i) i.setAttribute('aria-invalid', 'true'); if (e) e.textContent = msg; announce(msg); };
 act('authStart', async (f, data) => {
   try {
-    await api('/auth/start', { method: 'POST', body: { contact: data.contact } });
-    store.sset('ch.contact', data.contact.trim().toLowerCase());
+    const r = await busy(f.querySelector('button'), () => api('/auth/start', { method: 'POST', body: { contact: data.contact } }));
+    if (!r) return;
+    store.sset('ch.contact', data.contact.trim());
+    store.sset('ch.masked', r.masked);
     store.sset('ch.marketing', !!data.marketing);
+    if (r.testCode) store.sset('ch.testCode', r.testCode); else store.sdel('ch.testCode');
     const q = new URLSearchParams(loc().search); q.set('paso', 'codigo');
     navigate(`/acceso?${q}`, { replace: true });
-  } catch (e) { toast(e.message); document.getElementById('contact')?.setAttribute('aria-invalid', 'true'); }
+  } catch (e) { fieldErr('contact', e.message); }
 });
+const afterLogin = () => {
+  const intent = store.sget('ch.intent');
+  const after = store.sget('ch.after') || (intent === 'pro' ? '/profesional' : defaultHome());
+  store.sdel('ch.after'); store.sdel('ch.intent'); store.sdel('ch.testCode');
+  navigate(after, { replace: true });
+};
 act('authVerify', async (f, data) => {
   try {
-    const r = await api('/auth/verify', { method: 'POST', body: { contact: store.sget('ch.contact'), code: data.code, marketing: store.sget('ch.marketing') } });
+    const r = await busy(f.querySelector('button'), () => api('/auth/verify', { method: 'POST', body: { contact: store.sget('ch.contact'), code: data.code, marketing: store.sget('ch.marketing') } }));
+    if (!r) return;
     await setToken(r.token, r.user);
-    const after = store.sget('ch.after') || defaultHome();
-    store.sdel('ch.after');
+    if (r.needsName) return navigate('/acceso?paso=nombre', { replace: true });
     toast(`Hola, ${r.user.name.split(' ')[0]}`);
-    navigate(after, { replace: true });
-  } catch (e) { toast(e.message); announce(e.message); document.getElementById('code')?.setAttribute('aria-invalid', 'true'); }
+    afterLogin();
+  } catch (e) { fieldErr('code', e.message); }
 });
-act('resendCode', async (el) => { await api('/auth/start', { method: 'POST', body: { contact: store.sget('ch.contact') } }); toast('Código reenviado'); rerender(); });
+act('authName', async (f, data) => {
+  try {
+    const r = await busy(f.querySelector('button'), () => api('/me', { method: 'PUT', body: { name: data.name } }));
+    if (!r) return;
+    S.me = r.user;
+    toast(`Hola, ${r.user.name.split(' ')[0]}`);
+    afterLogin();
+  } catch (e) { fieldErr('name', e.message); }
+});
+act('resendCode', async () => {
+  try {
+    const r = await api('/auth/start', { method: 'POST', body: { contact: store.sget('ch.contact') } });
+    if (r.testCode) store.sset('ch.testCode', r.testCode);
+    toast('Código reenviado'); rerender();
+  } catch (e) { toast(e.message); }
+});
 function requireLogin(motivo, next = loc().pathname + loc().search) {
   if (S.me) return true;
   store.sset('ch.after', next);
@@ -828,7 +865,7 @@ act('incMsg', async (f, data) => { await api(`/incidents/${f.dataset.id}/message
 
 // ───────── 37 · Cuenta y privacidad ─────────
 route('/cuenta', async () => {
-  if (!S.me) return { title: 'Cuenta', header: `<header class="appbar"><h1 style="margin-left:12px">Cuenta</h1></header>`, body: `<div class="pad section"><div class="card center"><p class="h3">Explora sin cuenta</p><p class="muted small" style="margin-top:4px">Te pediremos entrar para escribir, sincronizar guardados o enviar una solicitud.</p><a class="btn primary block" style="margin-top:12px" href="/acceso?motivo=${encodeURIComponent('Entra en tu cuenta')}&next=/cuenta">Entrar</a>${CONFIG.demo.enabled ? '<button class="btn ghost block" data-act="openDemo">Entrar con una cuenta de ejemplo</button>' : ''}</div><a class="card link row section" href="/profesional">${icon('sparkle')}<span class="grow"><b>Ofrecer mis servicios</b></span>${icon('chev')}</a></div>` };
+  if (!S.me) return { title: 'Cuenta', header: `<header class="appbar"><h1 style="margin-left:12px">Cuenta</h1></header>`, body: `<div class="pad section"><div class="card center"><p class="h3">Explora sin cuenta</p><p class="muted small" style="margin-top:4px">Te pediremos entrar para escribir, sincronizar guardados o enviar una solicitud.</p><a class="btn primary block" style="margin-top:12px" href="/acceso?motivo=${encodeURIComponent('Entra en tu cuenta')}&next=/cuenta">Entrar</a>${S.demo ? '<button class="btn ghost block" data-act="openDemo">Entrar con una cuenta de ejemplo</button>' : ''}</div><a class="card link row section" href="/profesional">${icon('sparkle')}<span class="grow"><b>Ofrecer mis servicios</b></span>${icon('chev')}</a></div>` };
   const [{ homes }, pub] = await Promise.all([api('/homes'), api('/me/public-data')]);
   const me = S.me;
   const row = (href, ic, t, sub = '') => `<a class="list-item" href="${href}">${icon(ic)}<span class="grow"><b>${t}</b>${sub ? `<br><span class="small muted">${sub}</span>` : ''}</span>${icon('chev')}</a>`;
@@ -840,7 +877,8 @@ route('/cuenta', async () => {
       ${!me.roles.includes('pro') ? `<a class="btn soft block" style="margin-top:8px" href="/profesional">Activar modo profesional</a>` : ''}
       ${me.roles.includes('support') && me.activeMode !== 'support' ? `<button class="btn secondary block" style="margin-top:8px" data-act="switchMode" data-m="support">Ir a gestión</button>` : ''}</div>
     <div class="card section" style="padding-top:4px;padding-bottom:4px">
-      ${row('/cuenta/datos', 'user', 'Datos de contacto', esc(me.contact))}
+      ${row('/cuenta/datos', 'user', 'Datos personales y acceso', esc(me.contact))}
+      ${row('/cuenta/dispositivos', 'lock', 'Dispositivos')}
       ${row('/cuenta/viviendas', 'door', 'Viviendas guardadas', `${homes.length} ${homes.length === 1 ? 'vivienda' : 'viviendas'}`)}
       ${row('/cuenta/pagos', 'euroCircle', 'Pagos y recibos')}
       ${row('/avisos', 'bell', 'Avisos y notificaciones', me.unreadNotifs ? `${me.unreadNotifs} sin leer` : '')}
@@ -851,10 +889,10 @@ route('/cuenta', async () => {
     </div>
     <div class="card section" style="padding-top:4px;padding-bottom:4px">
       <button class="list-item" style="width:100%;background:none;border:0;text-align:left;cursor:pointer;font:inherit" data-act="installApp">${icon('download')}<span class="grow"><b>Instalar Chachat</b><br><span class="small muted">Como app en el móvil o el ordenador</span></span>${icon('chev')}</button>
-      ${CONFIG.demo.enabled ? `<button class="list-item" style="width:100%;background:none;border:0;text-align:left;cursor:pointer;font:inherit" data-act="openDemo">${icon('swap')}<span class="grow"><b>Cambiar a otra cuenta de ejemplo</b><br><span class="small muted">Cliente, profesional o soporte</span></span>${icon('chev')}</button>` : ''}
+      ${S.demo ? `<button class="list-item" style="width:100%;background:none;border:0;text-align:left;cursor:pointer;font:inherit" data-act="openDemo">${icon('swap')}<span class="grow"><b>Cambiar a otra cuenta de ejemplo</b><br><span class="small muted">Cliente, profesional o soporte</span></span>${icon('chev')}</button>` : ''}
     </div>
     <div class="card section"><p class="bold">Comunicaciones</p><label class="check"><input type="checkbox" data-change="toggleMarketing" ${me.marketing ? 'checked' : ''}/> <span>Novedades y ofertas de ${esc(CONFIG.brand.name)} (opcional)</span></label><p class="xs muted">Los avisos de reservas, pagos y seguridad son necesarios y no dependen de esta opción.</p></div>
-    <div class="stack section"><button class="btn secondary block" data-act="logout">${icon('logout')} Cerrar sesión</button><button class="btn ghost block" data-act="closeAccount">Gestionar mis datos y cerrar la cuenta</button></div>
+    <div class="stack section"><button class="btn secondary block" data-act="logout">${icon('logout')} Cerrar sesión</button><a class="btn ghost block" href="/cuenta/eliminar">Eliminar mi cuenta</a></div>
   </div>`;
   return { title: 'Cuenta', header: `<header class="appbar"><h1 style="margin-left:12px">Cuenta</h1>${me.roles.includes('pro') ? `<span class="mode-pill">${me.activeMode === 'pro' ? 'Modo profesional' : 'Modo cliente'}</span>` : ''}</header>`, body };
 });
@@ -866,12 +904,47 @@ act('switchMode', async (el) => {
 });
 act('toggleMarketing', async (el) => { const r = await api('/me', { method: 'PUT', body: { marketing: el.checked } }); S.me = r.user; toast('Preferencia guardada'); });
 act('logout', async () => { try { await api('/auth/logout', { method: 'POST' }); } catch {} store.del('ch.token'); S.me = null; navigate('/buscar'); });
-act('closeAccount', async () => {
+act('closeAccount', () => navigate('/cuenta/eliminar'));
+route('/cuenta/eliminar', async () => {
+  if (!requireLogin('Entra para gestionar tu cuenta')) return { body: '' };
   const r = await api('/me/close-preview');
-  panel(`<h2>Gestionar mis datos</h2><p class="small">Antes de cerrar la cuenta hay que resolver lo que está en curso:</p><ul class="small" style="padding-left:20px"><li>Visitas activas: <b>${r.activeVisits}</b> (se cancelan o terminan antes del cierre)</li><li>Pagos pendientes: <b>${r.pendingPayments}</b></li><li>Incidencias abiertas: <b>${r.openIncidents}</b></li></ul><p class="small muted">Los recibos y registros económicos deben conservarse el tiempo que marque la normativa aplicable (pendiente de definir). En esta versión el cierre no se ejecuta.</p><button class="btn ${r.canClose ? 'danger' : 'secondary'} block" style="margin-top:12px" ${r.canClose ? '' : 'disabled'}>${r.canClose ? 'Solicitar cierre (no se ejecuta)' : 'Resuelve lo pendiente para cerrar'}</button><button class="btn ghost block" data-close>Volver</button>`, { label: 'Gestionar datos' });
+  return { title: 'Eliminar cuenta', body: `<div class="pad section"><h1 class="h2">Eliminar mi cuenta</h1>
+    <p class="muted" style="margin-top:6px">Borramos tu nombre, contacto, viviendas, métodos de pago y avisos. Los recibos se conservan sin tus datos personales el tiempo que exige la ley.</p>
+    <div class="card section"><p class="small">Visitas en curso o próximas: <b>${r.activeVisits}</b></p><p class="small">Pagos pendientes: <b>${r.pendingPayments}</b></p><p class="small">Incidencias abiertas: <b>${r.openIncidents}</b></p></div>
+    ${r.canClose ? `<form data-submit="doClose" class="section"><label class="field"><span class="lbl">Escribe ELIMINAR para confirmar</span><input class="input" name="confirm" autocomplete="off" required/></label><button class="btn danger block" style="margin-top:12px">Eliminar mi cuenta</button></form>` : `<div class="note warn section">${icon('alert')}<div class="small">Antes hay que cancelar o terminar lo que está en curso. <a href="/reservas">Ver mis reservas</a></div></div>`}
+    <p class="small muted section">¿Solo quieres dejar de recibir novedades? Desactívalas en <a href="/cuenta">Cuenta</a>.</p></div>` };
 });
-route('/cuenta/datos', () => ({ title: 'Datos de contacto', body: `<form class="pad section" data-submit="saveMe"><label class="field"><span class="lbl">Nombre</span><input class="input" name="name" value="${esc(S.me?.name)}"/></label><p class="small muted" style="margin-top:12px">Contacto: ${esc(S.me?.contact)}. Para cambiarlo te pediremos un código (todavía no disponible).</p><button class="btn primary block" style="margin-top:12px">Guardar</button></form>` }));
-act('saveMe', async (f, data) => { const r = await api('/me', { method: 'PUT', body: { name: data.name } }); S.me = r.user; toast('Guardado'); });
+act('doClose', async (f, data) => {
+  try { await api('/me/close', { method: 'POST', body: { confirm: data.confirm } }); store.del('ch.token'); S.me = null; toast('Cuenta eliminada'); navigate('/buscar', { replace: true }); } catch (e) { toast(e.message); }
+});
+route('/cuenta/datos', () => {
+  if (!requireLogin('Entra para ver tus datos')) return { body: '' };
+  const pending = store.sget('ch.newContact');
+  const test = store.sget('ch.newTestCode');
+  return { title: 'Datos personales', body: `<div class="pad section">
+    <form data-submit="saveMe"><label class="field"><span class="lbl">Nombre y apellidos</span><input class="input" name="name" autocomplete="name" value="${esc(S.me?.name)}" required minlength="2"/></label><button class="btn primary block" style="margin-top:12px">Guardar nombre</button></form>
+    <h2 class="h3 section">Correo o teléfono de acceso</h2><p class="small muted">Ahora: <b>${esc(S.me?.contact)}</b></p>
+    ${pending ? `<form data-submit="contactVerify" style="margin-top:8px"><p class="small">Hemos enviado un código a <b>${esc(pending)}</b>.</p>${test ? `<p class="small note info">Modo de prueba: el código es <b class="num">${esc(test)}</b></p>` : ''}<label class="field"><span class="lbl">Código</span><input class="input num" name="code" inputmode="numeric" maxlength="6" required/></label><button class="btn primary block" style="margin-top:12px">Confirmar cambio</button><button type="button" class="btn ghost block" data-act="contactCancel">Cancelar</button></form>`
+    : `<form data-submit="contactStart" style="margin-top:8px"><label class="field"><span class="lbl">Nuevo correo o teléfono</span><input class="input" name="contact" autocomplete="off" required/></label><button class="btn secondary block" style="margin-top:12px">Enviar código</button></form>`}
+    <a class="list-item section" href="/cuenta/dispositivos">${icon('lock')}<span class="grow"><b>Dispositivos con sesión abierta</b></span>${icon('chev')}</a></div>` };
+});
+act('saveMe', async (f, data) => { try { const r = await api('/me', { method: 'PUT', body: { name: data.name } }); S.me = r.user; toast('Guardado'); } catch (e) { toast(e.message); } });
+act('contactStart', async (f, data) => {
+  try { const r = await api('/me/contact/start', { method: 'POST', body: { contact: data.contact } }); store.sset('ch.newContact', data.contact.trim()); if (r.testCode) store.sset('ch.newTestCode', r.testCode); rerender(); } catch (e) { toast(e.message); }
+});
+act('contactVerify', async (f, data) => {
+  try { const r = await api('/me/contact/verify', { method: 'POST', body: { contact: store.sget('ch.newContact'), code: data.code } }); S.me = r.user; store.sdel('ch.newContact'); store.sdel('ch.newTestCode'); toast('Contacto actualizado'); rerender(); } catch (e) { toast(e.message); }
+});
+act('contactCancel', () => { store.sdel('ch.newContact'); store.sdel('ch.newTestCode'); rerender(); });
+route('/cuenta/dispositivos', async () => {
+  if (!requireLogin('Entra para ver tus dispositivos')) return { body: '' };
+  const { sessions } = await api('/me/sessions');
+  return { title: 'Dispositivos', body: `<div class="pad section"><p class="muted small">Aquí tienes abierta tu cuenta. Si no reconoces alguno, cierra su sesión.</p>
+    ${sessions.map((x) => `<div class="list-item">${icon('lock')}<span class="grow"><b>${esc(x.device)}</b>${x.current ? ' <span class="chip xs">Este dispositivo</span>' : ''}<br><span class="xs muted">Último uso: ${esc(fmtStamp(x.lastSeen))}</span></span>${x.current ? '' : `<button class="btn secondary sm" data-act="endSession" data-id="${esc(x.id)}">Cerrar</button>`}</div>`).join('')}
+    ${sessions.length > 1 ? '<button class="btn secondary block section" data-act="endOthers">Cerrar sesión en los demás</button>' : ''}</div>` };
+});
+act('endSession', async (el) => { await api(`/me/sessions/${el.dataset.id}`, { method: 'DELETE' }); toast('Sesión cerrada'); rerender(); });
+act('endOthers', async () => { await api('/auth/logout-all', { method: 'POST', body: { keepCurrent: true } }); toast('Sesiones cerradas'); rerender(); });
 route('/cuenta/viviendas', async () => {
   const { homes } = await api('/homes');
   return { title: 'Viviendas', body: `<div class="pad section">${homes.map((h) => `<div class="card" style="margin-top:8px"><p class="bold">${esc(h.alias)}</p><p class="small">${esc(h.address)} · ${esc(h.zone)}</p><p class="xs muted">Ascensor: ${h.lift ? 'sí' : 'no'} · Mascotas: ${esc(h.pets || 'no')} · Acceso: ${h.access ? 'guardado (privado)' : 'sin instrucciones'}</p></div>`).join('') || '<p class="muted">No tienes viviendas guardadas. Se añaden al reservar.</p>'}<p class="xs muted section">Solo la profesional asignada ve la dirección exacta, durante el periodo de una visita confirmada.</p></div>` };

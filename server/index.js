@@ -6,16 +6,25 @@ import { fileURLToPath } from 'node:url';
 import { createStore } from './db.js';
 import { createHandler } from './api.js';
 import { buildSeed } from './seed.js';
+import { createDelivery, providers } from './delivery.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pub = path.join(root, 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon' };
 
-export function startServer({ port = 3000, dbFile = path.join(root, 'data', 'db.json'), quiet = false } = {}) {
-  const store = createStore(dbFile);
-  const handle = createHandler(store);
+export function startServer({ port = 3000, dbFile = path.join(root, 'data', 'db.json'), quiet = false, backups = true } = {}) {
+  const store = createStore(dbFile, { backups });
+  const prod = process.env.NODE_ENV === 'production';
+  const seed = !prod && process.env.CHACHAT_SEED !== 'empty';
+  const handle = createHandler(store, { deliver: createDelivery({ outboxFile: path.join(path.dirname(dbFile), 'outbox.log') }), seed });
+  if (!quiet) {
+    const pv = providers();
+    console.log(`Modo: ${prod ? 'producción' : 'desarrollo'} · base: ${dbFile} · correo: ${pv.email || 'buzón de pruebas'} · SMS: ${pv.phone || 'buzón de pruebas'}`);
+    if (prod && !pv.email && !pv.phone) console.warn('AVISO: no hay proveedor de correo ni de SMS. Nadie podrá registrarse hasta configurarlo (CONFIGURACION.md).');
+  }
   const server = http.createServer(async (req, res) => {
     const url = req.url || '/';
+    if (url === '/healthz') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: true, schema: store.db?.meta?.schema })); }
     if (url.startsWith('/api/')) {
       let raw = '';
       req.setEncoding('utf8');

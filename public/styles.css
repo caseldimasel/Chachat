@@ -559,3 +559,13 @@ details.more[open] > summary::after { content: '−'; }
 .wd button { aspect-ratio: 1; min-height: 42px; border-radius: 50%; border: 2px solid var(--linea); background: var(--blanco); font-weight: 700; font-size: 16px; cursor: pointer; color: var(--tinta); }
 .wd button.on { background: var(--marca); border-color: var(--marca); color: #fff; }
 .wd button:disabled { opacity: .3; cursor: default; }
+
+/* Portada: buscar (formulario), ofrecer servicios (enlace) y entrar (arriba) */
+.hero .hero-sub { display: inline-flex; align-items: center; min-height: 36px; margin-top: 6px; color: #fff; font-size: 15px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+/* Web pública */
+.info-links { display: flex; flex-wrap: wrap; gap: 6px 16px; padding-top: 16px; border-top: 1px solid var(--linea); }
+.info-links a { color: var(--apoyo); font-size: 14px; text-decoration: none; min-height: 32px; display: inline-flex; align-items: center; }
+.info-links a:hover { color: var(--tinta); text-decoration: underline; }
+.info-page p { max-width: 62ch; }
+.info-page h2 { margin-top: 24px; }
+.info-page h1 + p.xs { margin-bottom: 4px; }

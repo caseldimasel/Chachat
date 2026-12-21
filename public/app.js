@@ -1,5 +1,6 @@
 // Arranque: configuración, sesión y pantallas.
 import { S, api, loadMe, render, store } from './core.js';
+import './screens/info.js';
 import './screens/search.js';
 import './screens/booking.js';
 import './screens/pro.js';

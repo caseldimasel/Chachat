@@ -9,6 +9,7 @@ export const CONFIG = {
     issuer: 'Chachat Demo (emisor ficticio) · NIF de prueba B00000000',
     supportEmail: 'soporte@ejemplo.test',
   },
+  legal: { version: '2026-12-borrador', status: 'Borrador pendiente de revisión jurídica' },
   locale: 'es-ES',
   city: 'Madrid',
   timezone: 'Europe/Madrid',

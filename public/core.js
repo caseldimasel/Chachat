@@ -42,7 +42,7 @@ export async function api(path, { method = 'GET', body } = {}) {
   const token = store.get('ch.token');
   if (LOCAL) {
     const { localFetch } = await localMod();
-    const out = await localFetch(method, `/api${path}`, token ? { authorization: `Bearer ${token}` } : {}, body);
+    const out = await localFetch(method, `/api${path}`, { 'user-agent': navigator.userAgent, ...(token ? { authorization: `Bearer ${token}` } : {}) }, body);
     if (out.status >= 400) throw new ApiError(out.status, out.json);
     return out.json;
   }

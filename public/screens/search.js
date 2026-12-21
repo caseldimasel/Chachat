@@ -121,8 +121,9 @@ route('/buscar', async () => {
   }
   const body = `
   <section class="hero slim" aria-labelledby="h-home">
-    <div class="top">${logo({ width: 120 })}<a class="hero-link" href="/profesional">Ofrecer mis servicios</a></div>
+    <div class="top">${logo({ width: 120 })}${S.me ? '<a class="hero-link" href="/profesional">Ofrecer mis servicios</a>' : '<a class="hero-link" href="/acceso">Ya tengo cuenta</a>'}</div>
     <h1 id="h-home">Limpieza en casa</h1>
+    ${S.me ? '' : '<a class="hero-sub" href="/profesional">¿Limpias casas? Ofrece tus servicios ›</a>'}
   </section>
   ${nextCard}
   <div class="sheet srch" ${next ? 'style="margin-top:12px"' : ''}>
@@ -135,10 +136,11 @@ route('/buscar', async () => {
   <section class="pad section" aria-labelledby="h-people">
     <h2 id="h-people" class="h2">${d.zoneId ? `Trabajan cerca de ${esc(zoneById(d.zoneId).name)}` : 'Conoce a quien limpia en Chachat'}</h2>
     <p class="muted">Escríbele directamente para conoceros. Escribir es gratis y no te compromete.</p>
-    <div class="people">${people.map(personCard).join('')}</div>
-    <p class="xs muted" style="margin-top:8px">Perfiles de ejemplo: las personas, opiniones y valoraciones son inventadas para mostrar cómo funciona Chachat.</p>
+    <div class="people">${people.map(personCard).join('') || '<p class="muted">Todavía no hay profesionales publicadas en esta zona. <a href="/zonas">Ver zonas</a></p>'}</div>
+    ${people.some((p) => p.example) ? '<p class="xs muted" style="margin-top:8px">Perfiles de ejemplo: las personas, opiniones y valoraciones son inventadas para mostrar cómo funciona Chachat.</p>' : ''}
   </section>
-  <div class="pad section"><a class="card flat link row" href="/continuidad">${icon('shield')}<span class="grow"><b>¿Buscas a alguien de forma estable?</b><br><span class="small muted">Habla de horario, tareas y condiciones antes de comprometerte.</span></span>${icon('chev')}</a></div>`;
+  <div class="pad section"><a class="card flat link row" href="/continuidad">${icon('shield')}<span class="grow"><b>¿Buscas a alguien de forma estable?</b><br><span class="small muted">Habla de horario, tareas y condiciones antes de comprometerte.</span></span>${icon('chev')}</a>
+  <nav class="info-links section" aria-label="Información"><a href="/como-funciona">Cómo funciona</a><a href="/ayuda">Ayuda</a><a href="/seguridad">Seguridad</a><a href="/precios">Precios</a><a href="/zonas">Zonas</a><a href="/contacto">Contacto</a><a href="/legal">Legal</a></nav></div>`;
   return { title: 'Buscar', header: '', body, mainClass: 'home' };
 });
 act('goSearch', () => {

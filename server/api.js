@@ -5,8 +5,10 @@ import { expandSpec } from '../public/shared/schedule.js';
 import { visitBreakdown, sumBreakdowns, fmtMoney } from '../public/shared/money.js';
 import { localParts, localToMs, addDays, fmtSlot, fmtTime, fmtDayNum, durLabel, weekday, mondayOf, fmtDateLong } from '../public/shared/time.js';
 import { checkSlot, matchProfile, coversZone, rateFor, minFor, priceSlot, changeSentence, busyFor, ACTIVE_VISIT, windowsFor } from './availability.js';
-import { buildSeed, demoNow } from './seed.js';
+import { buildSeed, demoNow, emptyDb } from './seed.js';
+import { migrate } from './migrations.js';
 import { uid } from './uid.js';
+import { AUTH, normalizeContact, maskContact, issueCode, checkCode, createSession, sessionFor, purgeAuth } from './auth.js';
 import { fromBase64, toBase64, utf8, concat } from './bytes.js';
 import { receiptPdf } from './pdf.js';
 
@@ -15,6 +17,8 @@ export class HttpError extends Error {
 }
 const fail = (s, m, e) => { throw new HttpError(s, m, e); };
 const demoAllowed = () => CONFIG.demo.enabled && (typeof process === 'undefined' || process.env?.NODE_ENV !== 'production');
+// Envío en «modo de prueba» (versión en el navegador): no sale nada; el código se muestra en pantalla.
+const testDeliver = async (kind, to, { code }) => ({ test: true, code });
 const ref = (p) => `${p}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
 
 // ───────────────────────── utilidades de dominio ─────────────────────────
@@ -354,6 +358,11 @@ const route = (method, path, handler, opts = {}) => {
 };
 const needUser = (c) => c.user || fail(401, 'Necesitas entrar para continuar');
 const needSupport = (c) => (needUser(c).roles.includes('support') ? c.user : fail(403, 'Acceso restringido al equipo de soporte'));
+// Equipo interno: admin (todo), soporte (incidencias, verificación, moderación, consultas)
+// y finanzas (pagos, devoluciones, transferencias). El rol se guarda en user.staffRole.
+export const STAFF_PERMS = { admin: ['*'], support: ['incidents', 'verify', 'moderate', 'tickets', 'users'], finance: ['payments', 'refunds', 'payouts', 'users'] };
+const staffCan = (u, perm) => { const p = STAFF_PERMS[u?.staffRole || 'support'] || []; return p.includes('*') || p.includes(perm); };
+const needStaff = (c, perm) => { const u = needSupport(c); if (perm && !staffCan(u, perm)) fail(403, 'Tu rol del equipo no permite esta acción'); return u; };
 const needPro = (c) => {
   const u = needUser(c);
   const p = c.db.profiles.find((x) => x.userId === u.id);
@@ -366,28 +375,82 @@ const audit = (c, action, target, reason, result) => c.db.audit.push({ id: uid('
 route('GET', '/api/config', (c) => ({ config: CONFIG, tasks: TASKS, demo: demoAllowed() ? { refMonday: c.db.demo.refMonday, now: c.now, offsetMs: c.db.demo.offsetMs } : null }));
 
 // ── Acceso
-route('POST', '/api/auth/start', (c) => {
-  const contact = String(c.body.contact || '').trim().toLowerCase();
-  const isEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(contact);
-  const isPhone = /^\+?[\d\s]{9,15}$/.test(contact);
-  if (!isEmail && !isPhone) fail(400, 'Escribe un correo o un teléfono válido');
-  return { ok: true, resendInSec: 30, demoCode: demoAllowed() ? CONFIG.demo.code : undefined, note: 'Demo: no se envían SMS ni correos reales.' };
+route('POST', '/api/auth/start', async (c) => {
+  const n = normalizeContact(c.body.contact) || fail(400, 'Escribe un correo o un teléfono válido');
+  const r = issueCode(c.db, n.value, 'login', c.now);
+  if (r.error) fail(r.error, r.message, { wait: r.wait });
+  const d = await sendCode(c, n, r.code, 'acceso');
+  return { ok: true, channel: n.kind, masked: maskContact(n.value), resendInSec: AUTH.resendCooldownSec, expiresInMin: AUTH.codeTtlMin, testCode: d.test ? d.code : undefined };
 });
-route('POST', '/api/auth/verify', (c) => {
-  // Sin proveedor de SMS/correo integrado, el código fijo solo existe en la demo.
-  if (!demoAllowed()) fail(503, 'El acceso por código está pendiente de integrar con un proveedor de SMS o correo.');
-  const contact = String(c.body.contact || '').trim().toLowerCase();
-  if (String(c.body.code || '').replace(/\D/g, '') !== CONFIG.demo.code) fail(400, 'El código no es correcto. Revísalo o pide uno nuevo.');
-  let u = c.db.users.find((x) => x.contact === contact);
-  if (!u) {
-    u = { id: uid('u'), name: c.body.name || contact.split('@')[0], contact, roles: ['client'], activeMode: 'client', createdAt: c.now, marketing: !!c.body.marketing };
-    c.db.users.push(u);
+async function sendCode(c, n, code, what) {
+  let d = null;
+  try {
+    d = await c.deliver(n.kind, n.value, { subject: `Tu código de ${CONFIG.brand.name}: ${code}`, text: `Tu código de ${what} a ${CONFIG.brand.name} es ${code}. Caduca en ${AUTH.codeTtlMin} minutos. Si no lo has pedido, ignora este mensaje.`, code });
+  } catch (e) {
+    console.error(e);
+    delete c.db.authCodes[n.value];
+    fail(502, 'No hemos podido enviar el código. Vuelve a intentarlo en unos minutos.');
   }
-  const token = uid('tk') + uid('x');
-  c.db.sessions[token] = u.id;
-  return { token, user: meView(c.db, u, c.now) };
+  if (!d) {
+    delete c.db.authCodes[n.value];
+    fail(503, n.kind === 'email' ? 'Todavía no podemos enviar códigos por correo. Prueba con tu teléfono.' : 'Todavía no podemos enviar SMS. Prueba con tu correo.');
+  }
+  return d;
+}
+const userByContact = (db, value) => db.users.find((x) => x.contact && !x.deletedAt && (x.contact === value || normalizeContact(x.contact)?.value === value));
+route('POST', '/api/auth/verify', (c) => {
+  const n = normalizeContact(c.body.contact) || fail(400, 'Escribe un correo o un teléfono válido');
+  const r = checkCode(c.db, n.value, c.body.code, 'login', c.now);
+  if (r.error) fail(r.error, r.message);
+  let u = userByContact(c.db, n.value);
+  const isNew = !u;
+  if (!u) {
+    const name = String(c.body.name || '').trim().slice(0, 60);
+    u = { id: uid('u'), name: name || '', contact: n.value, contactKind: n.kind, contactVerifiedAt: c.now, roles: ['client'], activeMode: 'client', createdAt: c.now, marketing: !!c.body.marketing, consents: [{ kind: 'terminos', version: CONFIG.legal.version, at: c.now }, ...(c.body.marketing ? [{ kind: 'novedades', at: c.now }] : [])] };
+    c.db.users.push(u);
+    notify(c.db, c.now, u.id, `Te damos la bienvenida a ${CONFIG.brand.name}. La confianza empieza con un chat.`, '/buscar', { dedupe: `welcome:${u.id}` });
+  } else if (!u.contactVerifiedAt) u.contactVerifiedAt = c.now;
+  const token = createSession(c.db, u.id, c.now, c.ua);
+  return { token, isNew, needsName: !u.name, user: meView(c.db, u, c.now) };
 });
-route('POST', '/api/auth/logout', (c) => { if (c.token) delete c.db.sessions[c.token]; return { ok: true }; });
+route('POST', '/api/auth/logout', (c) => { if (c.session) delete c.db.sessions[c.session.key]; return { ok: true }; });
+route('POST', '/api/auth/logout-all', (c) => {
+  const u = needUser(c);
+  for (const [k, s] of Object.entries(c.db.sessions)) if (s.userId === u.id && (!c.body.keepCurrent || k !== c.session.key)) delete c.db.sessions[k];
+  return { ok: true };
+});
+route('GET', '/api/me/sessions', (c) => {
+  const u = needUser(c);
+  return { sessions: Object.entries(c.db.sessions).filter(([, s]) => s.userId === u.id).map(([k, s]) => ({ id: s.id, device: s.device, createdAt: s.createdAt, lastSeen: s.lastSeen, current: k === c.session.key })).sort((a, b) => b.lastSeen - a.lastSeen) };
+});
+route('DELETE', '/api/me/sessions/:id', (c) => {
+  const u = needUser(c);
+  const e = Object.entries(c.db.sessions).find(([, s]) => s.userId === u.id && s.id === c.params.id) || fail(404, 'Sesión no encontrada');
+  delete c.db.sessions[e[0]];
+  return { ok: true };
+});
+// Cambio de correo o teléfono: requiere un código enviado al contacto nuevo.
+route('POST', '/api/me/contact/start', async (c) => {
+  const u = needUser(c);
+  const n = normalizeContact(c.body.contact) || fail(400, 'Escribe un correo o un teléfono válido');
+  const other = userByContact(c.db, n.value);
+  if (other && other.id !== u.id) fail(409, 'Ese contacto ya pertenece a otra cuenta. Si es tuyo, entra con él y escribe a soporte para unir las cuentas.');
+  const r = issueCode(c.db, n.value, `change:${u.id}`, c.now);
+  if (r.error) fail(r.error, r.message, { wait: r.wait });
+  const d = await sendCode(c, n, r.code, 'confirmación');
+  return { ok: true, masked: maskContact(n.value), testCode: d.test ? d.code : undefined };
+});
+route('POST', '/api/me/contact/verify', (c) => {
+  const u = needUser(c);
+  const n = normalizeContact(c.body.contact) || fail(400, 'Escribe un correo o un teléfono válido');
+  const r = checkCode(c.db, n.value, c.body.code, `change:${u.id}`, c.now);
+  if (r.error) fail(r.error, r.message);
+  const other = userByContact(c.db, n.value);
+  if (other && other.id !== u.id) fail(409, 'Ese contacto ya pertenece a otra cuenta');
+  (u.contactHistory = u.contactHistory || []).push({ from: u.contact, at: c.now });
+  u.contact = n.value; u.contactKind = n.kind; u.contactVerifiedAt = c.now;
+  return { user: meView(c.db, u, c.now) };
+});
 
 function meView(db, u, now) {
   const prof = db.profiles.find((p) => p.userId === u.id);
@@ -406,7 +469,11 @@ route('POST', '/api/me/mode', (c) => {
 });
 route('PUT', '/api/me', (c) => {
   const u = needUser(c);
-  if (c.body.name) u.name = String(c.body.name).slice(0, 60);
+  if ('name' in c.body) {
+    const name = String(c.body.name || '').trim().replace(/\s+/g, ' ');
+    if (name.length < 2) fail(400, 'Escribe tu nombre');
+    u.name = name.slice(0, 60);
+  }
   if ('marketing' in c.body) u.marketing = !!c.body.marketing;
   if (c.body.notifPrefs) u.notifPrefs = c.body.notifPrefs;
   return { user: meView(c.db, u, c.now) };
@@ -417,6 +484,26 @@ route('GET', '/api/me/close-preview', (c) => {
   const pend = c.db.payments.filter((p) => p.userId === u.id && ['autorizado', 'requiere_accion'].includes(p.status));
   const inc = c.db.incidents.filter((i) => i.reporterId === u.id && i.status !== 'resuelta');
   return { activeVisits: active.length, pendingPayments: pend.length, openIncidents: inc.length, canClose: !active.length && !pend.length && !inc.length };
+});
+// Eliminación de cuenta: solo si no hay nada en curso. Se borran los datos personales y se
+// conservan, sin nombre ni contacto, los registros económicos que obliga a guardar la normativa.
+route('POST', '/api/me/close', (c) => {
+  const u = needUser(c);
+  if (String(c.body.confirm || '').trim().toUpperCase() !== 'ELIMINAR') fail(400, 'Escribe ELIMINAR para confirmar');
+  const active = c.db.visits.some((v) => (v.clientId === u.id || v.proUserId === u.id) && ACTIVE_VISIT.has(v.status));
+  const pend = c.db.payments.some((p) => (p.userId === u.id || p.proUserId === u.id) && ['autorizado', 'requiere_accion'].includes(p.status));
+  const inc = c.db.incidents.some((i) => i.reporterId === u.id && i.status !== 'resuelta');
+  if (active || pend || inc) fail(409, 'Antes de eliminar la cuenta hay que terminar o cancelar las visitas, pagos e incidencias en curso');
+  const prof = c.db.profiles.find((p) => p.userId === u.id);
+  if (prof) { prof.status = 'eliminado'; prof.bio = ''; prof.photo = null; prof.gallery = []; prof.lastName = ''; }
+  c.db.homes = c.db.homes.filter((h) => h.userId !== u.id);
+  c.db.payMethods = c.db.payMethods.filter((m) => m.userId !== u.id);
+  c.db.favorites = c.db.favorites.filter((f) => f.userId !== u.id);
+  c.db.notifications = c.db.notifications.filter((n) => n.userId !== u.id);
+  for (const [k, s] of Object.entries(c.db.sessions)) if (s.userId === u.id) delete c.db.sessions[k];
+  Object.assign(u, { name: 'Cuenta eliminada', contact: null, contactHistory: [], marketing: false, deletedAt: c.now, roles: [] });
+  c.db.audit.push({ id: uid('au'), operator: u.id, operatorName: 'titular', at: c.now, action: 'eliminar_cuenta', target: u.id, reason: 'solicitud del titular', result: 'datos personales borrados' });
+  return { ok: true };
 });
 route('GET', '/api/me/public-data', (c) => {
   const u = needUser(c);
@@ -575,6 +662,17 @@ route('POST', '/api/conversations', (c) => {
   if (c.body.text) postMessage(c, cv, c.body.text, c.body.clientMsgId);
   return { conversation: convView(c.db, u, cv) };
 });
+// Detección de datos de contacto: teléfonos (9+ cifras, también separadas o escritas con
+// palabras), correos y enlaces. Se prefiere bloquear de más y explicar por qué.
+const NUM_WORDS = { cero: 0, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9 };
+export function containsContact(text) {
+  const t = String(text).toLowerCase();
+  if (/[\w.+-]+\s*(@|\(at\)|\[at\]| arroba )\s*[\w-]+\s*(\.|\(dot\)| punto )\s*[a-z]{2,}/.test(t)) return true;
+  if (/(https?:\/\/|www\.|wa\.me|t\.me\/|instagram\.com|facebook\.com)/.test(t)) return true;
+  const digits = t.replace(/\b(cero|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)\b/g, (w) => NUM_WORDS[w]).replace(/[^\d]+(?=\d)/g, (sep) => (sep.length <= 3 ? '' : ' '));
+  return /(?:^|\D)(?:\+?34)?[6789]\d{8}(?:\D|$)/.test(digits);
+}
+const hasBooking = (db, cv) => db.requests.some((r) => r.clientId === cv.clientId && r.proUserId === cv.proUserId && db.visits.some((v) => v.requestId === r.id && v.status !== 'cancelada'));
 function postMessage(c, cv, text, clientMsgId, image) {
   const u = c.user;
   if (cv.blockedBy.length) fail(403, 'Esta conversación está bloqueada');
@@ -587,6 +685,9 @@ function postMessage(c, cv, text, clientMsgId, image) {
     img = image;
   }
   if (!t && !img) fail(400, 'Escribe un mensaje');
+  // Hasta que haya una visita aceptada entre ambas personas no se comparten teléfonos, correos
+  // ni enlaces: protege a las dos partes (pagos, seguridad y opiniones verificadas).
+  if (t && containsContact(t) && !hasBooking(c.db, cv)) fail(422, 'Por seguridad, los teléfonos, correos y enlaces se pueden compartir cuando haya una visita aceptada. Mientras tanto, habla aquí: el chat es privado.', { code: 'contact_blocked' });
   if (clientMsgId) {
     const dup = c.db.messages.find((m) => m.convId === cv.id && m.clientMsgId === clientMsgId);
     if (dup) return dup;
@@ -1503,16 +1604,20 @@ route('GET', '/api/continuity/:id/summary', (c) => {
 
 // ── Operaciones (soporte)
 route('GET', '/api/admin/queues', (c) => {
-  needSupport(c);
+  const u = needSupport(c);
   const db = c.db;
+  const can = (p) => staffCan(u, p);
   return {
-    incidents: db.incidents.filter((i) => i.status !== 'resuelta').map((i) => ({ id: i.id, ref: i.ref, status: i.status, reason: i.reason, assignee: i.assignee, createdAt: i.createdAt, unsafe: i.unsafe, auto: !!i.auto })),
-    verifications: db.profiles.filter((p) => ['en_revision', 'pendiente'].includes(p.verifications.identity) && p.status !== 'draft').map((p) => ({ id: p.id, name: proName(p), identity: p.verifications.identity })),
-    reports: db.reports.filter((r) => r.status === 'abierta'),
-    failedPayments: db.payments.filter((p) => ['fallido', 'requiere_accion'].includes(p.status) || p.checking).map(payView),
-    refunds: db.payments.filter((p) => p.refundedCents > 0).map(payView),
-    captured: db.payments.filter((p) => p.status === 'cobrado').map(payView),
-    audit: db.audit.slice(-30).reverse(),
+    role: u.staffRole || 'support',
+    perms: STAFF_PERMS[u.staffRole || 'support'],
+    tickets: can('tickets') ? db.tickets.filter((t) => t.status !== 'cerrada').slice(-50).reverse() : [],
+    incidents: !can('incidents') ? [] : db.incidents.filter((i) => i.status !== 'resuelta').map((i) => ({ id: i.id, ref: i.ref, status: i.status, reason: i.reason, assignee: i.assignee, createdAt: i.createdAt, unsafe: i.unsafe, auto: !!i.auto })),
+    verifications: !can('verify') ? [] : db.profiles.filter((p) => ['en_revision', 'pendiente'].includes(p.verifications.identity) && p.status !== 'draft').map((p) => ({ id: p.id, name: proName(p), identity: p.verifications.identity })),
+    reports: can('moderate') ? db.reports.filter((r) => r.status === 'abierta') : [],
+    failedPayments: !can('payments') ? [] : db.payments.filter((p) => ['fallido', 'requiere_accion'].includes(p.status) || p.checking).map(payView),
+    refunds: can('payments') ? db.payments.filter((p) => p.refundedCents > 0).map(payView) : [],
+    captured: can('payments') ? db.payments.filter((p) => p.status === 'cobrado').map(payView) : [],
+    audit: can('*') ? db.audit.slice(-30).reverse() : db.audit.filter((a) => a.operator === u.id).slice(-30).reverse(),
   };
 });
 route('GET', '/api/admin/search', (c) => {
@@ -1527,14 +1632,14 @@ route('GET', '/api/admin/search', (c) => {
   return { hits };
 });
 route('GET', '/api/admin/incidents/:id', (c) => {
-  needSupport(c);
+  needStaff(c, 'incidents');
   const i = c.db.incidents.find((x) => x.id === c.params.id) || fail(404, 'No encontrada');
   const v = i.visitId ? c.db.visits.find((x) => x.id === i.visitId) : null;
   const pay = v?.paymentId ? c.db.payments.find((p) => p.id === v.paymentId) : null;
   return { incident: incidentView(i, c.user), reporter: userOf(c.db, i.reporterId)?.name || 'Sistema', visit: v ? { id: v.id, date: v.date, start: v.start, dur: v.dur, status: v.status, events: v.events, total: v.breakdown.total } : null, payment: pay ? payView(pay) : null, access: (i.access || []).map((a) => ({ what: a.what, at: a.at, by: a.byName, reason: a.reason })) };
 });
 route('POST', '/api/admin/incidents/:id/access', (c) => {
-  needSupport(c);
+  needStaff(c, 'incidents');
   const i = c.db.incidents.find((x) => x.id === c.params.id) || fail(404, 'No encontrada');
   const reason = String(c.body.reason || '').trim();
   if (reason.length < 10) fail(400, 'Justifica el acceso (mínimo 10 caracteres)');
@@ -1547,7 +1652,7 @@ route('POST', '/api/admin/incidents/:id/access', (c) => {
   return {};
 });
 route('POST', '/api/admin/incidents/:id/update', (c) => {
-  needSupport(c);
+  needStaff(c, 'incidents');
   const i = c.db.incidents.find((x) => x.id === c.params.id) || fail(404, 'No encontrada');
   const reason = String(c.body.reason || '').trim();
   if (!reason) fail(400, 'Indica el motivo de la decisión');
@@ -1559,7 +1664,7 @@ route('POST', '/api/admin/incidents/:id/update', (c) => {
   return { incident: incidentView(i, c.user) };
 });
 route('POST', '/api/admin/payments/:id/refund', (c) => {
-  needSupport(c);
+  needStaff(c, 'refunds');
   const p = c.db.payments.find((x) => x.id === c.params.id) || fail(404, 'Pago no encontrado');
   const amount = Math.round(Number(c.body.amountCents));
   const reason = String(c.body.reason || '').trim();
@@ -1579,7 +1684,7 @@ route('POST', '/api/admin/payments/:id/refund', (c) => {
   return { payment: payView(p) };
 });
 route('POST', '/api/admin/profiles/:id/verify', (c) => {
-  needSupport(c);
+  needStaff(c, 'verify');
   const p = profileOf(c.db, c.params.id) || fail(404, 'Perfil no encontrado');
   if (!c.body.reason) fail(400, 'Indica el motivo');
   p.verifications.identity = c.body.result === 'valida' ? 'valida' : 'rechazada';
@@ -1587,7 +1692,7 @@ route('POST', '/api/admin/profiles/:id/verify', (c) => {
   return { ok: true };
 });
 route('POST', '/api/admin/profiles/:id/suspend', (c) => {
-  needSupport(c);
+  needStaff(c, 'verify');
   const p = profileOf(c.db, c.params.id) || fail(404, 'Perfil no encontrado');
   if (!c.body.confirm || !c.body.reason) fail(400, 'Confirma la suspensión e indica el motivo');
   p.status = c.body.lift ? 'published' : 'suspended';
@@ -1595,12 +1700,104 @@ route('POST', '/api/admin/profiles/:id/suspend', (c) => {
   return { ok: true };
 });
 route('POST', '/api/admin/reports/:id/resolve', (c) => {
-  needSupport(c);
+  needStaff(c, 'moderate');
   const r = c.db.reports.find((x) => x.id === c.params.id) || fail(404, 'No encontrada');
   if (!c.body.reason) fail(400, 'Indica el motivo');
   r.status = 'resuelta';
   if (c.body.hide && r.kind === 'review') { const rv = c.db.reviews.find((x) => x.id === r.targetId); if (rv) rv.hidden = true; }
   audit(c, c.body.hide ? 'ocultar_contenido' : 'desestimar_denuncia', r.targetId, c.body.reason, 'resuelta');
+  return { ok: true };
+});
+
+// ── Contacto con soporte (también sin cuenta: p. ej. quien perdió el acceso a su correo o teléfono)
+route('POST', '/api/support/tickets', (c) => {
+  const topic = ['acceso', 'cuenta', 'pago', 'perfil', 'seguridad', 'otro'].includes(c.body.topic) ? c.body.topic : 'otro';
+  const message = String(c.body.message || '').trim().slice(0, 2000);
+  if (message.length < 10) fail(400, 'Cuéntanos un poco más (mínimo 10 caracteres)');
+  const replyTo = c.user ? c.user.contact : normalizeContact(c.body.replyTo)?.value || fail(400, 'Indica un correo o teléfono para responderte');
+  const recent = c.db.tickets.filter((t) => t.replyTo === replyTo && c.now - t.createdAt < 3600000).length;
+  if (recent >= 3) fail(429, 'Ya hemos recibido tus mensajes. Te responderemos lo antes posible.');
+  const t = { id: uid('tk'), ref: ref('SOP'), topic, message, replyTo, userId: c.user?.id || null, status: 'abierta', createdAt: c.now, history: [{ status: 'abierta', at: c.now }], notes: [] };
+  c.db.tickets.push(t);
+  return { ticket: { ref: t.ref, status: t.status } };
+});
+route('POST', '/api/admin/tickets/:id', (c) => {
+  needStaff(c, 'tickets');
+  const t = c.db.tickets.find((x) => x.id === c.params.id) || fail(404, 'Consulta no encontrada');
+  if (!c.body.note) fail(400, 'Escribe una nota o la respuesta enviada');
+  t.notes.push({ by: c.user.name, at: c.now, text: String(c.body.note).slice(0, 2000) });
+  if (c.body.close) { t.status = 'cerrada'; t.history.push({ status: 'cerrada', at: c.now }); }
+  audit(c, c.body.close ? 'cerrar_consulta' : 'nota_consulta', t.ref, String(c.body.note).slice(0, 120), t.status);
+  return { ticket: t };
+});
+
+// ── Panel: métricas reales calculadas de la base (sin datos inventados)
+route('GET', '/api/admin/dashboard', (c) => {
+  const u = needSupport(c);
+  const db = c.db;
+  const real = (x) => !x.demoLabel;
+  const users = db.users.filter((x) => !x.deletedAt);
+  const pros = db.profiles.filter((p) => p.status === 'published');
+  const since = c.now - 30 * 86400000;
+  const req30 = db.requests.filter((r) => r.createdAt >= since);
+  const accepted30 = req30.filter((r) => ['aceptada', 'confirmada', 'en_curso', 'completada', 'finalizada'].includes(r.status) || db.visits.some((v) => v.requestId === r.id && v.status !== 'cancelada'));
+  const convs30 = db.conversations.filter((cv) => (cv.createdAt || 0) >= since);
+  const money = staffCan(u, 'payments');
+  const captured = db.payments.filter((p) => p.status === 'cobrado' || p.status.startsWith('reembolsado'));
+  return {
+    users: { total: users.length, clients: users.filter((x) => x.roles.includes('client')).length, pros: users.filter((x) => x.roles.includes('pro')).length, last30: users.filter((x) => x.createdAt >= since).length, examples: users.filter((x) => !real(x)).length },
+    profiles: { published: pros.length, paused: db.profiles.filter((p) => p.status === 'paused').length, drafts: db.profiles.filter((p) => p.status === 'draft').length, suspended: db.profiles.filter((p) => p.status === 'suspended').length, pendingIdentity: db.profiles.filter((p) => p.verifications?.identity === 'en_revision').length },
+    activity: { conversations30: convs30.length, requests30: req30.length, accepted30: accepted30.length, conversion: req30.length ? Math.round((accepted30.length / req30.length) * 100) : null, visitsDone: db.visits.filter((v) => v.status === 'completada').length, cancelled: db.visits.filter((v) => v.status === 'cancelada').length, openIncidents: db.incidents.filter((i) => i.status !== 'resuelta').length, openTickets: db.tickets.filter((t) => t.status !== 'cerrada').length },
+    money: money ? { capturedCents: captured.reduce((a, p) => a + p.capturedCents, 0), refundedCents: db.payments.reduce((a, p) => a + (p.refundedCents || 0), 0), commissionCents: db.payouts.reduce((a, p) => a + (p.feesCents || 0), 0), payoutsPendingCents: db.payouts.filter((p) => ['pendiente', 'disponible'].includes(p.status)).reduce((a, p) => a + p.amountCents, 0), provider: CONFIG.payments.provider, realCharges: CONFIG.payments.realCharges } : null,
+  };
+});
+
+// ── Ajustes de negocio editables desde el panel (solo admin). Se guardan en la base y se
+// aplican sobre CONFIG al arrancar y en cada cambio; /api/config los devuelve a la app.
+const EDITABLE = {
+  'money.commissionPct': { min: 0, max: 40, label: 'Comisión sobre el importe de la profesional (%)' },
+  'money.clientFeeCents': { min: 0, max: 1000, label: 'Gastos de gestión por visita para el cliente (céntimos)' },
+  'cancellation.freeUntilHours': { min: 0, max: 168, label: 'Cancelación gratuita hasta (horas antes)' },
+  'cancellation.lateFeePct': { min: 0, max: 100, label: 'Cargo por cancelación tardía (%)' },
+  'booking.requestExpiryHours': { min: 1, max: 72, label: 'Caducidad de una solicitud sin respuesta (horas)' },
+  'booking.closeReviewHours': { min: 1, max: 168, label: 'Plazo para reclamar tras la visita (horas)' },
+  'booking.payoutHoldHours': { min: 0, max: 336, label: 'Retención antes de pagar a la profesional (horas)' },
+};
+const getPath = (o, k) => k.split('.').reduce((a, x) => a?.[x], o);
+const setPath = (o, k, v) => { const ks = k.split('.'); const last = ks.pop(); ks.reduce((a, x) => a[x], o)[last] = v; };
+const DEFAULTS = Object.fromEntries(Object.keys(EDITABLE).map((k) => [k, getPath(CONFIG, k)]));
+export function applySettings(db) {
+  for (const [k, v] of Object.entries(DEFAULTS)) setPath(CONFIG, k, v);
+  for (const [k, v] of Object.entries(db.settings || {})) if (EDITABLE[k]) setPath(CONFIG, k, v);
+  CONFIG.cancellation.text = `Cancelación gratuita hasta ${CONFIG.cancellation.freeUntilHours} h antes. Después se cobra el ${CONFIG.cancellation.lateFeePct} % de la visita.`;
+}
+route('GET', '/api/admin/settings', (c) => {
+  needStaff(c, '*');
+  return { settings: Object.entries(EDITABLE).map(([k, d]) => ({ key: k, ...d, value: getPath(CONFIG, k) })) };
+});
+route('PUT', '/api/admin/settings', (c) => {
+  needStaff(c, '*');
+  const { key, value, reason } = c.body;
+  const d = EDITABLE[key] || fail(400, 'Ajuste no editable');
+  const v = Number(value);
+  if (!Number.isFinite(v) || v < d.min || v > d.max) fail(400, `Valor entre ${d.min} y ${d.max}`);
+  if (!reason) fail(400, 'Indica el motivo del cambio');
+  const before = getPath(CONFIG, key);
+  c.db.settings = { ...(c.db.settings || {}), [key]: v };
+  applySettings(c.db);
+  audit(c, 'cambiar_ajuste', key, reason, `${before} → ${v}`);
+  return { ok: true };
+});
+// Alta y cambio de rol del equipo (solo admin).
+route('POST', '/api/admin/staff', (c) => {
+  needStaff(c, '*');
+  const n = normalizeContact(c.body.contact) || fail(400, 'Contacto no válido');
+  const target = userByContact(c.db, n.value) || fail(404, 'Esa persona tiene que registrarse antes en Chachat');
+  const role = c.body.role;
+  if (role === 'none') { target.roles = target.roles.filter((r) => r !== 'support'); delete target.staffRole; if (target.activeMode === 'support') target.activeMode = 'client'; }
+  else if (STAFF_PERMS[role]) { if (!target.roles.includes('support')) target.roles.push('support'); target.staffRole = role; }
+  else fail(400, 'Rol no válido');
+  audit(c, 'rol_equipo', target.id, c.body.reason || 'alta en el equipo', role);
   return { ok: true };
 });
 
@@ -1613,8 +1810,7 @@ route('POST', '/api/demo/login', (c) => {
   if (!demoAllowed()) fail(404, 'No disponible');
   const u = userOf(c.db, c.body.userId) || fail(404, 'Cuenta no encontrada');
   if (c.body.mode && u.roles.includes(c.body.mode)) u.activeMode = c.body.mode;
-  const token = uid('tk') + uid('x');
-  c.db.sessions[token] = u.id;
+  const token = createSession(c.db, u.id, c.now, c.ua);
   return { token, user: meView(c.db, u, c.now) };
 });
 route('POST', '/api/demo/reset', (c) => {
@@ -1640,9 +1836,11 @@ route('POST', '/api/demo/clock', (c) => {
 });
 
 // ───────────────────────── despachador ─────────────────────────
-export function createHandler(store, { seedNow } = {}) {
-  const reset = () => { store.db = buildSeed(seedNow ? seedNow() : Date.now()); store.save(); };
+export function createHandler(store, { seedNow, deliver = testDeliver, seed = demoAllowed() } = {}) {
+  const reset = () => { store.db = seed ? buildSeed(seedNow ? seedNow() : Date.now()) : emptyDb(); store.save(); applySettings(store.db); };
   if (!store.load()) reset();
+  if (migrate(store.db, { onBeforeMigrate: () => store.backup?.('antes-de-migrar') }).length) store.save();
+  applySettings(store.db);
   return async function handle(method, url, headers, body) {
     const u = new URL(url, 'http://x');
     const r = routes.find((x) => x.method === method && x.re.test(u.pathname));
@@ -1654,10 +1852,12 @@ export function createHandler(store, { seedNow } = {}) {
     const now = demoNow(db);
     let token = (headers.authorization || '').replace(/^Bearer\s+/, '') || null;
     if (!token && r.allowQueryToken) token = query.token || null;
-    const user = token && db.sessions[token] ? db.users.find((x) => x.id === db.sessions[token]) : null;
-    const ctx = { db, now, user, token, body: body || {}, params, query, reset };
+    const session = sessionFor(db, token, now);
+    const user = session ? db.users.find((x) => x.id === session.userId && !x.deletedAt) || null : null;
+    const ctx = { db, now, user, token, session, ua: headers['user-agent'] || '', body: body || {}, params, query, reset, deliver };
     try {
       tick(db, now);
+      purgeAuth(db, now);
       const out = await r.handler(ctx);
       store.save();
       if (out && out.__raw) return { status: 200, raw: out.__raw, type: out.type, filename: out.filename };

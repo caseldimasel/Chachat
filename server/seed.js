@@ -2,6 +2,7 @@
 // Datos ficticios. Las fechas se generan relativas al próximo lunes.
 import { addDays, localParts, nextMonday, localToMs } from '../public/shared/time.js';
 import { CONFIG } from '../public/shared/config.js';
+import { SCHEMA_VERSION } from './migrations.js';
 
 const W = (days, wins) => Object.fromEntries(days.map((d) => [d, wins]));
 const H = (h, m = 0) => h * 60 + m;
@@ -27,25 +28,33 @@ const RESPONSES = ['¡Gracias! Me alegra que todo quedara a tu gusto.', 'Gracias
 
 const DEMO_PHOTOS = { ana: 'demo:ana', lorena: 'demo:lorena', yolanda: 'demo:yolanda', mercedes: 'demo:mercedes' };
 
+// Base vacía (producción): sin cuentas ni perfiles de ejemplo.
+export function emptyDb(nowMs = Date.now()) {
+  return {
+    meta: { version: 1, schema: SCHEMA_VERSION, createdAt: nowMs },
+    demo: { offsetMs: 0, refMonday: null, seededAt: null },
+    users: [], sessions: {}, authCodes: {}, profiles: [], homes: [], favorites: [], conversations: [], messages: [],
+    requests: [], visits: [], changes: [], payMethods: [], payments: [], payouts: [], receipts: [],
+    reviews: [], incidents: [], notifications: [], continuity: [], blocks: [], reports: [], audit: [],
+    processedEvents: [], idempotency: {}, blockedUsers: [], tickets: [],
+  };
+}
+
 export function buildSeed(nowMs) {
   const today = localParts(nowMs).date;
   const refMonday = nextMonday(today);
   const secondThursday = addDays(refMonday, 10);
-  const db = {
-    meta: { version: 1, createdAt: nowMs },
-    demo: { offsetMs: 0, refMonday, seededAt: nowMs },
-    users: [], sessions: {}, profiles: [], homes: [], favorites: [], conversations: [], messages: [],
-    requests: [], visits: [], changes: [], payMethods: [], payments: [], payouts: [], receipts: [],
-    reviews: [], incidents: [], notifications: [], continuity: [], blocks: [], reports: [], audit: [],
-    processedEvents: [], idempotency: {}, blockedUsers: [],
-  };
+  const db = emptyDb(nowMs);
+  db.demo = { offsetMs: 0, refMonday, seededAt: nowMs };
 
   const user = (id, name, contact, roles, extra = {}) => db.users.push({ id, name, contact, roles, activeMode: roles.includes('pro') ? 'pro' : roles.includes('support') ? 'support' : 'client', createdAt: nowMs, demoLabel: extra.demoLabel || '', marketing: false, ...extra });
 
   user('u_marina', 'Marina López', 'marina@ejemplo.test', ['client'], { demoLabel: 'Cliente principal' });
   user('u_jorge', 'Jorge Ruiz', 'jorge@ejemplo.test', ['client'], { demoLabel: 'Segundo cliente (pruebas de conflicto)' });
   user('u_nora', 'Nora Vidal', 'nora@ejemplo.test', ['client'], { demoLabel: 'Sin perfil profesional (Prueba F)' });
-  user('u_soporte', 'Equipo de soporte', 'soporte@ejemplo.test', ['support'], { demoLabel: 'Soporte y operaciones' });
+  user('u_soporte', 'Equipo de soporte', 'soporte@ejemplo.test', ['support'], { demoLabel: 'Administración (todos los permisos)', staffRole: 'admin' });
+  user('u_operador', 'Operador de soporte', 'operador@ejemplo.test', ['support'], { demoLabel: 'Soporte: incidencias y moderación', staffRole: 'support' });
+  user('u_finanzas', 'Responsable financiero', 'finanzas@ejemplo.test', ['support'], { demoLabel: 'Finanzas: pagos y devoluciones', staffRole: 'finance' });
 
   db.homes.push({ id: 'home_marina', userId: 'u_marina', alias: 'Casa', address: 'Calle Ficticia 12, 3.º B', zoneId: 'chamberi', cp: '28010', lift: true, pets: 'Un gato tranquilo', products: 'cliente', notes: '', access: 'Portero automático: pulsar 3B', createdAt: nowMs });
   db.homes.push({ id: 'home_jorge', userId: 'u_jorge', alias: 'Piso', address: 'Plaza Inventada 4, 1.º A', zoneId: 'chamberi', cp: '28010', lift: false, pets: '', products: 'cliente', notes: '', access: '', createdAt: nowMs });
