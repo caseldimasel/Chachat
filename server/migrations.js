@@ -2,7 +2,7 @@
 // en orden, al arrancar. Antes de migrar se guarda una copia (ver db.js → backup).
 // Para revertir: restaurar la copia previa (CONFIGURACION.md → «Copias y restauración»).
 import { normalizeContact } from './auth.js';
-import { seedTariffs, isProduction } from './finance/tariffs.js';
+import { seedTariffs, isProduction, addHypothesis2026 } from './finance/tariffs.js';
 import { uid } from './uid.js';
 
 const MIGRATIONS = [
@@ -36,6 +36,18 @@ const MIGRATIONS = [
           db.payoutAccounts.push({ id: uid('pa'), userId: p.userId, providerRef: uid('acct_sim'), holderName: p.firstName, country: 'ES', ibanLast4: '1332', status: 'verificada', simulated: true, requirements: [], updatedAt: Date.now(), history: [{ at: Date.now(), status: 'verificada', note: 'Cuenta simulada de ejemplo' }] });
         }
       }
+    },
+  },
+  {
+    v: 4,
+    name: 'después de reservar: casas externas, notas privadas, preferencias de avisos; hipótesis económica 2026 solo fuera de producción',
+    up(db) {
+      // Solo añade colecciones vacías: no toca reservas, visitas ni movimientos existentes.
+      db.proHomes = db.proHomes || [];
+      db.proNotes = db.proNotes || [];
+      // La hipótesis 5 % / 3 % (máx. 3,99 €) se carga como versión de PRUEBA fuera de producción.
+      // En producción no se activa nada: hace falta crearla y aprobarla desde administración.
+      if (!isProduction() && !(db.tariffs || []).some((t) => t.params?.clientFee?.repeatPct != null)) addHypothesis2026(db, Date.now());
     },
   },
 ];

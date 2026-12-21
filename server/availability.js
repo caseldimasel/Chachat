@@ -30,8 +30,9 @@ export function busyFor(db, profileId, date, { excludeVisitIds = [], holds = tru
   }
   for (const h of db.proHomes || []) {
     if (h.profileId !== profileId || excludeHomeIds.includes(h.id)) continue;
+    if (h.kind === 'personal' && !holds) continue;
     const o = occursOn(h, date);
-    if (o) out.push({ start: o.start, end: o.start + o.dur, proHomeId: h.id, zoneId: h.zoneId || null, kind: 'externa', name: h.name });
+    if (o) out.push({ start: o.start, end: o.start + o.dur, proHomeId: h.id, zoneId: h.zoneId || null, kind: h.kind === 'personal' ? 'bloqueo' : 'externa', name: h.name });
   }
   if (holds) {
     for (const b of db.blocks || []) if (b.profileId === profileId && b.date === date) out.push({ start: b.start, end: b.end, blockId: b.id, zoneId: null, kind: 'bloqueo' });

@@ -9,7 +9,7 @@ import { post, balance, proBalances, sumBy, reconcile } from './finance/ledger.j
 import { simulatedProvider, dueSimEvents, SIM_CARDS } from './finance/provider.js';
 import { localParts, localToMs, addDays, fmtSlot, fmtTime, fmtDayNum, durLabel, weekday, mondayOf, fmtDateLong, dayNameByIdx } from '../public/shared/time.js';
 import { checkSlot, matchProfile, coversZone, rateFor, minFor, priceSlot, changeSentence, busyFor, ACTIVE_VISIT, windowsFor, PRICING } from './availability.js';
-import { gapNeeded, travelMinutes, occursOn, occurrences, TRANSPORTS } from '../public/shared/agenda.js';
+import { gapNeeded, travelMinutes, occursOn, occurrences, TRANSPORTS, FREQ_LABEL } from '../public/shared/agenda.js';
 import { buildSeed, demoNow, emptyDb } from './seed.js';
 import { migrate } from './migrations.js';
 import { uid } from './uid.js';
@@ -2090,7 +2090,14 @@ route('GET', '/api/pro/today', (c) => {
     const d = addDays(today, i);
     for (const [a, b] of windowsFor(p, d)) if (checkSlot(c.db, p, { date: d, start: a, dur: p.minDurationMin }, { now: c.now }).ok) openSlots.push({ date: d, start: a, end: b });
   }
-  return { profile: publicProfile(c.db, p), status: p.status, next, upcoming: upcoming.slice(0, 5).map((v) => visitLite(c.db, v)), requests, weekMinutes: weekMin, earnings: earn.totals, openSlots };
+  // Plan de hoy: todo en orden, con trayectos y tiempo libre. La siguiente casa se destaca.
+  const plan = dayPlan(c.db, p, today, c.now);
+  const nextItem = plan.items.find((i) => i.state !== 'hecha' && i.kind !== 'bloqueo' && i.kind !== 'personal');
+  if (nextItem) nextItem.isNext = true;
+  const tomorrow = dayPlan(c.db, p, addDays(today, 1), c.now);
+  const changes = (c.db.changes || []).filter((ch) => ch.status === 'pendiente' && ch.proposedBy === 'client' && c.db.requests.find((r) => r.id === ch.requestId)?.profileId === p.id)
+    .map((ch) => { const r = c.db.requests.find((x) => x.id === ch.requestId); return { id: ch.id, requestId: ch.requestId, clientName: firstName(c.db, r.clientId), items: ch.items, note: ch.note }; });
+  return { profile: publicProfile(c.db, p), status: p.status, next, upcoming: upcoming.slice(0, 5).map((v) => visitLite(c.db, v)), requests, weekMinutes: weekMin, earnings: earn.totals, openSlots, plan, tomorrow: { date: tomorrow.date, totals: tomorrow.totals, first: tomorrow.items.find((i) => i.kind === 'chachat' || i.kind === 'externa') || null }, changes, transport: p.transport || 'publico', firstName: p.firstName };
 });
 route('GET', '/api/pro/requests', (c) => {
   const p = needPro(c);
@@ -2104,11 +2111,8 @@ route('GET', '/api/pro/agenda', (c) => {
   for (let i = 0; i < days; i++) {
     const date = addDays(from, i);
     const visits = c.db.visits.filter((v) => v.profileId === p.id && v.date === date && !v.historical && v.status !== 'cancelada').sort((a, b) => a.start - b.start).map((v) => ({ ...visitLite(c.db, v), clientName: firstName(c.db, v.clientId), zone: zoneById(c.db.requests.find((r) => r.id === v.requestId)?.zoneId)?.name, requestId: v.requestId }));
-    const pending = [];
-    for (const r of c.db.requests.filter((x) => x.profileId === p.id && ['enviada', 'contrapropuesta'].includes(x.status))) {
-      for (const s of versionOf(r).slots) if (s.date === date) pending.push({ requestId: r.id, start: s.start, dur: s.dur, clientName: firstName(c.db, r.clientId), pendingWith: r.pendingWith, conflict: !checkSlot(c.db, p, s, { now: c.now, tasks: r.tasks, ignoreNotice: true }).ok });
-    }
-    out.push({ date, windows: windowsFor(p, date), visits, pending, blocks: c.db.blocks.filter((b) => b.profileId === p.id && b.date === date), buffer: p.bufferMin, exception: (p.exceptions || []).find((e) => e.date === date) || null });
+    const plan = dayPlan(c.db, p, date, c.now);
+    out.push({ date, windows: windowsFor(p, date), visits, pending: pendingFor(c.db, p, date, c.now), blocks: c.db.blocks.filter((b) => b.profileId === p.id && b.date === date), buffer: p.bufferMin, exception: plan.exception, items: plan.items, totals: plan.totals });
   }
   return { days: out };
 });
@@ -2125,6 +2129,214 @@ route('DELETE', '/api/pro/blocks/:id', (c) => {
   c.db.blocks = c.db.blocks.filter((b) => !(b.id === c.params.id && b.profileId === p.id));
   return { ok: true };
 });
+// ── Casas externas («Mis casas») y tiempo personal. Las añade la profesional a mano: ocupan su
+// agenda y cuentan para los trayectos, pero su dinero nunca pasa por Chachat ni es transferible.
+const HOME_FREQS = ['once', 'weekly', 'biweekly', 'monthly'];
+const PAY_STATES = ['pendiente', 'pagado', 'no_aplica'];
+function cleanSchedule(s = {}) {
+  const freq = HOME_FREQS.includes(s.freq) ? s.freq : fail(400, 'Elige cada cuánto vas');
+  const startDate = /^\d{4}-\d{2}-\d{2}$/.test(s.startDate || '') ? s.startDate : fail(400, 'Indica desde qué día');
+  const endDate = s.endDate ? (/^\d{4}-\d{2}-\d{2}$/.test(s.endDate) && s.endDate >= startDate ? s.endDate : fail(400, 'La fecha de fin tiene que ser posterior al inicio')) : null;
+  const start = Number(s.start), dur = Number(s.dur);
+  if (!(start >= 0 && start < 24 * 60 && start % 15 === 0)) fail(400, 'Indica una hora de inicio válida');
+  if (!(dur >= 15 && dur <= 12 * 60 && dur % 15 === 0) || start + dur > 24 * 60) fail(400, 'Indica una duración válida');
+  let days = [...new Set((s.days || []).map(Number))].filter((d) => d >= 1 && d <= 7).sort();
+  if (freq === 'once') days = [weekday(startDate)];
+  else if (!days.length) days = [weekday(startDate)];
+  if (freq === 'monthly') days = [weekday(startDate)];
+  return { freq, startDate, endDate, days, start, dur };
+}
+function cleanHome(b, prev = {}) {
+  const kind = (b.kind ?? prev.kind) === 'personal' ? 'personal' : 'casa';
+  const name = String(b.name ?? prev.name ?? '').trim().slice(0, 60) || (kind === 'personal' ? 'Tiempo personal' : fail(400, 'Ponle un nombre a la casa (por ejemplo, «Casa de Pilar»)'));
+  const zoneId = b.zoneId !== undefined ? (b.zoneId ? (zoneById(b.zoneId) ? b.zoneId : fail(400, 'Zona no reconocida')) : null) : (prev.zoneId ?? null);
+  if (kind === 'casa' && !zoneId) fail(400, 'Indica la zona para poder calcular los trayectos');
+  const priceCents = b.priceCents !== undefined ? (b.priceCents === null || b.priceCents === '' ? null : Math.max(0, Math.round(Number(b.priceCents)) || 0)) : (prev.priceCents ?? null);
+  const priceKind = ['hora', 'visita'].includes(b.priceKind ?? prev.priceKind) ? (b.priceKind ?? prev.priceKind) : 'visita';
+  const tasks = (b.tasks ?? prev.tasks ?? []).filter((t) => taskById(t)).slice(0, 20);
+  const txt = (k, max) => String(b[k] ?? prev[k] ?? '').slice(0, max);
+  const shared = { ...(prev.shared || {}), ...(b.shared || {}) };
+  for (const k of Object.keys(shared)) if (!['pets', 'products', 'notes'].includes(k)) delete shared[k]; else shared[k] = String(shared[k] || '').slice(0, 300);
+  return { kind, name, zoneId: kind === 'personal' ? null : zoneId, contactName: txt('contactName', 60), priceCents: kind === 'personal' ? null : priceCents, priceKind, tasks, notesPrivate: txt('notesPrivate', 1000), shared, schedule: cleanSchedule(b.schedule ?? prev.schedule) };
+}
+function homeOf(c) {
+  const p = needPro(c);
+  const h = (c.db.proHomes || []).find((x) => x.id === c.params.id && x.profileId === p.id);
+  return { p, h: h || fail(404, 'Casa no encontrada') };
+}
+// Visitas de Chachat confirmadas que chocarían con una casa externa en las próximas semanas.
+function homeConflicts(db, p, home, now, weeks = 8) {
+  const from = localParts(now).date, to = addDays(from, weeks * 7);
+  const out = [];
+  for (const o of occurrences(home, from, to)) {
+    for (const b of busyFor(db, p.id, o.date, { excludeHomeIds: [home.id], holds: false })) {
+      if (b.kind === 'chachat' && b.start < o.start + o.dur && o.start < b.end) {
+        const v = db.visits.find((x) => x.id === b.visitId);
+        out.push({ date: o.date, start: b.start, end: b.end, visitId: b.visitId, requestId: v?.requestId, clientName: firstName(db, v?.clientId) });
+      }
+    }
+  }
+  return out;
+}
+function proHomeView(db, h, now) {
+  const today = localParts(now).date;
+  const next = occurrences(h, today, addDays(today, 70))[0] || null;
+  const pays = h.payments || {};
+  const pending = Object.entries(pays).filter(([d, x]) => x.status === 'pendiente' && d <= today).length;
+  return { ...h, zone: zoneById(h.zoneId)?.name || null, next, pendingPayments: pending, freqLabel: FREQ_LABEL[h.schedule?.freq] };
+}
+route('GET', '/api/pro/homes', (c) => {
+  const p = needPro(c);
+  const ext = (c.db.proHomes || []).filter((h) => h.profileId === p.id && h.status !== 'archivada').map((h) => proHomeView(c.db, h, c.now));
+  // Hogares de Chachat con los que trabaja ahora (zona y nombre de pila, nunca la dirección de otras casas).
+  const today = localParts(c.now).date;
+  const byClient = new Map();
+  for (const v of c.db.visits.filter((x) => x.profileId === p.id && !x.historical && ACTIVE_VISIT.has(x.status) && x.date >= today).sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start)) {
+    if (byClient.has(v.clientId)) { byClient.get(v.clientId).upcoming++; continue; }
+    const r = c.db.requests.find((x) => x.id === v.requestId);
+    byClient.set(v.clientId, { clientId: v.clientId, name: firstName(c.db, v.clientId), zone: zoneById(r?.zoneId)?.name, requestId: r?.id, conversationId: r?.conversationId, next: { date: v.date, start: v.start, dur: v.dur, visitId: v.id }, upcoming: 1, recurring: (r?.slots?.length || versionOf(r).slots.length) > 1, note: (c.db.proNotes || []).find((n) => n.proUserId === c.user.id && n.clientId === v.clientId)?.text || '' });
+  }
+  return { homes: ext.filter((h) => h.kind === 'casa'), personal: ext.filter((h) => h.kind === 'personal'), chachat: [...byClient.values()] };
+});
+route('POST', '/api/pro/homes', (c) => {
+  const p = needPro(c);
+  const h = { id: uid('ph'), profileId: p.id, proUserId: c.user.id, ...cleanHome(c.body), skips: [], payments: {}, status: 'activa', createdAt: c.now, invite: null };
+  const conflicts = homeConflicts(c.db, p, h, c.now);
+  if (conflicts.length && !c.body.force) fail(409, `Coincide con ${conflicts.length === 1 ? 'una visita de Chachat ya confirmada' : `${conflicts.length} visitas de Chachat ya confirmadas`}. No cancelamos nada: revisa las horas o guárdala igualmente.`, { code: 'home_conflicts', conflicts });
+  (c.db.proHomes = c.db.proHomes || []).push(h);
+  return { home: proHomeView(c.db, h, c.now), conflicts };
+});
+route('PUT', '/api/pro/homes/:id', (c) => {
+  const { p, h } = homeOf(c);
+  const next = { ...h, ...cleanHome(c.body, h) };
+  // Cambiar el horario de una casa solo afecta de hoy en adelante: lo pasado no se reescribe.
+  const conflicts = homeConflicts(c.db, p, next, c.now);
+  if (conflicts.length && !c.body.force) fail(409, 'El nuevo horario coincide con visitas de Chachat ya confirmadas. No cancelamos nada: revísalas o guarda igualmente.', { code: 'home_conflicts', conflicts });
+  Object.assign(h, next, { updatedAt: c.now });
+  return { home: proHomeView(c.db, h, c.now), conflicts };
+});
+route('POST', '/api/pro/homes/:id/skip', (c) => {
+  const { h } = homeOf(c);
+  const d = String(c.body.date || '');
+  if (!occursOn({ ...h, skips: [] }, d)) fail(400, 'Ese día no tenías esta casa');
+  h.skips = c.body.undo ? h.skips.filter((x) => x !== d) : [...new Set([...(h.skips || []), d])];
+  return { home: proHomeView(c.db, h, c.now) };
+});
+route('POST', '/api/pro/homes/:id/pause', (c) => {
+  const { h } = homeOf(c);
+  if (c.body.resume) { h.pausedFrom = null; h.pausedUntil = null; }
+  else {
+    const from = c.body.from || localParts(c.now).date;
+    if (c.body.until && c.body.until < from) fail(400, 'La fecha de vuelta tiene que ser posterior');
+    h.pausedFrom = from; h.pausedUntil = c.body.until || null;
+  }
+  return { home: proHomeView(c.db, h, c.now) };
+});
+route('POST', '/api/pro/homes/:id/end', (c) => {
+  const { h } = homeOf(c);
+  const today = localParts(c.now).date;
+  const end = c.body.date || addDays(today, -1);
+  if (end < h.schedule.startDate) h.status = 'archivada';
+  else h.schedule.endDate = end;
+  return { home: proHomeView(c.db, h, c.now) };
+});
+route('DELETE', '/api/pro/homes/:id', (c) => {
+  const { h } = homeOf(c);
+  h.status = 'archivada'; h.archivedAt = c.now; // se conserva para el historial de ingresos externos
+  return { ok: true };
+});
+// Estado del pago de una casa externa: lo apunta la profesional; Chachat no cobra ni transfiere nada.
+route('POST', '/api/pro/homes/:id/payment', (c) => {
+  const { h } = homeOf(c);
+  const d = String(c.body.date || '');
+  if (!occursOn({ ...h, skips: [], pausedFrom: null }, d)) fail(400, 'Ese día no tenías esta casa');
+  const status = PAY_STATES.includes(c.body.status) ? c.body.status : fail(400, 'Estado no válido');
+  h.payments = { ...(h.payments || {}), [d]: { status, amountCents: c.body.amountCents != null ? Math.max(0, Math.round(Number(c.body.amountCents)) || 0) : (h.priceCents ?? null), at: c.now } };
+  return { home: proHomeView(c.db, h, c.now) };
+});
+// Invitación: solo prepara el texto y el enlace. Nunca se envía nada desde Chachat;
+// la profesional decide si lo comparte y por dónde.
+route('POST', '/api/pro/homes/:id/invite', (c) => {
+  const { p, h } = homeOf(c);
+  if (h.kind !== 'casa') fail(400, 'Solo se puede invitar a una casa');
+  const link = `/p/${p.id}`;
+  h.invite = { preparedAt: c.now, sent: false };
+  return { link, text: `Hola${h.contactName ? ` ${h.contactName}` : ''}, ahora organizo mis visitas con Chachat. Si quieres, puedes reservar conmigo aquí y pagar desde la app: ${link} . Si prefieres seguir como hasta ahora, no pasa nada.` };
+});
+// Notas privadas de la profesional sobre un hogar de Chachat. El hogar nunca las ve.
+route('PUT', '/api/pro/client-notes/:clientId', (c) => {
+  needPro(c);
+  const has = c.db.visits.some((v) => v.proUserId === c.user.id && v.clientId === c.params.clientId) || c.db.requests.some((r) => r.clientId === c.params.clientId && profileOf(c.db, r.profileId)?.userId === c.user.id);
+  if (!has) fail(404, 'No trabajas con este hogar');
+  c.db.proNotes = c.db.proNotes || [];
+  const n = c.db.proNotes.find((x) => x.proUserId === c.user.id && x.clientId === c.params.clientId);
+  const text = String(c.body.text || '').slice(0, 1000);
+  if (n) Object.assign(n, { text, updatedAt: c.now }); else c.db.proNotes.push({ id: uid('pn'), proUserId: c.user.id, clientId: c.params.clientId, text, updatedAt: c.now });
+  return { ok: true, text };
+});
+
+// Plan de un día: visitas de Chachat, casas externas y tiempo personal en orden, con el trayecto
+// estimado y el tiempo libre entre una casa y la siguiente.
+function dayPlan(db, p, date, now) {
+  const items = [];
+  for (const v of db.visits.filter((x) => x.profileId === p.id && x.date === date && !x.historical && x.status !== 'cancelada')) {
+    const r = db.requests.find((x) => x.id === v.requestId);
+    items.push({ kind: 'chachat', id: v.id, start: v.start, end: v.start + v.dur, dur: v.dur, status: v.status, zoneId: r?.zoneId || null, zone: zoneById(r?.zoneId)?.name, name: firstName(db, v.clientId), requestId: v.requestId, conversationId: r?.conversationId, proCents: v.breakdown.proReceives, tasks: r?.tasks || [] });
+  }
+  for (const h of (db.proHomes || []).filter((x) => x.profileId === p.id)) {
+    const o = occursOn(h, date);
+    if (!o) continue;
+    const pay = h.payments?.[date] || null;
+    const cents = h.priceCents == null ? null : h.priceKind === 'hora' ? Math.round(h.priceCents * o.dur / 60) : h.priceCents;
+    items.push({ kind: h.kind === 'personal' ? 'personal' : 'externa', id: h.id, start: o.start, end: o.start + o.dur, dur: o.dur, zoneId: h.zoneId, zone: zoneById(h.zoneId)?.name, name: h.name, priceCents: cents, payment: pay?.status || (cents != null ? 'pendiente' : null), tasks: h.tasks });
+  }
+  for (const b of db.blocks.filter((x) => x.profileId === p.id && x.date === date)) items.push({ kind: 'bloqueo', id: b.id, start: b.start, end: b.end, dur: b.end - b.start, name: b.note || 'Tiempo bloqueado' });
+  items.sort((a, b) => a.start - b.start);
+  const nowP = localParts(now);
+  let prev = null;
+  for (const it of items) {
+    const done = date < nowP.date || (date === nowP.date && it.end <= nowP.min) || ['completada', 'pendiente_cierre', 'no_realizada'].includes(it.status);
+    it.state = it.status === 'en_curso' ? 'en_curso' : done ? 'hecha' : 'pendiente';
+    if (prev && it.kind !== 'bloqueo' && it.kind !== 'personal') {
+      const gap = gapNeeded(p, prev.zoneId, it.zoneId);
+      const free = it.start - prev.end;
+      it.before = { travelMin: gap.travel, neededMin: gap.minutes, estimated: gap.estimated, freeMin: free - (gap.travel ?? 0), tight: free < gap.minutes, sameZone: prev.zoneId && prev.zoneId === it.zoneId };
+    }
+    if (it.kind !== 'bloqueo' && it.kind !== 'personal') prev = it;
+  }
+  const work = items.filter((i) => i.kind === 'chachat' || i.kind === 'externa');
+  return {
+    date, items, windows: windowsFor(p, date), exception: (p.exceptions || []).find((e) => e.date === date) || null,
+    totals: { visits: work.length, minutes: work.reduce((a, i) => a + i.dur, 0), chachatCents: work.reduce((a, i) => a + (i.proCents || 0), 0), externalCents: work.reduce((a, i) => a + (i.priceCents || 0), 0) },
+  };
+}
+const pendingFor = (db, p, date, now) => {
+  const out = [];
+  for (const r of db.requests.filter((x) => x.profileId === p.id && ['enviada', 'contrapropuesta'].includes(x.status))) {
+    for (const s of versionOf(r).slots) if (s.date === date) {
+      const chk = checkSlot(db, p, s, { now, tasks: r.tasks, ignoreNotice: true, zoneId: r.zoneId });
+      out.push({ requestId: r.id, start: s.start, dur: s.dur, clientName: firstName(db, r.clientId), zone: zoneById(r.zoneId)?.name, pendingWith: r.pendingWith, conflict: !chk.ok, reasons: chk.reasons });
+    }
+  }
+  return out;
+};
+route('GET', '/api/pro/agenda/month', (c) => {
+  const p = needPro(c);
+  const month = /^\d{4}-\d{2}$/.test(c.query.month || '') ? c.query.month : localParts(c.now).date.slice(0, 7);
+  const first = `${month}-01`;
+  const days = [];
+  const sum = { visits: 0, minutes: 0, chachatCents: 0, externalCents: 0, pending: 0 };
+  for (let d = first; d.slice(0, 7) === month; d = addDays(d, 1)) {
+    const plan = dayPlan(c.db, p, d, c.now);
+    const pend = pendingFor(c.db, p, d, c.now).length;
+    const ex = plan.exception;
+    days.push({ date: d, visits: plan.totals.visits, minutes: plan.totals.minutes, pending: pend, blocked: plan.items.some((i) => i.kind === 'bloqueo' || i.kind === 'personal'), off: !!ex && !(ex.windows || []).length, works: plan.windows.length > 0 });
+    for (const k of ['visits', 'minutes', 'chachatCents', 'externalCents']) sum[k] += plan.totals[k];
+    sum.pending += pend;
+  }
+  return { month, days, summary: sum };
+});
+
 // ── Dinero de quien presta el servicio: lo que muestra sale del libro contable conciliado.
 const EARN_STATE = { pendiente: 'pendiente', retenido: 'en_revision', disponible: 'disponible', anulado: 'anulado' };
 function earnings(db, proUserId, now) {
