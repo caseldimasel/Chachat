@@ -1,6 +1,8 @@
 # Estado de Chachat
 
-Última actualización: 21/12/2026. Rama `claude/great-wright-lqehsy` (PR #1).
+Última actualización: 21/12/2026 (motor económico). Rama `claude/great-wright-lqehsy` (PR #1).
+
+Economía: ver MODELO-NEGOCIO-CHACHAT.md, COMISIONES.md, POLITICA-CANCELACIONES.md, ARQUITECTURA-FINANCIERA.md, INTEGRACION-PAGOS.md y PRUEBAS-FINANCIERAS.md. **Las tarifas son un escenario de pruebas no aprobado; no hay cobros reales.**
 
 Estados: **1** no desarrollada · **2** maqueta visual · **3** parcialmente desarrollada · **4** implementada sin verificar · **5** probada correctamente en desarrollo · **6** verificada en producción · **7** bloqueada por una dependencia externa.
 
@@ -57,9 +59,9 @@ Ninguna función está en **6**: Chachat todavía no tiene un servidor de produc
 | Chat, fotos en el chat, propuestas y contratar desde el chat | 5 (P4, P5) |
 | Solicitud puntual y recurrente, aceptación, agendas | 5 (A, B, C, P6, P7) |
 | Cambiar una visita o la serie, cancelar con política | 5 (C, H) |
-| Ampliación de tiempo (32 → 40 € o se mantiene en 32 €) | 5 (D) |
+| Ampliación de tiempo con precio, gestión y comisiones recalculados | 5 (D, finanzas 17 y 18) |
 | Pagar por el tiempo real (termina antes → paga menos) | 4 (probado a mano; falta prueba automática) |
-| Recibos descargables (PDF «sin valor fiscal») | 5 (A) · factura real **7** |
+| Justificantes de pago descargables (no son facturas) | 5 (A, R35) · factura real **7** |
 | Opiniones verificadas, una por visita | 5 (A) |
 | Repetir con la misma persona | 5 (H) |
 | Incidencias y su seguimiento | 5 (P22) |
@@ -73,7 +75,12 @@ Ninguna función está en **6**: Chachat todavía no tiene un servidor de produc
 | Aparecer en búsquedas desde otra cuenta | 5 (P3) |
 | Agenda, bloqueos y vacaciones (excepciones) | 5 (B, F) |
 | Aceptar, rechazar, contrapropuesta | 5 |
-| Ingresos y transferencias | 3 (simuladas) · **7** Stripe Connect |
+| «Mi saldo»: pendiente, disponible, próximo, transferido, en revisión y movimientos | 5 (finanzas 19–25, e2e C2) |
+| Retiradas estándar e instantánea, idempotentes, con fallo y devolución | 5 con proveedor simulado (21, 22) · **7** Stripe Connect |
+| Cuenta de cobro (IBAN validado, solo últimos 4 dígitos) | 5 simulada · **7** alta en el proveedor |
+| «Mi nivel en Chachat», revisión manual y recurso | 5 (27, e2e C2) |
+| Calculadora de ingresos | 5 (R35, e2e C2) |
+| Desglose de comisiones en cada solicitud, con el porqué | 5 (1, R35, e2e A9) |
 | Verificación de identidad | 3 (cola de revisión manual) · **7** proveedor |
 | Responder a opiniones | 4 |
 
@@ -88,5 +95,16 @@ Ninguna función está en **6**: Chachat todavía no tiene un servidor de produc
 | Notificaciones dentro de la app con enlace directo | 5 · correo, SMS y push **7** |
 | Web pública: ayuda, contacto, seguridad, precios, zonas, páginas locales y legal | 5 (capturas v7) |
 | PWA instalable y sin conexión (Pages) | 5 |
-| Pagos reales (Stripe Connect) | 3 · **7** |
+| Motor de tarifas versionado con aprobaciones (sin tarifas aprobadas en producción) | 5 (26, P22) |
+| Copia inmutable de condiciones por reserva | 5 (26, 27) |
+| Preautorización al solicitar, anulación al rechazar, retirar o caducar | 5 (3, 4, 12, 13) |
+| Retención por visita en recurrentes (48 h antes) y cobro 2 h después | 5 (10, 11, R35) |
+| Comisión de captación única y atómica | 5 (1, 2, 29) |
+| Cancelaciones por tramos con compensación a la profesional | 5 (5–9) |
+| Libro contable de doble entrada y conciliación | 5 (30, R35) |
+| Incidencias con retención y resoluciones del equipo (devolución total o parcial, pago, ausencia, compensación) | 5 (23, 24, R35) |
+| Promociones con financiador, desactivadas por defecto | 5 (28) |
+| Panel financiero con filtros y exportación CSV/Excel | 5 (R35, e2e C3) |
+| Simulador de rentabilidad (100 a 50.000 clientes) | 5 (e2e C3) · estimación, no datos reales |
+| Pagos reales (Stripe Connect) | 3 (cliente preparado, sin conectar) · **7** cuenta de Stripe de Chachat |
 | Despliegue en servidor | 3 (Dockerfile y render.yaml sin probar aquí: no hay Docker en el entorno) · **7** autorización y cuenta |

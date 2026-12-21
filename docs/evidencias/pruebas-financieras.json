@@ -145,5 +145,154 @@
     "caja": 1001,
     "proveedor": 1001,
     "diferencias": 0
+  },
+  {
+    "prueba": "recorrido-35",
+    "pasos": [
+      {
+        "paso": 1,
+        "que": "La profesional se registra con código"
+      },
+      {
+        "paso": 2,
+        "que": "Completa servicios, tarifa (15 €/h), zona y disponibilidad"
+      },
+      {
+        "paso": 3,
+        "que": "Consulta la calculadora: 38,25 € el primer servicio y 41,40 € los siguientes"
+      },
+      {
+        "paso": 4,
+        "que": "Configura la cuenta de cobro (simulada) a su nombre"
+      },
+      {
+        "paso": 5,
+        "que": "Publica el perfil"
+      },
+      {
+        "paso": 6,
+        "que": "Ve «Mi nivel»: Bronce, 8 % + 7 % de captación",
+        "pendientes": 6
+      },
+      {
+        "paso": 7,
+        "que": "El cliente se registra, guarda su vivienda y una tarjeta de prueba"
+      },
+      {
+        "paso": 8,
+        "que": "La encuentra en la búsqueda con el total estimado",
+        "porVisita": 4725
+      },
+      {
+        "paso": 9,
+        "que": "Ve el resumen económico: 45 € + 2,25 € de gestión = 47,25 €, cuánto se autoriza y cuándo se cobra"
+      },
+      {
+        "paso": 10,
+        "que": "Ve las condiciones de cancelación por tramos antes de pagar"
+      },
+      {
+        "paso": 11,
+        "que": "Autoriza 47,25 € y envía la solicitud (preautorización, no cobro)"
+      },
+      {
+        "paso": 12,
+        "que": "El proveedor registra la retención sin captura"
+      },
+      {
+        "paso": 13,
+        "que": "La profesional ve 45,00 − 3,60 − 3,15 = RECIBIRÁS 38,25 y por qué"
+      },
+      {
+        "paso": 14,
+        "que": "Acepta; la reserva queda confirmada y la retención pasa a la visita"
+      },
+      {
+        "paso": 15,
+        "que": "Día del servicio: «Voy de camino» y «He llegado» (sin seguimiento de ubicación)"
+      },
+      {
+        "paso": 16,
+        "que": "Empieza la visita"
+      },
+      {
+        "paso": 17,
+        "que": "La termina"
+      },
+      {
+        "paso": 18,
+        "que": "Hasta que pasa el plazo (o el cliente confirma) no se cobra"
+      },
+      {
+        "paso": 19,
+        "que": "Cobro automático 2 h después de terminar: 47,25 €"
+      },
+      {
+        "paso": 20,
+        "que": "El cliente recibe un justificante (no es una factura)"
+      },
+      {
+        "paso": 21,
+        "que": "La profesional ve 38,25 € pendientes (periodo de seguridad)"
+      },
+      {
+        "paso": 22,
+        "que": "A las 24 h pasa a disponible"
+      },
+      {
+        "paso": 23,
+        "que": "Compara transferencia estándar (gratis) e instantánea (1,5 %: 0,57 €)"
+      },
+      {
+        "paso": 24,
+        "que": "Solicita la retirada estándar de 38,25 €"
+      },
+      {
+        "paso": 25,
+        "que": "No puede retirar dos veces el mismo dinero"
+      },
+      {
+        "paso": 26,
+        "que": "La transferencia llega (confirmada por evento del proveedor)"
+      },
+      {
+        "paso": 27,
+        "que": "Segunda reserva con el mismo cliente: paga 47,25 €"
+      },
+      {
+        "paso": 28,
+        "que": "La profesional recibe 41,40 € (sin captación)"
+      },
+      {
+        "paso": 29,
+        "que": "El cliente abre una incidencia: el dinero queda retenido"
+      },
+      {
+        "paso": 30,
+        "que": "Soporte resuelve con devolución parcial de 9,45 €"
+      },
+      {
+        "paso": 31,
+        "que": "Se recalculan las cantidades: la profesional asume su parte proporcional (8,28 €)"
+      },
+      {
+        "paso": 32,
+        "que": "Finanzas ve dinero procesado (94,50 €) separado de los ingresos de Chachat",
+        "ingresosBrutos": 1368
+      },
+      {
+        "paso": 33,
+        "que": "Exporta el informe en CSV (y Excel)"
+      },
+      {
+        "paso": 34,
+        "que": "La exportación queda en el registro de actuaciones"
+      },
+      {
+        "paso": 35,
+        "que": "Conciliación sin diferencias entre el proveedor y el libro contable",
+        "caja": 4680
+      }
+    ]
   }
 ]

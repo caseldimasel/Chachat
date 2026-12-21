@@ -450,7 +450,7 @@ route('/reservar/resumen', async () => {
   </div>`;
   const nowCents = qt?.authorize?.cents || 0;
   const main = pm ? `<button class="btn primary" data-act="sendRequest" data-total="${qt ? qt.totals.total : ''}" ${!ok.length || !qt ? 'disabled' : ''}>${nowCents ? `Autorizar ${money(nowCents)} y solicitar` : 'Solicitar · hoy no se retiene nada'}</button>` : `<a class="btn primary" href="/reservar/pago">Elegir método de pago</a>`;
-  return { title: 'Revisa tu solicitud', body, actionBar: bookingBar(b, m, main, `<button class="btn secondary" data-act="askFirst">Preguntar antes</button>`) };
+  return { title: 'Revisa tu solicitud', body: body.replace(/<\/div>$/, `<button class="btn ghost block section" data-act="askFirst">${icon('chat')} Preguntar antes a ${esc(m.firstName)}</button></div>`), actionBar: bookingBar(b, m, main) };
 });
 act('removeDate', (el) => {
   const b = booking();

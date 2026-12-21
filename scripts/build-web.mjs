@@ -26,6 +26,7 @@ const trace = (file) => {
   if (seen.has(file) || !file.startsWith(path.join(root, 'server'))) return;
   seen.add(file);
   if (/from\s+['"]node:/.test(fs.readFileSync(file, 'utf8'))) { console.error(`${path.relative(root, file)} usa módulos de Node y no puede ir en la versión web`); process.exit(1); }
+  fs.mkdirSync(path.dirname(path.join(out, path.relative(root, file))), { recursive: true });
   fs.copyFileSync(file, path.join(out, path.relative(root, file)));
   importsOf(file).forEach(trace);
 };

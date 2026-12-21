@@ -1,16 +1,18 @@
 # Tareas pendientes (por prioridad)
 
 ## P0 · Para el lanzamiento
-1. **Conectar Stripe al flujo de visitas** (detalle en CONTINUAR.md): tarjeta con SetupIntent + Payment Element; alta de cobros con una cuenta Express; retención y cobro idempotentes; webhook `/api/payments/stripe-webhook` con el cuerpo en crudo y la firma; reembolsos. Mantener el simulado solo en pruebas.
+0. **Aprobar el modelo económico**: porcentajes, niveles, tramos de cancelación y promociones (MODELO-NEGOCIO-CHACHAT.md §3), con aprobación comercial y jurídica registrada en `/gestion/tarifas`. Hasta entonces, en producción rige la tarifa sin comisiones.
+0b. **Asesoría fiscal y laboral**: IVA de gestión y comisiones, facturación, DAC7 y riesgo de empleo del hogar (MODELO §6).
+1. **Conectar Stripe al motor económico** (pasos en INTEGRACION-PAGOS.md). Necesita una cuenta de Stripe propia de Chachat con clave `sk_test_`. El motor, el libro contable y las 30 pruebas ya funcionan con el proveedor simulado.
 2. Claves de Resend/Twilio y prueba de envío real.
 3. Desplegar en un servidor con disco persistente (con autorización).
 4. Revisión legal y datos de la sociedad.
 
 ## P1 · Producto
-5. Importe mínimo por reserva en euros (como la «reserva mínima» de Webel).
+5. Reserva mínima general en euros: el motor la admite (`minBookingCents`); falta decidir el valor.
 6. Aplazar una visita ya empezada (hasta 30 días) sin abrir una reclamación.
-7. Flujo «cliente ausente»: la profesional avisa desde la visita, espera 30 min y soporte decide el importe.
-8. Causas justificadas de cancelación: selector y justificante, con revisión de soporte.
+7. Causas justificadas: hoy se marcan con una casilla y abren revisión; falta el selector de causas y la subida de justificantes.
+8. Emisión de facturas de los gastos de gestión (cuando lo decida la asesoría) y documento para la profesional.
 9. Presupuesto máximo como filtro del buscador (hoy solo se ordena por precio).
 10. Notificaciones por correo (y push con VAPID) para los avisos clave, con preferencias por canal.
 11. Prueba automática de «termina antes, paga menos», del cambio de contacto y de la respuesta a opiniones.
@@ -18,6 +20,8 @@
 13. Responder a una consulta de soporte por correo desde el panel (hoy se registra la nota y la respuesta se envía fuera).
 
 ## P2 · Escala
+13b. Informe DAC7 y recogida de datos fiscales de las profesionales mediante el proveedor.
+13c. Conciliación con los informes del proveedor real (`balance_transactions`).
 14. PostgreSQL con restricciones de exclusión por profesional y franja; almacenamiento de imágenes en un servicio de objetos.
 15. Analítica de conversión respetuosa (sin cookies de terceros) y embudo en el panel.
 16. App nativa (Capacitor) cuando haya tracción.
