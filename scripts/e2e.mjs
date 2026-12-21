@@ -66,40 +66,51 @@ else ref = (await (await fetch(`${base}/api/config`)).json()).demo.refMonday;
 const fri = addDays(ref, 4);
 
 try {
-  await step('A1 · Portada: «¿Quién te ayuda en casa?» y buscador en tres desplegables', async () => {
+  await step('A1 · Portada compacta: una sola barra de búsqueda y perfiles debajo', async () => {
     await page.goto(base + '/'); await wait(800);
-    await expectText('¿Quién te ayuda en casa?');
-    await expectText('Encuentra a alguien de confianza para limpiar tu hogar.');
-    await expectText('¿Dónde?'); await expectText('¿Cuándo?'); await expectText('¿Qué necesitas?');
+    await expectText('¿Dónde necesitas ayuda?');
+    await expectText('Cualquier día · Cualquier horario');
     await expectText('Ofrecer mis servicios');
-    if (!(await text()).toLowerCase().includes('la confianza empieza con un chat')) throw new Error('Falta el lema en la banda');
-    const t = await text(); if (/undefined|NaN|\bnull\b/.test(t)) throw new Error('Texto técnico visible en la portada');
-    if ((await page.getAttribute('#hs-h-where', 'aria-expanded')) !== 'true') throw new Error('¿Dónde? debería estar abierto al empezar');
+    const t = await text();
+    if (/undefined|NaN|\bnull\b|\[object Object\]|Invalid Date/.test(t)) throw new Error('Texto técnico visible en la portada');
+    if (/empezar por el baño/i.test(t)) throw new Error('Sigue el ejemplo de orden de habitaciones');
+    if (await page.$('#hso')) throw new Error('El buscador no debería abrirse solo');
     if ((await overflow()) > 0) throw new Error('Desbordamiento horizontal en la portada');
     await shot('01-inicio');
   });
-  await step('A2 · Chamberí (sin tildes) · una vez, el viernes a las 17:00 · limpieza habitual de 1 hora', async () => {
+  await step('A2 · Buscador a pantalla completa: Chamberí · el viernes a las 17:00 · limpieza de casa, 1 hora', async () => {
+    await click('.hs-pill-main'); await wait(300);
+    if (!(await page.$('#hso'))) throw new Error('No se abre el buscador');
+    await expectText('¿Dónde necesitas ayuda?'); await expectText('Borrar todo');
     await page.fill('#hsq', 'chamberi'); await wait(200);
     await click('[data-act=hsPick][data-zone=chamberi]'); await wait(200);
-    if ((await page.getAttribute('#hs-h-when', 'aria-expanded')) !== 'true') throw new Error('Tras elegir zona se abre ¿Cuándo?');
+    await expectText('¿Para cuándo necesitas ayuda?');
+    await expectText('Chamberí');
     await click('[data-act=hsFreq][data-v=once]');
-    await click('[data-act=hsDay][data-v=fecha]');
     if (!(await page.$(`[data-act=hsDate][data-date="${fri}"]`))) await click('[data-act=hsMonth]:not([disabled]) >> nth=-1');
     await click(`[data-act=hsDate][data-date="${fri}"]`);
     await click('[data-act=hsTime][data-v=hora]');
     await click('[data-act=hsStart][data-v="1020"]');
     await expectText('A las 17:00');
     await click('[data-act=hsDone][data-k=when]');
-    await click('[data-act=hsSvc][data-v=habitual]');
+    await expectText('¿Con qué necesitas ayuda?'); await expectText('Puedes elegir varias opciones.');
+    await click('[data-act=hsTask][data-v=habitual]');
     await click('[data-act=hsDur][data-v="-30"]'); await click('[data-act=hsDur][data-v="-30"]');
     await expectText('1 hora'); await expectText('De 17:00 a 18:00');
     await wait(900);
     const go = await page.textContent('#hsGo');
-    if (!/^Ver \d+ profesional(es)? disponibles?$/.test(go.trim())) throw new Error(`Botón sin recuento real: «${go}»`);
+    if (!/^Ver \d+ profesional(es)?$/.test(go.trim())) throw new Error(`Botón sin recuento real: «${go}»`);
+    if ((await overflow()) > 0) throw new Error('Desbordamiento horizontal en el buscador');
     await shot('01b-buscador');
+    // Cerrar conserva la búsqueda y la barra la resume
+    await click('[data-act=hsClose]'); await wait(200);
+    const pill = await page.textContent('#hsPill');
+    if (!pill.includes('Chamberí') || !pill.includes('17:00')) throw new Error(`La barra no resume la búsqueda: «${pill}»`);
+    await click('.hs-pill-main'); await wait(300);
+    await click('#hsGo');
   });
   await step('A3 · Resultados: Ana a 18,90 € por visita (con gastos de gestión)', async () => {
-    await click('#hsGo'); await wait(1000);
+    await wait(1000);
     await expectText('libre tu horario');
     await expectText('Ana P.');
     await expectText('18,90 € por visita');
@@ -123,14 +134,14 @@ try {
   });
   await step('A7 · Mensaje como invitada se recupera tras entrar', async () => {
     await click('.action-bar a[href^="/mensajes/nuevo"]'); await wait(800);
-    await page.fill('#msg', '¿Podemos empezar por el baño?');
+    await page.fill('#msg', 'Hola, Ana. ¿Te vendría bien el viernes a las 17:00?');
     await click('button[aria-label=Enviar]');
     await page.fill('main input', 'marina@ejemplo.test'); await page.keyboard.press('Enter'); await wait(800);
     // Código real de un solo uso: en el modo de pruebas se muestra en pantalla (no se envía nada).
     const code = (await page.textContent('#test-code')).trim();
     await page.fill('#code', code); await page.keyboard.press('Enter'); await wait(1200);
     const v = await page.inputValue('#msg');
-    if (v !== '¿Podemos empezar por el baño?') throw new Error(`Texto recuperado: «${v}»`);
+    if (v !== 'Hola, Ana. ¿Te vendría bien el viernes a las 17:00?') throw new Error(`Texto recuperado: «${v}»`);
     // Teclado abierto: simulamos una ventana baja y comprobamos que «Enviar» sigue visible.
     await page.setViewportSize({ width: 390, height: 480 });
     await page.focus('#msg'); await wait(300);
@@ -196,7 +207,7 @@ try {
   });
   await step('A13 · Una única opinión vinculada a la visita', async () => {
     await page.check('input[name=stars][value="5"]');
-    await page.fill('textarea[name=text]', 'Puntual y empezó por el baño como le pedí.');
+    await page.fill('textarea[name=text]', 'Puntual y muy cuidadosa con todo.');
     await click('form[data-submit=reviewPreview] button.btn.primary');
     await click('[data-pub]'); await wait(1000);
     await expectText('Ya has publicado una opinión');

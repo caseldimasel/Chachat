@@ -61,14 +61,36 @@ export function distanceKm(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
+// Catálogo único de tareas del hogar (docs: SERVICIOS-HOGAR.md). Los ids son estables: las reservas
+// antiguas guardan estos ids. `search: false` = se mantiene para perfiles y reservas existentes, pero
+// no se ofrece en el buscador. Cada profesional elige qué tareas ofrece; nunca se le atribuyen.
 export const TASKS = [
-  { id: 'habitual', name: 'Limpieza habitual', short: 'Limpieza', icon: 'broom', includes: ['Suelos (barrer y fregar)', 'Polvo de superficies a mano', 'Superficies de cocina', 'Baño: lavabo, inodoro y ducha'], excludes: ['Interior del horno (se solicita específicamente)', 'Interior de armarios', 'Cristales exteriores'] },
-  { id: 'fondo', name: 'Limpieza a fondo', short: 'A fondo', icon: 'sparkle', includes: ['Todo lo de la limpieza habitual', 'Azulejos y juntas', 'Interior de electrodomésticos si se acuerda', 'Rodapiés y puertas'], excludes: ['Fachadas y zonas en altura', 'Tapicerías con máquina'] },
-  { id: 'plancha', name: 'Plancha', short: 'Plancha', icon: 'iron', includes: ['Planchado de ropa', 'Doblado y colocación'], excludes: ['Prendas delicadas sin indicaciones', 'Tintorería'] },
-  { id: 'colada', name: 'Colada', short: 'Colada', icon: 'shirt', includes: ['Poner y tender lavadoras', 'Recoger ropa seca'], excludes: ['Lavado a mano de prendas delicadas'] },
-  { id: 'orden', name: 'Orden', short: 'Orden', icon: 'box', includes: ['Ordenar zonas comunes', 'Armarios a la vista', 'Recoger juguetes y objetos'], excludes: ['Mudanzas y cargas pesadas'] },
-  { id: 'cristales', name: 'Cristales accesibles', short: 'Cristales', icon: 'window', includes: ['Cristales interiores', 'Ventanas accesibles desde dentro sin riesgo'], excludes: ['Cristales exteriores en altura', 'Escaleras de más de dos peldaños'] },
+  { id: 'habitual', name: 'Limpieza de casa', short: 'Limpieza', label: 'la limpieza', icon: 'broom', desc: 'La limpieza habitual del día a día.', search: true, includes: ['Cocina', 'Baños', 'Habitaciones', 'Salón', 'Suelos', 'Polvo', 'Superficies'], excludes: ['Interior del horno y de la nevera (se acuerda aparte)', 'Interior de armarios', 'Cristales exteriores en altura'] },
+  { id: 'fondo', name: 'Limpieza a fondo', short: 'A fondo', label: 'la limpieza a fondo', icon: 'sparkle', desc: 'Para cuando necesitas una limpieza más completa.', search: true, includes: ['Todo lo de la limpieza de casa', 'Azulejos y juntas', 'Rodapiés y puertas', 'Rincones y zonas que se limpian menos', 'Otros trabajos detallados que se acuerden'], excludes: ['Fachadas y zonas en altura', 'Tapicerías con máquina'] },
+  { id: 'orden', name: 'Orden y organización', short: 'Orden', label: 'el orden', icon: 'box', desc: 'Para dejar la casa recogida y en orden.', search: true, includes: ['Recoger habitaciones', 'Ordenar espacios', 'Colocar objetos', 'Organizar armarios si se acuerda', 'Mantener recogidas las zonas comunes'], excludes: ['Mudanzas y cargas pesadas'] },
+  { id: 'colada', name: 'Colada y ropa', short: 'Colada', label: 'la colada', icon: 'shirt', desc: 'Lavar, tender, doblar y guardar la ropa.', search: true, includes: ['Separar prendas', 'Poner lavadoras', 'Tender', 'Secadora cuando corresponda', 'Recoger la ropa seca', 'Doblar y guardar'], excludes: ['Lavado a mano de prendas delicadas sin indicaciones'], note: 'Un lavado y un secado pueden tardar más que la visita: se acuerda qué queda tendido o pendiente.' },
+  { id: 'plancha', name: 'Plancha', short: 'Plancha', label: 'la plancha', icon: 'iron', desc: 'Para tener la ropa lista para usar.', search: true, includes: ['Camisas', 'Pantalones', 'Prendas de uso habitual', 'Ropa de hogar', 'Otras prendas acordadas'], excludes: ['Prendas delicadas sin indicaciones', 'Tintorería'] },
+  { id: 'camas', name: 'Camas y ropa de hogar', short: 'Camas', label: 'las camas y la ropa de hogar', icon: 'bed', desc: 'Hacer las camas y cambiar sábanas y toallas.', search: true, includes: ['Hacer camas', 'Cambiar sábanas', 'Cambiar fundas', 'Renovar toallas', 'Preparar habitaciones'], excludes: [] },
+  { id: 'especiales', name: 'Limpiezas especiales', short: 'Especiales', label: 'una limpieza especial', icon: 'sparkle', desc: 'Para una mudanza, una casa nueva o una ocasión especial.', search: true, includes: ['Antes o después de una mudanza', 'Preparar la casa para invitados', 'Zonas acordadas', 'Interior de electrodomésticos', 'Cristales accesibles'], excludes: ['Obras y restos de obra', 'Zonas en altura sin seguridad'] },
+  { id: 'cristales', name: 'Cristales accesibles', short: 'Cristales', label: 'los cristales', icon: 'window', desc: 'Cristales interiores y ventanas accesibles desde dentro.', search: false, includes: ['Cristales interiores', 'Ventanas accesibles desde dentro sin riesgo'], excludes: ['Cristales exteriores en altura', 'Escaleras de más de dos peldaños'] },
 ];
+export const SEARCH_TASKS = TASKS.filter((t) => t.search);
+// «Otras tareas del hogar»: texto libre que se habla por chat; no filtra perfiles.
+export const OTRAS = { id: 'otras', name: 'Otras tareas del hogar', icon: 'dots', desc: 'Cuéntanos qué necesitas y encuentra a alguien que pueda ayudarte.' };
+// Fuera del alcance de Chachat (se explica si alguien lo escribe en «Otras tareas»).
+export const FUERA_DE_ALCANCE = ['cuidado de personas', 'niños', 'mayores', 'reparaciones', 'fontanería', 'electricidad', 'cocinar', 'tratamientos'];
+// «Limpieza, colada y plancha» · «Limpieza, colada y 2 tareas más»
+export function tasksText(ids, { max = 3 } = {}) {
+  const names = (ids || []).map((t) => taskById(t)?.short).filter(Boolean).map((n, i) => (i ? n.toLowerCase() : n));
+  if (names.length <= max) return names.length > 1 ? `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}` : names[0] || '';
+  const rest = names.length - (max - 1);
+  return `${names.slice(0, max - 1).join(', ')} y ${rest} ${rest === 1 ? 'tarea más' : 'tareas más'}`;
+}
+// «la limpieza, la colada y la plancha» (para frases)
+export function tasksPhrase(ids) {
+  const l = (ids || []).map((t) => taskById(t)?.label).filter(Boolean);
+  return l.length > 1 ? `${l.slice(0, -1).join(', ')} y ${l[l.length - 1]}` : l[0] || '';
+}
 export const taskById = (id) => TASKS.find((t) => t.id === id);
 
 export const PRIORITIES = ['Baño', 'Cocina', 'Suelos', 'Polvo', 'Dormitorios', 'Plancha', 'Cristales', 'Orden'];

@@ -10,10 +10,10 @@ const footer = () => `<nav class="info-links section" aria-label="Información">
   <a href="/como-funciona">Cómo funciona</a><a href="/ayuda">Ayuda</a><a href="/seguridad">Seguridad</a><a href="/precios">Precios</a><a href="/zonas">Zonas</a><a href="/contacto">Contacto</a><a href="/sobre-nosotros">Sobre nosotros</a><a href="/legal">Legal</a></nav>`;
 
 route('/como-funciona', () => page('Cómo funciona', `<h1>La confianza empieza con un chat</h1>
-  <p class="muted" style="margin-top:8px">Antes de reservar, puedes hablar con la persona que vendrá a casa. Cuéntale qué te preocupa y acordad por dónde empezar.</p>
+  <p class="muted" style="margin-top:8px">Antes de reservar, puedes hablar con la persona que vendrá a casa. Cuéntale qué necesitas en casa y resuelve tus dudas.</p>
   <ol class="steps-big section">
     <li><b>Encuentra</b><span>Elige el servicio, si es un día o cada semana y dónde. Solo verás a quien de verdad puede ir.</span></li>
-    <li><b>Habla</b><span>Escribe gratis a quien te encaje: «¿Puedes empezar por el baño?». Acordad tareas y horario.</span></li>
+    <li><b>Habla</b><span>Escribe gratis a quien te encaje: «¿Te vendría bien los martes por la mañana?». Acordad tareas y horario.</span></li>
     <li><b>Reserva</b><span>Ves el total antes de enviar la solicitud. Quien viene a casa acepta o propone otra hora.</span></li>
     <li><b>Paga por el tiempo real</b><span>Hasta que termina la visita solo se retiene el importe. Después, recibo y la opción de repetir con la misma persona.</span></li>
   </ol>

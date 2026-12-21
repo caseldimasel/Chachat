@@ -1,7 +1,8 @@
 // Acceso, mensajes, reserva, visitas, pagos, ayuda, cuenta y avisos.
 import { route, act, actions, api, navigate, rerender, render, S, store, esc, icon, logo, avatar, portrait, stars, money, toast, panel, announce, nowMs, goBack, setToken, loadMe, busy, ApiError, errorBlock, statusText, fileUrl, defaultHome, uidLocal, confirmDlg, askText, loc, shrinkImage } from '../core.js';
 import { CONFIG } from '../shared/config.js';
-import { zoneById, ZONES, TASKS, taskById, PRIORITIES } from '../shared/catalog.js';
+import { zoneById, ZONES, TASKS, taskById, tasksPhrase, PRIORITIES } from '../shared/catalog.js';
+import { mensajeInicial, sugerencias } from '../shared/mensajes.js';
 import { expandSpec, isFlexible } from '../shared/schedule.js';
 import { dayShort, parseDate, monthName, mondayOf, fmtTime, fmtSlot, fmtDayNum, durLabel, durShort, daysLabel, addDays, weekday, localParts, fmtDateLong, fmtDateShort, fmtStamp, cap, localToMs, isHoliday, dayNameByIdx, DAY_INITIALS, diffDays } from '../shared/time.js';
 import { draft, saveDraft, specOf, refMonday, todayStr, clearSearchCache, proCard, reviewCard, calendarHtml } from './search.js';
@@ -102,13 +103,18 @@ route('/mensajes', async () => {
   const body = `<div class="pad">${conversations.length ? conversations.map((c) => `<a class="list-item" href="/mensajes/${c.id}">${avatar(c, 52)}<span class="grow"><span class="row between"><b>${esc(c.title)}</b><span class="xs muted">${c.last ? fmtStamp(c.last.at) : ''}</span></span><span class="small ${c.unread ? 'bold' : 'muted'}" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.last ? `${c.last.mine ? 'Tú: ' : ''}${esc(c.last.text)}` : 'Sin mensajes'}</span>${c.blocked ? '<span class="chip bad xs">Bloqueada</span>' : ''}</span>${c.unread ? `<span class="chip" style="background:var(--frambuesa);color:#fff" aria-label="${c.unread} sin leer">${c.unread}</span>` : ''}</a>`).join('') : `<div class="empty"><p class="big">Aún no has escrito a nadie</p><p class="muted">Elige a una persona y escríbele para conoceros. Es gratis y no te compromete.</p>${S.me.activeMode === 'pro' ? '' : '<a class="btn primary" style="margin-top:16px" href="/buscar">Ver quién limpia cerca de ti</a>'}</div>`}</div>`;
   return { title: 'Mensajes', header: `<header class="appbar"><h1 style="margin-left:12px">Mensajes</h1><a class="icon-btn" href="/avisos" aria-label="Avisos${S.me.unreadNotifs ? `, ${S.me.unreadNotifs} sin leer` : ''}">${icon('bell')}${S.me.unreadNotifs ? `<span class="dot">${S.me.unreadNotifs}</span>` : ''}</a></header>`, body };
 });
-const SUGGESTIONS = ['Hola, me gustaría conocerte', '¿Tienes hueco esta semana?', '¿Traes tú los productos?', 'Tengo mascota, ¿te importa?', '¿Cuántas horas necesitas para mi casa?', '¿Podemos empezar por el baño?'];
-const SUGGESTIONS_PRO = ['¡Hola! Encantada, cuéntame cómo es tu casa', '¿Qué día te viene mejor?', '¿Tienes productos o llevo los míos?', '¿Cuántos metros tiene la casa?'];
 const pendingMsgs = {};
-function composer(key, convId, profileId, { pro = false, cta = '' } = {}) {
+// Hasta 3 preguntas según lo buscado. Se copian al cuadro: nunca se envían solas.
+function chatSuggestions(pro) {
+  const d = draft();
+  const set = d.tasksSet || d.svc;
+  return sugerencias({ pro, spec: specOf(d), tasks: set ? d.tasks : [], durMode: d.durMode, pets: !!d.filters?.pets, products: d.filters?.products });
+}
+function composer(key, convId, profileId, { pro = false, cta = '', suggest = true } = {}) {
   const draftTxt = store.get(`ch.draft.${key}`) || '';
-  return `<div class="composer">${cta}<div class="suggest" role="group" aria-label="Frases rápidas (se copian al cuadro, no se envían)">${(pro ? SUGGESTIONS_PRO : SUGGESTIONS).map((s) => `<button class="chip line" data-act="suggest" data-t="${esc(s)}">${esc(s)}</button>`).join('')}</div>
-  <form data-submit="sendMsg" data-key="${esc(key)}" data-conv="${esc(convId || '')}" data-profile="${esc(profileId || '')}">${convId ? `<label class="icon-btn photo-btn" aria-label="Enviar una foto">${icon('image')}<input type="file" accept="image/jpeg,image/png" class="sr-only" data-change="sendPhoto" data-conv="${esc(convId)}"/></label>` : ''}<label class="sr-only" for="msg">Mensaje</label><textarea id="msg" name="text" rows="1" placeholder="Escribe un mensaje" data-input="draftSave" data-key="${esc(key)}">${esc(draftTxt)}</textarea><button class="btn primary sm" aria-label="Enviar">${icon('send')}<span>Enviar</span></button></form></div>`;
+  const sug = suggest && !draftTxt ? chatSuggestions(pro) : [];
+  return `<div class="composer">${cta}${sug.length ? `<div class="suggest" role="group" aria-label="Preguntas sugeridas (se copian al cuadro, no se envían)">${sug.map((t) => `<button type="button" class="chip line" data-act="suggest" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
+  <form class="cmp" data-submit="sendMsg" data-key="${esc(key)}" data-conv="${esc(convId || '')}" data-profile="${esc(profileId || '')}">${convId ? `<label class="cmp-att" aria-label="Adjuntar una foto">${icon('plus')}<input type="file" accept="image/jpeg,image/png" class="sr-only" data-change="sendPhoto" data-conv="${esc(convId)}"/></label>` : ''}<label class="sr-only" for="msg">Mensaje</label><textarea id="msg" name="text" rows="1" placeholder="Escribe un mensaje…" data-input="draftSave" data-key="${esc(key)}">${esc(draftTxt)}</textarea><button class="cmp-send" aria-label="Enviar">${icon('send')}</button></form></div>`;
 }
 act('sendPhoto', async (el) => {
   const file = el.files[0]; if (!file) return;
@@ -120,6 +126,18 @@ act('sendPhoto', async (el) => {
 });
 act('viewPhoto', (el) => { panel(`<img src="${esc(el.querySelector('img').src)}" alt="Foto del chat" style="width:100%;border-radius:14px"/><button class="btn secondary block" data-close style="margin-top:12px">Cerrar</button>`, { label: 'Foto' }); });
 act('suggest', (el) => { const t = document.getElementById('msg'); t.value = el.dataset.t; t.focus(); store.set(`ch.draft.${t.dataset.key}`, t.value); announce('Pregunta copiada. Pulsa Enviar para mandarla.'); });
+const genText = () => document.getElementById('genCard')?.dataset.t || '';
+const fillMsg = (t, { focusSend = false } = {}) => {
+  const ta = document.getElementById('msg'); if (!ta) return;
+  ta.value = t; store.set(`ch.draft.${ta.dataset.key}`, t);
+  ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px';
+  document.getElementById('genCard')?.remove();
+  document.querySelector('.composer .suggest')?.remove();
+  if (focusSend) { document.querySelector('.cmp-send')?.focus(); announce('Mensaje preparado. Pulsa Enviar para mandarlo.'); } else { ta.focus(); ta.setSelectionRange(t.length, t.length); }
+};
+act('genUse', () => fillMsg(genText(), { focusSend: true }));
+act('genEdit', () => fillMsg(genText()));
+act('genOwn', () => fillMsg(''));
 act('draftSave', (el) => { store.set(`ch.draft.${el.dataset.key}`, el.value); el.style.height = 'auto'; el.style.height = Math.min(140, el.scrollHeight) + 'px'; });
 act('sendMsg', async (f, data) => {
   const text = (data.text || '').trim();
@@ -166,33 +184,50 @@ route('/mensajes/nuevo', async ({ query }) => {
       navigate(`/mensajes/${ex.id}${query.propuesta ? '?propuesta=1' : ''}`, { replace: true }); return { body: '' };
     }
   }
-  const recovered = S.me && store.get(`ch.draft.p.${p.id}`);
+  const recovered = store.get(`ch.draft.p.${p.id}`);
   const st = p.stats || {};
+  const d = draft();
+  const set = d.tasksSet || d.svc;
+  const sp = specOf(d);
+  const gen = recovered ? '' : mensajeInicial({ nombre: p.firstName, spec: sp, mode: d.freq === 'once' ? { dayMode: d.once.dayMode, timeMode: d.once.timeMode } : { timeMode: d.weekly.timeMode }, tasks: set ? d.tasks : [], otras: d.otras?.on ? d.otras.text : '' });
   const body = `<div data-pname="${esc(p.firstName)}"></div>
-    <div class="chat"><div class="meet">${portrait(p, 128)}<h2>${esc(p.firstName)}</h2>
-      <p class="muted">${esc(p.areas.map((a) => a.name).slice(0, 2).join(' · '))} · <b class="num" style="color:var(--tinta)">${money(p.rateCents)}</b> la hora</p>
-      ${st.avg ? `<p class="small">★ ${(Math.round(st.avg * 10) / 10).toFixed(1).replace('.', ',')} · ${st.reviewCount} ${st.reviewCount === 1 ? 'opinión' : 'opiniones'}</p>` : '<span class="chip new xs">Perfil nuevo en Chachat</span>'}
-      <p style="margin-top:8px">${recovered ? 'Tu mensaje sigue aquí. Pulsa «Enviar» cuando quieras.' : `Escribe a ${esc(p.firstName)} para conoceros. Pregúntale lo que quieras: escribir es gratis y no te compromete.`}</p>
-      <p class="xs muted">Por seguridad, no compartas teléfono ni dirección hasta tener una visita confirmada.</p></div></div>`;
-  const head = `<header class="appbar"><button class="icon-btn" data-act="back" data-fallback="/p/${p.id}" aria-label="Volver">${icon('back')}</button><a class="chat-head" href="/p/${p.id}">${portrait(p, 44)}<span><b>${esc(p.firstName)}</b><span class="small">Ver su perfil</span></span></a></header>`;
-  return { title: p.displayName, header: head, body, tabs: false, footer: composer(`p.${p.id}`, null, p.id), mainClass: 'with-action' };
+    <div class="chat"><div class="meet">${portrait(p, 88)}
+      <p class="small muted">${esc(p.areas.map((a) => a.name).slice(0, 2).join(' · '))} · <b class="num" style="color:var(--tinta)">${money(p.rateCents)}</b> la hora${st.avg ? ` · ★ ${(Math.round(st.avg * 10) / 10).toFixed(1).replace('.', ',')} (${st.reviewCount})` : ''}</p>
+      <h2>¿Qué te gustaría preguntarle a ${esc(p.firstName)}?</h2>
+      <p class="muted">${recovered ? 'Tu mensaje sigue aquí. Pulsa «Enviar» cuando quieras.' : 'Cuéntale qué necesitas en casa y resuelve cualquier duda antes de reservar.'}</p></div>
+      ${gen ? `<div class="gen-card" id="genCard" data-t="${esc(gen)}"><p class="gen-k">Te proponemos este mensaje</p><p class="gen-text">${esc(gen)}</p>
+        <div class="gen-btns"><button type="button" class="btn primary sm" data-act="genUse">Usar este mensaje</button><button type="button" class="btn secondary sm" data-act="genEdit">Editar mensaje</button><button type="button" class="btn ghost sm" data-act="genOwn">Escribir el mío</button></div>
+        <p class="xs muted">Lo hemos preparado con tu búsqueda. No se envía nada hasta que pulses «Enviar».</p></div>` : ''}
+      <p class="xs muted center" style="margin-top:12px">Por seguridad, no compartas teléfono ni dirección hasta tener una visita confirmada.</p></div>`;
+  const head = `<header class="appbar"><button class="icon-btn" data-act="back" data-fallback="/p/${p.id}" aria-label="Volver">${icon('back')}</button><a class="chat-head" href="/p/${p.id}">${portrait(p, 40)}<span><b>${esc(p.firstName)}</b><span class="small">Ver perfil</span></span></a><button class="icon-btn" data-act="chatMenu" aria-label="Más opciones">${icon('more')}</button></header>`;
+  return { title: p.displayName, header: head, body, tabs: false, footer: composer(`p.${p.id}`, null, p.id, { suggest: !gen }), mainClass: 'with-action' };
 });
 route('/mensajes/:id', async ({ params, query }) => {
   const r = await api(`/conversations/${params.id}`);
   const c = r.conversation;
   const s = r.summary;
-  const pin = s ? `<div class="pinned"><b>${esc(s.tasks.map((t) => taskById(t)?.short).join(', '))}</b> · ${esc(s.zone || '')} · ${s.version.slots.length === 1 ? esc(fmtSlot(s.version.slots[0])) : `${s.version.slots.length} visitas · ${daysLabel([...new Set(s.version.slots.map((x) => weekday(x.date)))])} ${fmtTime(s.version.slots[0].start)}–${fmtTime(s.version.slots[0].start + s.version.slots[0].dur)}`} · <b class="num">${money(c.isClient ? s.version.totalCents : s.version.proTotalCents)}</b> · <a href="${c.isClient ? (s.status === 'aceptada' ? `/reservas/${s.id}` : `/solicitudes/${s.id}`) : `/profesional/solicitudes/${s.id}`}">${esc(statusText.request[s.status])}</a></div>` : '';
-  const msgs = r.messages.map((m) => msgHtml(m, r, c)).join('') + (pendingMsgs[c.id] || []).map((m) => `<div class="bubble mine" style="opacity:.75">${esc(m.text)}<div class="meta">No enviado · <button class="link-btn" style="color:#fff;min-height:32px;padding:0" data-act="retryMsg" data-conv="${c.id}" data-id="${m.clientMsgId}">Reintentar</button></div></div>`).join('');
+  // Fila compacta con la reserva o propuesta vigente: «Viernes 25 · 10:00–13:00 · 47,25 €». Se toca para verla.
+  const pin = s ? (() => {
+    const sl = s.version.slots;
+    const h = `${fmtTime(sl[0].start)}–${fmtTime(sl[0].start + sl[0].dur)}`;
+    const when = sl.length === 1 ? `${cap(dayNameByIdx(weekday(sl[0].date)))} ${Number(sl[0].date.slice(8))}` : `${daysLabel([...new Set(sl.map((x) => weekday(x.date)))])} · ${sl.length} visitas`;
+    const href = c.isClient ? (s.status === 'aceptada' ? `/reservas/${s.id}` : `/solicitudes/${s.id}`) : `/profesional/solicitudes/${s.id}`;
+    return `<a class="pinned" href="${href}"><span class="pin-t"><b>${esc(`${when} · ${h} · ${money(c.isClient ? s.version.totalCents : s.version.proTotalCents)}`)}</b><span>${esc(statusText.request[s.status])}${c.isClient ? '' : ' · lo que recibirás'}</span></span>${icon('chev', 'sm')}</a>`;
+  })() : '';
+  const list = r.messages;
+  const near = (a, b) => a && b && a.kind !== 'system' && b.kind !== 'system' && a.kind !== 'proposal' && b.kind !== 'proposal' && a.mine === b.mine && Math.abs(b.at - a.at) < 5 * 60000;
+  const lastMine = [...list].reverse().find((m) => m.mine && m.kind !== 'system')?.id;
+  const msgs = list.map((m, i) => msgHtml(m, r, c, { cont: near(list[i - 1], m), meta: !near(m, list[i + 1]), sent: m.id === lastMine })).join('') + (pendingMsgs[c.id] || []).map((m) => `<div class="bubble mine" style="opacity:.75">${esc(m.text)}<div class="meta">No enviado · <button class="link-btn" style="color:#fff;min-height:32px;padding:0" data-act="retryMsg" data-conv="${c.id}" data-id="${m.clientMsgId}">Reintentar</button></div></div>`).join('');
   const recovered = store.get(`ch.draft.c.${c.id}`);
   const saved = query.propuesta && store.sget('ch.booking');
-  const body = `<div data-pname="${esc(c.title)}"></div>${pin}<div class="chat" id="chatList" aria-live="polite">${msgs || `<p class="sys">Sin mensajes. Pregunta lo que necesites antes de reservar.</p>`}${recovered ? '<p class="sys">Tu mensaje sigue en el cuadro de texto. Pulsa «Enviar» para mandarlo.</p>' : ''}
+  const body = `<div data-pname="${esc(c.title)}"></div>${pin}<div class="chat" id="chatList" aria-live="polite">${msgs || `<p class="sys">Todavía no os habéis escrito. Pregunta lo que necesites antes de reservar.</p>`}${recovered ? '<p class="sys">Tu mensaje sigue en el cuadro de texto. Pulsa «Enviar» para mandarlo.</p>' : ''}
     ${saved ? `<div class="card" style="margin-top:8px"><p class="bold">Propuesta guardada</p><p class="small">${expandSpec(saved.spec).length} ${expandSpec(saved.spec).length === 1 ? 'visita' : 'visitas'}. No se envía hasta que lo pidas.</p><button class="btn primary sm" style="margin-top:8px" data-act="sendSavedProposal" data-conv="${c.id}">Enviar como propuesta</button></div>` : ''}
     ${c.blocked ? `<p class="sys">Conversación bloqueada${c.blockedByMe ? ' por ti. <button class="link-btn" data-act="unblock" data-conv="' + c.id + '">Desbloquear</button>' : ''}</p>` : ''}</div>`;
   const who = c.isClient ? r.profile : { firstName: c.firstName, lastInitial: '', hue: c.hue };
-  const head = `<header class="appbar"><button class="icon-btn" data-act="back" data-fallback="/mensajes" aria-label="Volver">${icon('back')}</button>${c.isClient ? `<a class="chat-head" href="/p/${c.profileId}">${portrait(who, 44)}<span><b>${esc(who.firstName)}</b><span class="small">Ver su perfil</span></span></a>` : `<span class="chat-head">${avatar(c, 44)}<span><b>${esc(c.title)}</b><span class="small">Cliente</span></span></span>`}<button class="icon-btn" data-act="chatMenu" data-conv="${c.id}" aria-label="Más opciones">${icon('more')}</button></header>`;
+  const head = `<header class="appbar"><button class="icon-btn" data-act="back" data-fallback="/mensajes" aria-label="Volver">${icon('back')}</button>${c.isClient ? `<a class="chat-head" href="/p/${c.profileId}">${portrait(who, 40)}<span><b>${esc(who.firstName)}</b><span class="small">Ver perfil</span></span></a>` : `<span class="chat-head">${avatar(c, 44)}<span><b>${esc(c.title)}</b><span class="small">Cliente</span></span></span>`}<button class="icon-btn" data-act="chatMenu" data-conv="${c.id}" aria-label="Más opciones">${icon('more')}</button></header>`;
   const open = s && ['enviada', 'contrapropuesta'].includes(s.status);
   const cta = `<div class="chat-cta"><button class="btn ${open ? 'secondary' : 'primary'}" data-act="proposeVisit" data-conv="${c.id}" data-profile="${c.profileId}" data-name="${esc(who.firstName)}" data-client="${c.isClient ? 1 : ''}">${icon('calendar', 'sm')} ${open ? 'Cambiar la solicitud' : c.isClient ? `Contratar a ${esc(who.firstName)}` : 'Proponer una visita'}</button></div>`;
-  return { title: c.title, header: head, body, tabs: false, footer: c.blocked ? '' : composer(`c.${c.id}`, c.id, null, { pro: !c.isClient, cta }), mainClass: 'with-action', noFocus: true, mount: () => {
+  return { title: c.title, header: head, body, tabs: false, footer: c.blocked ? '' : composer(`c.${c.id}`, c.id, null, { pro: !c.isClient, cta, suggest: !r.messages.length }), mainClass: 'with-action', noFocus: true, mount: () => {
     window.scrollTo(0, document.body.scrollHeight);
     const n = r.messages.length;
     const iv = setInterval(async () => {
@@ -201,25 +236,37 @@ route('/mensajes/:id', async ({ params, query }) => {
     }, 4000);
   } };
 });
-function msgHtml(m, r, c) {
+function msgHtml(m, r, c, { cont = false, meta = true, sent = false } = {}) {
   if (m.kind === 'system') return `<p class="sys">${esc(m.text)}</p>`;
   if (m.kind === 'proposal') {
     const req = r.requests[m.requestId];
     if (!req) return '';
-    const isLatest = req.versions.length && m.text.startsWith('Nueva propuesta') ? true : true;
     const v = req.version;
     const prev = req.previous;
     const canAnswer = ['enviada', 'contrapropuesta'].includes(req.status) && req.pendingWith === (c.isClient ? 'client' : 'pro');
     const amount = c.isClient ? v.totalCents : v.proTotalCents;
     const prevAmount = prev ? (c.isClient ? prev.totalCents : prev.proTotalCents) : null;
-    return `<div class="card" style="align-self:${m.mine ? 'flex-end' : 'flex-start'};max-width:92%;border:2px solid var(--petalo)"><p class="xs muted bold">${m.mine ? 'Tu propuesta' : 'Propuesta'} · v${req.version.v} · ${esc(statusText.request[req.status])}</p>
-      <p class="bold" style="margin-top:4px">${v.slots.length === 1 ? esc(fmtSlot(v.slots[0])) : `${v.slots.length} visitas`}</p><p class="small">${esc(req.tasks.map((t) => taskById(t)?.name).join(', '))}</p>
-      <p class="num" style="margin-top:4px">${prevAmount != null && prevAmount !== amount ? `<s class="muted">${money(prevAmount)}</s> → ` : ''}<b style="font-size:18px">${money(amount)}</b>${c.isClient ? '' : ' <span class="small muted">que recibirás</span>'}</p>
-      ${canAnswer ? `<div class="stack" style="margin-top:8px"><a class="btn primary sm block" href="${c.isClient ? `/solicitudes/${req.id}` : `/profesional/solicitudes/${req.id}`}">${c.isClient ? 'Aceptar propuesta' : 'Revisar y aceptar'}</a><a class="btn secondary sm block" href="${c.isClient ? `/solicitudes/${req.id}?cambiar=1` : `/profesional/solicitudes/${req.id}?cambiar=1`}">Proponer otro horario</a><button class="btn ghost sm block" data-act="rejectReq" data-id="${req.id}">Rechazar</button></div>` : `<a class="small" href="${c.isClient ? (req.status === 'aceptada' ? `/reservas/${req.id}` : `/solicitudes/${req.id}`) : `/profesional/solicitudes/${req.id}`}">Ver detalle</a>`}
-      <p class="xs muted" style="margin-top:6px">Un mensaje como «Perfecto» no confirma ni cobra nada: usa los botones.</p></div>`;
+    const author = m.mine ? 'Tu propuesta' : `Propuesta de ${c.isClient ? (r.profile?.firstName || c.title) : c.title}`;
+    const sl = v.slots;
+    const when = sl.length === 1 ? `${cap(fmtDateLong(sl[0].date))} · ${fmtTime(sl[0].start)}–${fmtTime(sl[0].start + sl[0].dur)}` : `${sl.length} visitas · ${daysLabel([...new Set(sl.map((x) => weekday(x.date)))])} · ${fmtTime(sl[0].start)}–${fmtTime(sl[0].start + sl[0].dur)}`;
+    let rows = '';
+    if (c.isClient) {
+      const sum = (k) => sl.reduce((a, x) => a + (x.breakdown?.[k] || 0), 0);
+      const serv = sum('service'), gest = sum('fee') + sum('feeTax'), desc = sum('discount');
+      if (serv && serv + gest - desc === v.totalCents) rows = `<div class="prop-row"><span>Servicio</span><span class="num">${money(serv)}</span></div><div class="prop-row"><span>Gestión</span><span class="num">${money(gest)}</span></div>${desc ? `<div class="prop-row"><span>Descuento</span><span class="num">−${money(desc)}</span></div>` : ''}`;
+    }
+    const total = `<div class="prop-row total"><span>${c.isClient ? 'Total' : 'Recibirás'}</span><span class="num">${prevAmount != null && prevAmount !== amount ? `<s class="muted">${money(prevAmount)}</s> ` : ''}${money(amount)}</span></div>`;
+    const reqHref = c.isClient ? `/solicitudes/${req.id}` : `/profesional/solicitudes/${req.id}`;
+    return `<div class="prop-card ${m.mine ? 'mine' : ''}"><p class="prop-k">${esc(author)}</p>
+      <p class="prop-when">${esc(when)}</p><p class="small muted">${esc(cap(tasksPhrase(req.tasks)))}</p>
+      <div class="prop-rows">${rows}${total}</div>
+      <p class="xs muted">${esc(statusText.request[req.status])}${req.version.v > 1 ? ` · versión ${req.version.v}` : ''}</p>
+      ${canAnswer ? `<div class="prop-btns"><a class="btn primary sm block" href="${reqHref}">${c.isClient ? 'Revisar y reservar' : 'Revisar y aceptar'}</a><a class="btn secondary sm block" href="${reqHref}?cambiar=1">Proponer un cambio</a><button class="btn ghost sm block" data-act="rejectReq" data-id="${req.id}">Rechazar</button></div>` : `<a class="small" href="${c.isClient && req.status === 'aceptada' ? `/reservas/${req.id}` : reqHref}">Ver detalle</a>`}
+      <p class="xs muted">Escribir «perfecto» en el chat no reserva ni cobra nada: usa los botones.</p></div>`;
   }
-  if (m.kind === 'image') return `<div class="bubble photo ${m.mine ? 'mine' : 'theirs'}"><button class="ph" data-act="viewPhoto" aria-label="Ver la foto en grande"><img src="${esc(m.image)}" alt="Foto enviada"/></button>${m.text ? esc(m.text) : ''}<div class="meta">${fmtTime(localParts(m.at).min)}${m.mine ? ' · Enviada' : ''}</div></div>`;
-  return `<div class="bubble ${m.mine ? 'mine' : 'theirs'}">${esc(m.text)}<div class="meta">${fmtTime(localParts(m.at).min)}${m.mine ? ' · Enviado' : ''}</div></div>`;
+  const t = meta ? `<div class="meta">${fmtTime(localParts(m.at).min)}${sent ? ' · Enviado' : ''}</div>` : '';
+  if (m.kind === 'image') return `<div class="bubble photo ${m.mine ? 'mine' : 'theirs'} ${cont ? 'cont' : ''}"><button class="ph" data-act="viewPhoto" aria-label="Ver la foto en grande"><img src="${esc(m.image)}" alt="Foto enviada"/></button>${m.text ? esc(m.text) : ''}${t}</div>`;
+  return `<div class="bubble ${m.mine ? 'mine' : 'theirs'} ${cont ? 'cont' : ''} ${meta ? '' : 'mid'}">${esc(m.text)}${t}</div>`;
 }
 act('chatMenu', (el) => {
   const conv = el.dataset.conv;
@@ -228,7 +275,7 @@ act('chatMenu', (el) => {
     <button class="option" data-x="file"><span class="ic">${icon('file')}</span><span><b>Compartir un archivo</b><br><span class="small muted">Antes de compartir, te explicamos quién podrá verlo.</span></span></button>
     ${conv ? `<button class="option" data-x="report"><span class="ic">${icon('flag')}</span><span><b>Denunciar</b></span></button><button class="option" data-x="block"><span class="ic">${icon('ban')}</span><span><b>Bloquear</b><br><span class="small muted">No podréis escribiros. Las reservas confirmadas se mantienen.</span></span></button>` : ''}
     <a class="option" href="/ayuda/nueva"><span class="ic">${icon('help')}</span><span><b>Contactar con soporte</b></span></a>`, { label: 'Opciones de la conversación' });
-  p.el.querySelector('[data-x="proposal"]')?.addEventListener('click', () => { p.close(); proposalPanel(conv); });
+  p.el.querySelector('[data-x="proposal"]')?.addEventListener('click', () => { p.close(); document.querySelector('[data-act="proposeVisit"]')?.click(); });
   p.el.querySelector('[data-x="file"]').addEventListener('click', () => { p.close(); panel(`<h2>Compartir archivos</h2><p>En el chat solo os veis vosotras dos y, si abres una incidencia, el equipo de soporte. Para proteger tu casa, en esta versión no se envían archivos por el chat.</p><p class="small muted" style="margin-top:8px">Si necesitas aportar un documento por un problema, hazlo desde Ayuda: allí solo lo verá soporte.</p><a class="btn secondary block" href="/ayuda/nueva" style="margin-top:12px">Ir a Ayuda</a><button class="btn ghost block" data-close>Cerrar</button>`, { label: 'Archivos' }); });
   p.el.querySelector('[data-x="report"]')?.addEventListener('click', async () => { const reason = await askText('¿Qué ha ocurrido? (lo verá soporte)'); if (reason == null) return; const r = await api(`/conversations/${conv}/report`, { method: 'POST', body: { reason } }); p.close(); toast(r.message); });
   p.el.querySelector('[data-x="block"]')?.addEventListener('click', async () => { if (!await confirmDlg('¿Bloquear esta conversación?')) return; await api(`/conversations/${conv}/block`, { method: 'POST' }); p.close(); rerender(); });
@@ -245,6 +292,13 @@ async function proposalPanel(conv, profileId, name, isClient) {
     days: new Set(d.freq === 'weekly' ? d.weekly.days : []), wStart: d.freq === 'weekly' ? d.weekly.start : null, startDate: weekStarts[0], period: d.freq === 'weekly' ? (d.weekly.continuous ? 'cont' : String(Math.min(d.weekly.weeks, 12))) : '12' };
   if (!PERIODS_W.some(([v]) => v === sel.period)) sel.period = '12';
   Object.assign(sel, { priceMode: 'rate', rate: '', fixed: '', supp: '', prev: '' });
+  // Solo se proponen tareas que esta persona ofrece; lo demás se pregunta por chat.
+  let offers = null;
+  try { offers = (await api(`/profiles/${profileId}`)).profile.offers || null; } catch {}
+  const taskList = TASKS.filter((t) => (offers ? offers.includes(t.id) : t.search));
+  const dropped = offers ? [...sel.tasks].filter((t) => !offers.includes(t)) : [];
+  dropped.forEach((t) => sel.tasks.delete(t));
+  if (!sel.tasks.size && taskList[0]) sel.tasks.add(taskList[0].id);
   let av = null;
   const load = async () => { try { av = await api(`/profiles/${profileId}/availability?dur=${sel.dur}&days=120`); } catch (e) { av = { days: {}, error: e.message }; } if (sel.dur < (av.minDur || 60)) sel.dur = av.minDur; };
   await load();
@@ -277,7 +331,7 @@ async function proposalPanel(conv, profileId, name, isClient) {
       const plan = weeklyPlan();
       ready = plan && plan.ok > 0 && sel.tasks.size;
       body = `<p class="lbl bold" style="margin-top:12px">¿Qué días?</p><div class="wd" role="group" aria-label="Días de la semana">${[1, 2, 3, 4, 5, 6, 7].map((n) => { const can = wdStarts(n).size > 0; return `<button type="button" class="${sel.days.has(n) ? 'on' : ''}" aria-pressed="${sel.days.has(n)}" aria-label="${dayNameByIdx(n)}${can ? '' : ': no trabaja'}" data-k="wd" data-v="${n}" ${can ? '' : 'disabled'}>${DAY_INITIALS[n - 1]}</button>`; }).join('')}</div>
-        <p class="xs muted" style="margin-top:4px">Los días apagados son los que ${esc(name)} no trabaja.</p>
+        <p class="xs muted" style="margin-top:4px">${isClient ? `Los días apagados son los que ${esc(name)} no trabaja.` : 'Los días apagados son los que no trabajas.'}</p>
         ${sel.days.size ? `<label class="field"><span class="lbl">Hora de llegada</span><select class="input big" data-k2="wstart">${sel.wStart == null ? `<option value="">${hours.length ? 'Elige la hora' : 'No hay una hora libre común: prueba con otros días'}</option>` : ''}${hours.map((t) => `<option value="${t}" ${sel.wStart === t ? 'selected' : ''}>${fmtTime(t)} a ${fmtTime(t + sel.dur)}</option>`).join('')}</select></label>` : ''}
         <div class="row" style="gap:8px"><label class="field grow"><span class="lbl">Empieza</span><select class="input big" data-k2="wfrom">${weekStarts.map((m, k) => `<option value="${m}" ${sel.startDate === m ? 'selected' : ''}>${k === 0 ? 'Esta semana' : k === 1 ? 'La semana que viene' : `Semana del ${parseDate(m).d} ${esc(monthName(parseDate(m).m).slice(0, 3))}`}</option>`).join('')}</select></label>
         <label class="field grow"><span class="lbl">Durante</span><select class="input big" data-k2="period">${PERIODS_W.map(([v, l]) => `<option value="${v}" ${sel.period === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
@@ -285,14 +339,14 @@ async function proposalPanel(conv, profileId, name, isClient) {
         const perWeek = price1 * sel.days.size;
         summary = `<p class="bold">${esc(daysLabel([...sel.days].sort()))} · ${fmtTime(sel.wStart)} a ${fmtTime(sel.wStart + sel.dur)}</p>
           <p>${sel.period === 'cont' ? `Primeras ${plan.slots.length} visitas (se renueva cada 4 semanas)` : `${plan.slots.length} visitas`}${price1 ? ` · unos <b class="num">${money(perWeek)}</b> por semana` : ''}</p>
-          ${plan.busy.length ? `<p class="small" style="margin-top:4px">${icon('alert', 'sm')} ${esc(name)} puede ${plan.ok} de ${plan.slots.length}. Quitamos ${plan.busy.length === 1 ? 'el' : 'los'} ${plan.busy.map((x) => `${parseDate(x).d} ${monthName(parseDate(x).m).slice(0, 3)}`).join(', ')} porque ya está ocupada.</p>` : `<p class="small badge-ok">${icon('check', 'sm')} Puede venir todas las semanas</p>`}`;
+          ${plan.busy.length ? `<p class="small" style="margin-top:4px">${icon('alert', 'sm')} ${isClient ? `${esc(name)} puede` : 'Puedes'} ${plan.ok} de ${plan.slots.length}. Quitamos ${plan.busy.length === 1 ? 'el' : 'los'} ${plan.busy.map((x) => `${parseDate(x).d} ${monthName(parseDate(x).m).slice(0, 3)}`).join(', ')} porque ${isClient ? 'ya está ocupada' : 'ya tienes otra visita'}.</p>` : `<p class="small badge-ok">${icon('check', 'sm')} ${isClient ? 'Puede venir' : 'Puedes ir'} todas las semanas</p>`}`;
       }
     }
     return `<div class="grab" aria-hidden="true"></div><h2>${isClient ? `Contratar a ${esc(name)}` : 'Proponer visitas'}</h2>
     <div class="seg2" role="group" aria-label="Frecuencia" style="margin-top:12px"><button type="button" class="${sel.mode === 'once' ? 'on' : ''}" aria-pressed="${sel.mode === 'once'}" data-k="mode" data-v="once">Un día</button><button type="button" class="${sel.mode === 'weekly' ? 'on' : ''}" aria-pressed="${sel.mode === 'weekly'}" data-k="mode" data-v="weekly">Cada semana</button></div>
     <div class="stepper sm" role="group" aria-label="Horas por visita"><span class="lbl">Horas por visita</span><button type="button" class="pick" data-k="dur" data-v="-30" ${sel.dur <= (av.minDur || 60) ? 'disabled' : ''} aria-label="Menos tiempo">${icon('minus')}</button><b class="num">${durLabel(sel.dur)}</b><button type="button" class="pick" data-k="dur" data-v="30" ${sel.dur >= 480 ? 'disabled' : ''} aria-label="Más tiempo">${icon('plus')}</button></div>
     ${body}
-    <h3 class="ask-h">¿Qué hay que hacer?</h3><div class="row wrap">${TASKS.map((t) => `<button type="button" class="pick ${sel.tasks.has(t.id) ? 'on' : ''}" aria-pressed="${sel.tasks.has(t.id)}" data-k="task" data-v="${t.id}">${esc(t.short)}</button>`).join('')}</div>
+    <h3 class="ask-h">¿Con qué ${isClient ? 'necesitas ayuda' : 'vas a ayudar'}?</h3>${dropped.length ? `<p class="small muted">${esc(isClient ? `${name} no ofrece ${tasksPhrase(dropped)}: pregúntaselo por chat.` : `No ofreces ${tasksPhrase(dropped)}.`)}</p>` : ''}<div class="row wrap">${taskList.map((t) => `<button type="button" class="pick ${sel.tasks.has(t.id) ? 'on' : ''}" aria-pressed="${sel.tasks.has(t.id)}" data-k="task" data-v="${t.id}">${esc(t.short)}</button>`).join('')}</div>
     ${!isClient ? `<h3 class="ask-h">Precio</h3><div class="seg2" role="group" aria-label="Tipo de precio"><button type="button" class="${sel.priceMode === 'rate' ? 'on' : ''}" aria-pressed="${sel.priceMode === 'rate'}" data-k="pmode" data-v="rate">Por horas</button><button type="button" class="${sel.priceMode === 'fixed' ? 'on' : ''}" aria-pressed="${sel.priceMode === 'fixed'}" data-k="pmode" data-v="fixed">Precio cerrado</button></div>
       <div class="row wrap" style="gap:8px">${sel.priceMode === 'rate' ? `<label class="field" style="width:150px"><span class="lbl small">€/hora (vacío = tu tarifa${av.rateCents ? ` ${money(av.rateCents)}` : ''})</span><input class="input num" inputmode="decimal" data-k2="rate" value="${esc(sel.rate)}"/></label>` : `<label class="field" style="width:150px"><span class="lbl small">Precio cerrado por visita €</span><input class="input num" inputmode="decimal" data-k2="fixed" value="${esc(sel.fixed)}"/></label>`}<label class="field" style="width:150px"><span class="lbl small">Suplemento € (productos, etc.)</span><input class="input num" inputmode="decimal" data-k2="supp" value="${esc(sel.supp)}"/></label></div>
       ${ready ? `<button type="button" class="btn soft sm" data-k="preview" style="margin-top:8px">Ver importes antes de enviar</button>` : ''}${sel.prev}

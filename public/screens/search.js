@@ -1,7 +1,7 @@
 // Pantallas de quien busca ayuda: búsqueda, resultados, mapa, perfil.
 import { route, act, api, navigate, rerender, render, S, store, esc, icon, logo, avatar, portrait, stars, money, toast, panel, announce, brushUnder, nowMs, goBack, saveFavs, busy, ApiError, errorBlock, loc, photoSrc } from '../core.js';
 import { CONFIG } from '../shared/config.js';
-import { ZONES, zoneById, zoneLabel, findZones, findPlaces, placeOf, TASKS, taskById, PRIORITIES, LANGUAGES, distanceKm } from '../shared/catalog.js';
+import { ZONES, zoneById, zoneLabel, findZones, findPlaces, placeOf, TASKS, taskById, tasksText, tasksPhrase, PRIORITIES, LANGUAGES, distanceKm } from '../shared/catalog.js';
 import { expandSpec, allDatesOfSpec, isFlexible } from '../shared/schedule.js';
 import { horas as horasTexto, plural, personas, resumenSemanal } from '../shared/textos.js';
 import { fmtTime, parseTime, fmtSlot, fmtDayNum, durLabel, durShort, daysLabel, DAY_INITIALS, addDays, weekday, localParts, parseDate, monthName, isHoliday, fmtDateLong, fmtDateShort, cap, dayShortByIdx, dayNameByIdx, mondayOf, nextMonday, localToMs } from '../shared/time.js';
@@ -45,7 +45,7 @@ export function whenIssue(d) {
     if (!ds.length || !tm) return null;
     if (tm.window) {
       const len = tm.window.to - tm.window.from;
-      if (len < dur) return { code: 'window', len, dur, from: tm.window.from, to: tm.window.to, text: `Has elegido ${horasTxt(dur)} de limpieza, pero entre las ${fmtTime(tm.window.from)} y las ${fmtTime(tm.window.to)} solo ${len === 60 ? 'hay 1 hora' : `hay ${horasTxt(len)}`}.` };
+      if (len < dur) return { code: 'window', len, dur, from: tm.window.from, to: tm.window.to, text: `Has elegido ${horasTxt(dur)} de ayuda, pero entre las ${fmtTime(tm.window.from)} y las ${fmtTime(tm.window.to)} solo ${len === 60 ? 'hay 1 hora' : `hay ${horasTxt(len)}`}.` };
     } else if (tm.start + dur > 22 * 60) return { code: 'late', text: `Empezando a las ${fmtTime(tm.start)}, ${horasTxt(dur)} terminarían después de las 22:00.` };
     const t = todayStr();
     if (ds.length === 1 && ds[0] === t) {
@@ -56,9 +56,10 @@ export function whenIssue(d) {
   }
   if (fu === 'weekly' || fu === 'biweekly') {
     const w = d.weekly;
-    if (w.timeMode === 'flex' && w.window) {
-      const len = w.window.to - w.window.from;
-      if (len < w.dur) return { code: 'window', len, dur: w.dur, from: w.window.from, to: w.window.to, scope: 'weekly', text: `Has elegido ${horasTxt(w.dur)} de limpieza, pero entre las ${fmtTime(w.window.from)} y las ${fmtTime(w.window.to)} solo ${len === 60 ? 'hay 1 hora' : `hay ${horasTxt(len)}`}.` };
+    const win = w.timeMode === 'flex' ? w.window : FRANJAS[w.timeMode] && w.timeMode !== 'proponer' ? FRANJAS[w.timeMode] : null;
+    if (win) {
+      const len = win.to - win.from;
+      if (len < w.dur) return { code: 'window', len, dur: w.dur, from: win.from, to: win.to, scope: 'weekly', text: `Has elegido ${horasTxt(w.dur)} de ayuda, pero entre las ${fmtTime(win.from)} y las ${fmtTime(win.to)} solo ${len === 60 ? 'hay 1 hora' : `hay ${horasTxt(len)}`}.` };
     }
   }
   return null;
@@ -98,7 +99,7 @@ export function specOf(d) {
     const s = { type: 'weekly', startDate: w.startDate, weeks: w.continuous ? CONFIG.booking.renewBlockWeeks : w.weeks, days: w.days, start: w.start, dur: w.dur, perDay: w.custom ? w.perDay : {}, removed: w.removed, interval: w.interval, continuous: w.continuous };
     if (w.anyOf > 0 && w.anyOf < w.days.length) s.anyOf = w.anyOf;
     if (w.timeMode === 'flex' && w.window) s.window = { ...w.window };
-    if (w.timeMode === 'proponer') s.window = { ...FRANJAS.proponer };
+    if (w.timeMode === 'proponer' || w.timeMode === 'manana' || w.timeMode === 'tarde') s.window = { ...FRANJAS[w.timeMode] };
     if (s.window) { s.start = s.window.from; s.perDay = {}; }
     return s;
   }
@@ -293,7 +294,6 @@ route('/buscar/tareas', ({ query }) => {
       <details style="margin-top:6px"><summary class="small bold" style="cursor:pointer;min-height:32px;color:var(--frambuesa)">Qué incluye</summary><ul class="small" style="margin:6px 0;padding-left:20px">${t.includes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul><p class="small muted">No incluye: ${esc(t.excludes.join('; '))}.</p></details></div>`;
     }).join('')}</div>
     <div class="section"><h2 class="h3">¿Qué es lo más importante para ti?</h2><p class="muted small">Elige hasta tres, en orden. Lo verá la persona antes de aceptar.</p>
-      ${dur <= 60 ? `<button class="chip" style="margin-top:8px" data-act="quickPrio">Baño y, si da tiempo, cocina</button>` : ''}
       <div class="row wrap" style="margin-top:10px">${PRIORITIES.map((p) => { const i = d.priorities.indexOf(p); return `<button class="chip ${i >= 0 ? 'ok' : 'line'}" data-act="togglePrio" data-p="${p}" aria-pressed="${i >= 0}">${i >= 0 ? `${i + 1}. ` : ''}${esc(p)}</button>`; }).join('')}</div>
       ${d.priorities.length > 1 ? `<ol class="card flat" style="margin-top:12px;padding:8px 16px 8px 36px">${d.priorities.map((p, i) => `<li class="row between"><span>${esc(p)}</span><span><button class="icon-btn" data-act="movePrio" data-i="${i}" data-dir="-1" aria-label="Subir ${esc(p)}" ${i === 0 ? 'disabled' : ''}>↑</button><button class="icon-btn" data-act="movePrio" data-i="${i}" data-dir="1" aria-label="Bajar ${esc(p)}" ${i === d.priorities.length - 1 ? 'disabled' : ''}>↓</button></span></li>`).join('')}</ol>` : ''}
     </div>
@@ -316,7 +316,6 @@ function suggestedDuration(d) {
 }
 act('toggleTask', (el) => { const d = draft(); const id = el.dataset.id; d.tasks = d.tasks.includes(id) ? d.tasks.filter((x) => x !== id) : [...d.tasks, id]; if (!d.tasks.length) { d.tasks = [id]; toast('Elige al menos una tarea'); } saveDraft(d); clearSearchCache(); rerender(); });
 act('togglePrio', (el) => { const d = draft(); const p = el.dataset.p; if (d.priorities.includes(p)) d.priorities = d.priorities.filter((x) => x !== p); else if (d.priorities.length < 3) d.priorities.push(p); else toast('Puedes elegir hasta tres prioridades'); saveDraft(d); rerender(); });
-act('quickPrio', () => { const d = draft(); d.priorities = ['Baño', 'Cocina']; saveDraft(d); rerender(); announce('Prioridades: baño y, si da tiempo, cocina'); });
 act('movePrio', (el) => { const d = draft(); const i = Number(el.dataset.i), j = i + Number(el.dataset.dir); [d.priorities[i], d.priorities[j]] = [d.priorities[j], d.priorities[i]]; saveDraft(d); rerender(); });
 act('detail', (el) => { const d = draft(); d.details[el.name] = el.value; saveDraft(d); rerender(); });
 act('baths', (el) => { const d = draft(); d.details.baths = Math.max(1, Math.min(5, d.details.baths + Number(el.dataset.d))); saveDraft(d); rerender(); });
@@ -328,7 +327,7 @@ route('/buscar/frecuencia', ({ query }) => {
   const d = draft();
   const opt = (id, ic, t, ex) => `<button class="option" data-act="setFreq" data-v="${id}" aria-pressed="${d.freq === id}"><span class="ic">${icon(ic)}</span><span><b>${t}</b><br><span class="small muted">${ex}</span></span></button>`;
   const body = `<div class="pad section" role="group" aria-label="Frecuencia">
-    ${opt('once', 'calendar', 'Una vez', '«El viernes necesito una hora para dejar el baño listo.»')}
+    ${opt('once', 'calendar', 'Una vez', '«El viernes necesito ayuda un par de horas.»')}
     ${opt('weekly', 'bookings', 'Cada semana', '«Martes y jueves de 10:00 a 12:00 con la misma persona.»')}
     ${d.freq === 'weekly' ? `<div class="card flat" style="margin-top:8px"><p class="bold" id="dl">¿Qué días?</p><div class="days" role="group" aria-labelledby="dl" style="margin-top:8px">${DAY_INITIALS.map((l, i) => `<button class="day-btn" data-act="toggleDay" data-d="${i + 1}" aria-pressed="${d.weekly.days.includes(i + 1)}" aria-label="${cap(dayNameByIdx(i + 1))}">${l}</button>`).join('')}</div>
       <div class="row wrap" style="margin-top:12px"><button class="chip line" data-act="weekdays">De lunes a viernes</button><label class="check" style="min-height:40px;padding:0"><input type="checkbox" data-change="biweekly" ${d.weekly.interval === 2 ? 'checked' : ''}/> Cada dos semanas</label></div></div>` : ''}
@@ -457,6 +456,12 @@ act('toggleRemoved', (el) => { const d = draft(); const dt = el.dataset.date; d.
 act('setFlex', (el) => { const d = draft(); d.flexMin = Number(el.dataset.v); saveDraft(d); clearSearchCache(); rerender(); });
 
 // ───────── 06 · Resultados ─────────
+// «Limpieza, colada y plancha»: primero lo que has pedido; nunca se da por hecho lo que no ofrece.
+function offersText(c, d) {
+  const want = (d?.tasks || []).filter((t) => c.offers.includes(t));
+  const rest = c.offers.filter((t) => !want.includes(t) && taskById(t)?.search !== false);
+  return tasksText([...want, ...rest]);
+}
 export function proCard(c, d, { compact = false } = {}) {
   const fav = S.favs.has(c.id);
   const cov = c.coverage;
@@ -465,14 +470,14 @@ export function proCard(c, d, { compact = false } = {}) {
   let fit = '';
   if (cov) {
     const one = n === 1 && c.per?.[0];
-    if (cov.ok === cov.total) fit = `<span class="badge-ok">${icon('check', 'sm')} ${one ? `Puede ${d && specOf(d).dates ? `el ${fmtDayNum(one.date).toLowerCase()} ` : ''}de ${fmtTime(one.start)} a ${fmtTime(one.start + one.dur)}` : `Puede venir las ${n} fechas${c.spec?.anyOf === undefined && c.spec?.days && d?.weekly?.anyOf ? ` (${daysLabel(c.spec.days).toLowerCase()})` : ''}`}</span>`;
+    if (cov.ok === cov.total) fit = `<span class="badge-ok">${icon('check', 'sm')} ${one ? `Puede ${d && specOf(d).dates ? `el ${fmtDayNum(one.date).toLowerCase()} ` : ''}de ${fmtTime(one.start)} a ${fmtTime(one.start + one.dur)}` : `Disponible para tus ${n} fechas${c.spec?.anyOf === undefined && c.spec?.days && d?.weekly?.anyOf ? ` (${daysLabel(c.spec.days).toLowerCase()})` : ''}`}</span>`;
     else if (cov.ok + cov.flex === cov.total) fit = `<span class="badge-warn">${icon('clock', 'sm')} ${n} de ${n} si mueves la hora (${cov.flex} ${cov.flex === 1 ? 'fecha' : 'fechas'})</span>`;
     else fit = `<span class="badge-warn">${icon('alert', 'sm')} Puede ${cov.ok} de ${n} ${n === 1 ? 'fecha' : 'fechas'}</span>`;
   } else if (c.next) {
     fit = `<span>Próxima franja libre: ${fmtDayNum(c.next.date)} desde las ${fmtTime(c.next.start)}</span>`;
   } else fit = '<span class="muted">Sin huecos en las próximas tres semanas.</span>';
   const rate = `<span class="nowrap">${money(c.rateCents)}/h</span>`;
-  const price = cov
+  const price = d?.durMode === 'chat' ? `<b class="num">${money(c.rateCents)}</b> la hora · Las horas las acordáis por chat` : cov
     ? `<b class="num">${money(c.perVisitCents)}</b> por visita · ${n > 1 ? (d && d.freq === 'weekly' && d.weekly?.days?.length && !d.weekly.custom
       ? `<span class="num">${money(Math.round(c.perVisitCents * (d.weekly.anyOf > 0 && d.weekly.anyOf < d.weekly.days.length ? d.weekly.anyOf : d.weekly.days.length) / (d.weekly.interval || 1)))} ${d.weekly.interval === 2 ? 'cada dos semanas' : 'por semana'}</span>`
       : `<span class="num">${n} visitas · ${money(c.totalCents)}</span>`) : rate}`
@@ -486,6 +491,7 @@ export function proCard(c, d, { compact = false } = {}) {
       ${c.photos ? `<a class="vid" href="/p/${c.id}/fotos">${icon('image', 'sm')} ${c.photos + (c.photo ? 1 : 0)}&nbsp;fotos</a>` : ''}</div>
     <div class="line1"><h3 id="pc-${c.id}" class="name"><a href="${href}">${esc(c.displayName)}</a></h3>${rating}</div>
     <p class="meta">${esc([where, exp].filter(Boolean).join(' · '))}</p>
+    ${c.offers?.length ? `<p class="tasks small">${esc(offersText(c, d))}</p>` : ''}
     <div class="fit">${fit}</div>
     <p class="price">${price}</p>
     ${!compact && c.id !== 'ejemplo' ? `<a class="btn secondary sm block write" href="/mensajes/nuevo?p=${c.id}">${icon('chat', 'sm')} Escribir a ${esc(c.firstName)}</a>` : ''}
@@ -526,7 +532,7 @@ route('/resultados', async () => {
   const header = `${''}<div class="search-top"><div class="qbox"><button class="icon-btn back" data-act="back" data-fallback="/buscar" aria-label="Volver">${icon('back')}</button><button class="edit" data-act="editSearch" aria-label="Editar búsqueda: ${esc(capsuleText(d))}"><b>${esc(l1)}</b><span>${esc(l2)}</span></button></div><a class="round-btn" href="/resultados/filtros" aria-label="Filtros${nf ? ` (${nf} activos)` : ''}">${icon('filter')}${nf ? `<span class="dot">${nf}</span>` : ''}</a></div>`;
   const zn = zoneById(d.zoneId)?.name || '';
   const title = s.type === 'none' ? `${personas(r.total)} ${r.total === 1 ? 'trabaja' : 'trabajan'} en ${zn}` : r.total ? `${personas(r.total)} ${r.total === 1 ? 'tiene' : 'tienen'} libre tu horario` : '';
-  const sub = s.type === 'none' ? 'Mira su próxima franja libre o escríbeles para acordar el día.' : s.type === 'once' ? (s.dates || s.window ? 'Te enseñamos el hueco de cada persona dentro de lo que has elegido.' : `Para el ${fmtDateLong(s.date)}, de ${fmtTime(s.start)} a ${fmtTime(s.start + s.dur)}.`) : resumenSemanal(s).slice(0, 2).join(' ');
+  const sub = s.type === 'none' ? 'Sin fecha no hemos comprobado su disponibilidad. Mira su próxima franja libre o escríbeles para acordar el día.' : s.type === 'once' ? (s.dates || s.window ? 'Te enseñamos el hueco de cada persona dentro de lo que has elegido.' : `Para el ${fmtDateLong(s.date)}, de ${fmtTime(s.start)} a ${fmtTime(s.start + s.dur)}.`) : resumenSemanal(s).slice(0, 2).join(' ');
   const head = `<div class="res-head">${title ? `<h1 class="res-t" aria-live="polite">${esc(title)}</h1><p class="res-s">${esc(sub)}</p>` : ''}<div class="count-row"><p class="small muted">${title ? '' : esc(sub)}</p><button class="link-btn" data-act="openSort">Ordenar</button></div></div>`;
   let list = r.exact.map((c) => proCard(c, d)).join('');
   if (r.empty) list = emptyState(r, d);
@@ -540,11 +546,21 @@ route('/resultados', async () => {
   }
   const flex = r.flex.length ? `<section class="section"><h2 class="h3">Si puedes mover la hora (± ${d.flexMin} min)</h2><p class="small muted" style="margin:4px 0 12px">Llegan un poco antes o después, con la misma duración.</p>${r.flex.map((c) => proCard({ ...c, altQuery: altQueryFor(c) }, d)).join('')}</section>` : '';
   const partial = r.partial.length ? `<section class="section" aria-labelledby="alt-h"><a class="sect-link" id="alt-h" href="/resultados/alternativas">Si puedes cambiar la hora ${icon('chev', 'sm')}</a>
-    ${r.partial.slice(0, 3).map((c) => { const fx = c.per.find((x) => !x.ok && x.alt); const okN = c.per.filter((x) => x.ok).length; return `<div class="alt-row">${avatar(c, 56)}<div class="grow"><p class="bold"><a href="/p/${c.id}" style="text-decoration:none">${esc(c.displayName)}</a> · <span class="num">${money(c.rateCents)}/h</span></p><p class="small muted">${fx && c.per.length === 1 ? `Puede venir de ${fmtTime(fx.alt.start)} a ${fmtTime(fx.alt.start + fx.alt.dur)}` : `Puede ${okN} de ${c.per.length} fechas`}</p>${fx ? `<a class="small" href="/p/${c.id}${altQueryFor(c)}">Ver con este cambio</a>` : ''}</div></div>`; }).join('')}
+    ${r.partial.slice(0, 3).map((c) => { const fx = c.per.find((x) => !x.ok && x.alt); const okN = c.per.filter((x) => x.ok).length; return `<div class="alt-row">${avatar(c, 56)}<div class="grow"><p class="bold"><a href="/p/${c.id}" style="text-decoration:none">${esc(c.displayName)}</a> · <span class="num">${money(c.rateCents)}/h</span></p><p class="small muted">${fx && c.per.length === 1 ? `Puede venir de ${fmtTime(fx.alt.start)} a ${fmtTime(fx.alt.start + fx.alt.dur)}` : okN ? `Puede ${okN} de ${c.per.length} fechas` : 'Puede venir si cambias la hora'}</p>${fx ? `<a class="small" href="/p/${c.id}${altQueryFor(c)}">Ver con este cambio</a>` : ''}</div></div>`; }).join('')}
     <p class="xs muted" style="margin-top:4px">No cambiamos tu búsqueda sin tu permiso: estos cambios solo se aplican si los eliges.</p></section>` : '';
+  // Coincidencias parciales por tareas: siempre aparte y diciendo qué no ofrecen. La búsqueda no pierde tareas.
+  let byTasks = '';
+  if (r.byTasks?.length) {
+    const groups = {};
+    for (const c of r.byTasks) (groups[c.missing.join(',')] = groups[c.missing.join(',')] || { missing: c.missing, offered: c.offered, list: [] }).list.push(c);
+    byTasks = Object.values(groups).map((g) => `<section class="section" aria-labelledby="bt-${esc(g.missing.join('-'))}"><h2 class="h3" id="bt-${esc(g.missing.join('-'))}">${esc(`Hay ${personas(g.list.length)} ${g.list.length === 1 ? 'disponible' : 'disponibles'} para ${tasksPhrase(g.offered)} que no ${g.list.length === 1 ? 'ofrece' : 'ofrecen'} ${tasksPhrase(g.missing)}`)}</h2>
+      <p class="small muted" style="margin:4px 0 12px">No las contamos como resultado completo: tu búsqueda sigue incluyendo ${esc(tasksPhrase(g.missing))}.</p>
+      ${g.list.map((c) => `<div class="alt-row">${avatar(c, 56)}<div class="grow"><p class="bold"><a href="/p/${c.id}" style="text-decoration:none">${esc(c.displayName)}</a> · <span class="num">${money(c.rateCents)}/h</span></p><p class="small muted">Ofrece ${esc(tasksPhrase(c.offered))} · no ofrece ${esc(tasksPhrase(c.missing))}</p></div></div>`).join('')}</section>`).join('');
+  }
+  const budget = r.budget ? `<div class="note" style="margin-top:16px">${icon('info')}<div><p>${esc(`Hay ${personas(r.budget.count)} más si amplías tu presupuesto hasta ${money(r.budget.upToCents)}/hora.`)}</p><button class="link-btn" data-act="widenBudget" data-v="${r.budget.upToCents}">Ampliar presupuesto</button></div></div>` : '';
   const mapBtn = r.total || r.partial.length ? `<a class="float-map" href="/resultados/mapa">${icon('map', 'sm')} Mapa</a>` : '';
   const note = r.exact.concat(r.flex, r.partial).some((c) => c.example) ? '<p class="pad xs muted" style="margin-top:16px">Perfiles de ejemplo: las personas, opiniones y valoraciones son inventadas para mostrar cómo funciona Chachat.</p>' : '';
-  return { title: 'Resultados', header, mainClass: 'has-float results', body: head + `<div class="pad">${list}${flex}${partial}${others}</div>` + note, after: mapBtn, backTo: '/buscar' };
+  return { title: 'Resultados', header, mainClass: 'has-float results', body: head + `<div class="pad">${list}${budget}${flex}${partial}${byTasks}${others}</div>` + note, after: mapBtn, backTo: '/buscar' };
 });
 // Alternativas parciales completas: quién puede si cambias algo, con «Ver con este cambio»
 route('/resultados/alternativas', async () => {
@@ -564,6 +580,7 @@ function emptyState(r, d) {
     ${!e.causes.length && !e.actions.length ? `<p class="small muted">Prueba con otro barrio, amplía el radio o cambia el horario.</p><a class="btn secondary" style="margin-top:12px" href="/buscar/zona?next=/resultados">Cambiar zona o radio</a>` : ''}
     <script type="application/json" id="altData">${esc(JSON.stringify(e.actions.map((a) => a.spec)))}</script></div>`;
 }
+act('widenBudget', (el) => { const d = draft(); d.filters = { ...d.filters, maxRate: Number(el.dataset.v) }; saveDraft(d); clearSearchCache(); announce('Presupuesto ampliado'); rerender(); });
 act('dropFilter', (el) => { const d = draft(); delete d.filters[el.dataset.f]; saveDraft(d); clearSearchCache(); rerender(); });
 act('applyAlt', (el) => {
   const specs = JSON.parse(document.getElementById('altData').textContent);
@@ -843,7 +860,7 @@ act('startBooking', (el) => {
   const d = draft();
   let spec = profileSpec(d, el.dataset.alt ? { alt: el.dataset.alt } : {});
   if (el.dataset.spec) { try { spec = JSON.parse(el.dataset.spec); } catch {} }
-  store.sset('ch.booking', { profileId: el.dataset.id, spec, tasks: d.tasks, priorities: d.priorities, details: d.details, zoneId: d.zoneId, key: Math.random().toString(36).slice(2) + Date.now() });
+  store.sset('ch.booking', { profileId: el.dataset.id, spec, tasks: d.tasks, priorities: d.priorities, details: { ...d.details, otras: d.otras?.on && d.otras.text ? d.otras.text.slice(0, 200) : undefined }, zoneId: d.zoneId, key: Math.random().toString(36).slice(2) + Date.now() });
   navigate('/reservar/hogar');
 });
 act('reviewDates', async (el) => {
@@ -860,7 +877,7 @@ act('reviewDates', async (el) => {
   p.el.querySelector('[data-x="drop"]').addEventListener('click', () => {
     const s = m.spec || specOf(d);
     const spec = s.type === 'weekly' ? { ...s, removed: [...(s.removed || []), ...fails.map((x) => x.date)] } : s;
-    store.sset('ch.booking', { profileId: el.dataset.id, spec, tasks: d.tasks, priorities: d.priorities, details: d.details, zoneId: d.zoneId, key: Math.random().toString(36).slice(2) + Date.now() });
+    store.sset('ch.booking', { profileId: el.dataset.id, spec, tasks: d.tasks, priorities: d.priorities, details: { ...d.details, otras: d.otras?.on && d.otras.text ? d.otras.text.slice(0, 200) : undefined }, zoneId: d.zoneId, key: Math.random().toString(36).slice(2) + Date.now() });
     p.close(); navigate('/reservar/hogar');
   });
 });

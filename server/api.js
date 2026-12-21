@@ -1,6 +1,6 @@
 // API de Chachat. Cada lectura y escritura comprueba permisos en servidor.
 import { CONFIG } from '../public/shared/config.js';
-import { zoneById, taskById, TASKS, distanceKm } from '../public/shared/catalog.js';
+import { zoneById, taskById, tasksPhrase, TASKS, distanceKm } from '../public/shared/catalog.js';
 import { expandSpec, isFlexible, candidateSpecs } from '../public/shared/schedule.js';
 import { fmtMoney } from '../public/shared/money.js';
 import { quote, requote, sumQuotes, clientView, cancellationQuote, payoutQuote, computeLevel, LEVELS, LEVEL_LABEL, TEST_SCENARIO } from '../public/shared/pricing.js';
@@ -63,7 +63,7 @@ export function publicProfile(db, p, { full = false } = {}) {
     areas: p.areas.map((a) => ({ id: a, name: zoneById(a)?.name })), rateCents: p.rateCents, minDurationMin: p.minDurationMin,
     petsOk: p.petsOk, products: p.products, acceptsSeries: p.acceptsSeries, acceptsStable: p.acceptsStable, acceptsOneHour: p.acceptsOneHour,
     experienceYears: p.experienceYears, languages: p.languages, age: p.age, quote: p.quote, status: p.status,
-    isNew: isNewProfile(db, p, st), stats: st, photos: (p.gallery || []).filter((g) => g.src).length, example: !!p.example, badges: badges(p),
+    isNew: isNewProfile(db, p, st), stats: st, offers: p.services.map((x) => x.taskId), photos: (p.gallery || []).filter((g) => g.src).length, example: !!p.example, badges: badges(p),
   };
   if (!full) return base;
   return {
@@ -211,7 +211,36 @@ function runSearch(db, body, now) {
       causes, actions, slots: n,
     };
   }
-  return { slots, exact: res.exact, flex: res.flex, partial: res.partial, total: res.exact.length, empty, zone: zoneById(zoneId), radiusKm };
+  // Coincidencias parciales por tareas: ofrecen parte de lo pedido y pueden venir. Nunca se mezclan
+  // con las completas y la búsqueda no pierde tareas.
+  let byTasks = [], budget = null;
+  if (!body._inner) {
+    if (tasks.length > 1) {
+      for (const p of db.profiles) {
+        if (p.status !== 'published') continue;
+        const offered = tasks.filter((t) => p.services.some((s) => s.taskId === t));
+        if (!offered.length || offered.length === tasks.length) continue;
+        if (!coversZone(p, zoneId, f.radiusKm || radiusKm).ok) continue;
+        if (slots.length > 1 && !p.acceptsSeries) continue;
+        const pspec = flexible ? resolveSpecFor(db, p, body.spec, { tasks: offered, now }) : body.spec;
+        const pslots = flexible ? expandSpec(pspec) : slots;
+        const m = pslots.length ? matchProfile(db, p, { slots: pslots, tasks: offered, flexMin, now }) : null;
+        if (m && m.okCount !== m.total) continue;
+        const c = card(db, p, { ...ctx, tasks: offered, slots: pslots }, m);
+        c.spec = pspec || { type: 'none' };
+        c.missing = tasks.filter((t) => !offered.includes(t));
+        c.offered = offered;
+        byTasks.push(c);
+      }
+      byTasks.sort((a, b) => a.missing.length - b.missing.length || (a.zone.km - b.zone.km));
+      byTasks = byTasks.slice(0, 6);
+    }
+    if (f.maxRate) {
+      const wider = evaluate({ ...f, maxRate: undefined }).exact.filter((c) => c.rateCents > f.maxRate);
+      if (wider.length) budget = { count: wider.length, upToCents: Math.max(...wider.map((c) => c.rateCents)) };
+    }
+  }
+  return { slots, exact: res.exact, flex: res.flex, partial: res.partial, byTasks, budget, total: res.exact.length, empty, zone: zoneById(zoneId), radiusKm };
 }
 function runSearchCount(db, body, now) {
   try { return runSearch(db, { ...body, _inner: true, filters: {} }, now).exact.length; } catch { return 0; }
@@ -1249,7 +1278,11 @@ function validateBooking(c, u, b) {
   const p = profileOf(c.db, b.profileId) || fail(404, 'Perfil no encontrado');
   if (p.status !== 'published') fail(409, `${p.firstName} ha pausado su perfil y no acepta nuevas reservas`);
   if (p.userId === u.id) fail(400, 'No puedes reservarte a ti misma');
-  const tasks = b.tasks?.length ? b.tasks : ['habitual'];
+  const tasks = b.tasks?.length ? [...new Set(b.tasks)] : ['habitual'];
+  if (tasks.some((t) => !taskById(t))) fail(400, 'Hay una tarea que no reconocemos. Vuelve a elegir con qué necesitas ayuda.');
+  // Nadie recibe solicitudes de tareas que no ofrece: se pregunta por chat o se quita la tarea.
+  const missing = tasks.filter((t) => !p.services.some((s) => s.taskId === t));
+  if (missing.length) fail(409, `${p.firstName} no ofrece ${tasksPhrase(missing)}. Puedes preguntárselo por chat o quitar esa tarea de la solicitud.`, { code: 'task_not_offered', missing });
   // Una búsqueda con margen se concreta con la variante que encaja a este perfil (dentro de lo elegido).
   if (isFlexible(b.spec)) b.spec = resolveSpecFor(c.db, p, b.spec, { tasks, now: c.now });
   const slots = expandSpec(b.spec);
@@ -1304,7 +1337,9 @@ route('POST', '/api/requests', (c) => {
   const conv = ensureConversation(c.db, c.now, u.id, p);
   const serviceGuess = priceSlot(p, tasks, slots[0].dur).service;
   const promoDiscount = b.promoCode ? promoFor(c.db, c.now, b.promoCode, { clientId: u.id, serviceCents: serviceGuess }) : null;
-  const r = createRequestRecord(c, { client: u, profile: p, slots, tasks, spec: b.spec, priorities: b.priorities || [], homeId: home.id, zoneId: home.zoneId, payMethodId: pm.id, by: 'client', conv, details: b.details || {}, note: b.note || '', promoDiscount });
+  const details = { ...(b.details || {}) };
+  if (details.otras != null) details.otras = String(details.otras).slice(0, 200);
+  const r = createRequestRecord(c, { client: u, profile: p, slots, tasks, spec: b.spec, priorities: b.priorities || [], homeId: home.id, zoneId: home.zoneId, payMethodId: pm.id, by: 'client', conv, details, note: b.note || '', promoDiscount });
   if (b.expectedTotal != null && Number(b.expectedTotal) !== versionOf(r).totalCents) {
     c.db.requests = c.db.requests.filter((x) => x.id !== r.id);
     fail(409, `El importe ha cambiado a ${fmtMoney(versionOf(r).totalCents)}. Revísalo antes de continuar.`, { code: 'price_changed', totalCents: versionOf(r).totalCents });
