@@ -2,7 +2,7 @@
 import { route, act, actions, api, navigate, rerender, render, S, store, esc, icon, logo, avatar, portrait, stars, money, toast, panel, announce, nowMs, goBack, setToken, loadMe, busy, ApiError, errorBlock, statusText, fileUrl, defaultHome, uidLocal, confirmDlg, askText, loc, shrinkImage } from '../core.js';
 import { CONFIG } from '../shared/config.js';
 import { zoneById, ZONES, TASKS, taskById, PRIORITIES } from '../shared/catalog.js';
-import { expandSpec } from '../shared/schedule.js';
+import { expandSpec, isFlexible } from '../shared/schedule.js';
 import { dayShort, parseDate, monthName, mondayOf, fmtTime, fmtSlot, fmtDayNum, durLabel, durShort, daysLabel, addDays, weekday, localParts, fmtDateLong, fmtDateShort, fmtStamp, cap, localToMs, isHoliday, dayNameByIdx, DAY_INITIALS, diffDays } from '../shared/time.js';
 import { draft, saveDraft, specOf, refMonday, todayStr, clearSearchCache, proCard, reviewCard, calendarHtml } from './search.js';
 import { visitBreakdown } from '../shared/money.js';
@@ -77,7 +77,7 @@ act('authName', async (f, data) => {
     const r = await busy(f.querySelector('button'), () => api('/me', { method: 'PUT', body: { name: data.name } }));
     if (!r) return;
     S.me = r.user;
-    toast(`Hola, ${r.user.name.split(' ')[0]}`);
+    toast(`Ya tienes tu cuenta en Chachat, ${r.user.name.split(' ')[0]}.`);
     afterLogin();
   } catch (e) { fieldErr('name', e.message); }
 });
@@ -533,7 +533,7 @@ export function syncBookingFromDraft() {
   const b = booking(); if (!b) return;
   const d = draft();
   const s = specOf(d);
-  if (s.type !== 'none') b.spec = s;
+  if (s.type !== 'none' && !isFlexible(s)) b.spec = s;
   b.tasks = d.tasks; b.priorities = d.priorities;
   saveBooking(b);
   store.sdel('ch.bookingEdit');
@@ -590,7 +590,7 @@ route('/solicitudes/:id', async ({ params, query }) => {
   } else if (q.status === 'pago_fallido') {
     head = `<h1>Tu banco no ha autorizado el importe</h1><p class="small" style="margin-top:6px">${pre?.declineCode === 'insufficient_funds' ? 'Motivo: fondos insuficientes.' : 'El banco ha rechazado la operación.'} No se ha cobrado nada y ${esc(name)} todavía no ha recibido la solicitud.</p>`;
     extra = `<div class="card section"><p class="bold">Prueba con otro método</p><div role="radiogroup" style="margin-top:8px">${(r.methods || []).map((x) => `<button class="option" role="radio" aria-checked="false" data-act="retryPay" data-id="${q.id}" data-pm="${x.id}"><span class="ic">${icon('lock')}</span><span><b>${esc(x.label)} •••• ${x.last4}</b></span></button>`).join('')}</div><a class="btn ghost block" style="margin-top:8px" href="/reservar/pago">Añadir otro método de prueba</a></div>`;
-  } else if (q.status === 'enviada') head = `<h1>${esc(name)} ha recibido tu solicitud</h1><p style="margin-top:6px"><span class="chip warn">Pendiente de respuesta</span> <span class="small muted">Tiene hasta el ${esc(fmtStamp(exp))} (${hoursLeft} h).</span></p>`;
+  } else if (q.status === 'enviada') head = `<h1>${esc(name)} ha recibido tu solicitud</h1><p style="margin-top:6px"><span class="chip warn">Estamos esperando la respuesta de ${esc(name)}.</span> <span class="small muted">Tiene hasta el ${esc(fmtStamp(exp))} (${hoursLeft} h).</span></p>`;
   else if (q.status === 'contrapropuesta' && q.pendingWith === 'client') {
     const changed = q.version.slots.filter((s) => !q.previous?.slots.some((o) => o.date === s.date && o.start === s.start && o.dur === s.dur));
     const removed = (q.previous?.slots || []).filter((o) => !q.version.slots.some((s) => s.date === o.date));

@@ -135,7 +135,7 @@ export function checkCode(db, contact, code, purpose, now) {
   rec.attempts += 1;
   if (!sameHash(rec.hash, sha256(`${contact}:${clean}`))) {
     const left = AUTH.maxAttempts - rec.attempts;
-    return { error: 400, message: left > 0 ? `El código no es correcto. Te quedan ${left} ${left === 1 ? 'intento' : 'intentos'}.` : 'Demasiados intentos. Pide un código nuevo.' };
+    return { error: 400, message: left > 0 ? `Ese código no coincide. Comprueba el último que has recibido. Te quedan ${left} ${left === 1 ? 'intento' : 'intentos'}.` : 'Demasiados intentos. Pide un código nuevo.' };
   }
   delete db.authCodes[contact];
   return { ok: true };

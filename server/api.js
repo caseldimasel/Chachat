@@ -1,7 +1,7 @@
 // API de Chachat. Cada lectura y escritura comprueba permisos en servidor.
 import { CONFIG } from '../public/shared/config.js';
 import { zoneById, taskById, TASKS, distanceKm } from '../public/shared/catalog.js';
-import { expandSpec } from '../public/shared/schedule.js';
+import { expandSpec, isFlexible, candidateSpecs } from '../public/shared/schedule.js';
 import { fmtMoney } from '../public/shared/money.js';
 import { quote, requote, sumQuotes, clientView, cancellationQuote, payoutQuote, computeLevel, LEVELS, LEVEL_LABEL, TEST_SCENARIO } from '../public/shared/pricing.js';
 import { activeTariff, snapshot, seedTariffs, createVersion, activate as activateTariff, validateParams, isProduction } from './finance/tariffs.js';
@@ -88,6 +88,22 @@ function nextFreeSlot(db, p, now) {
   return null;
 }
 
+// Búsqueda con margen (franja horaria, varias fechas, «k de estos días»): elige para cada perfil
+// la variante concreta que mejor le encaja. Primero un recuento barato (sin alternativas) y
+// después el encaje completo de la elegida. La búsqueda del usuario no cambia.
+function resolveSpecFor(db, p, spec, { tasks, now }) {
+  if (!isFlexible(spec)) return spec;
+  let best = null, bestOk = -1;
+  for (const s of candidateSpecs(spec)) {
+    const slots = expandSpec(s);
+    if (!slots.length) continue;
+    let ok = 0;
+    for (const sl of slots) if (checkSlot(db, p, sl, { now, tasks }).ok) ok++;
+    if (ok === slots.length) return s;
+    if (ok > bestOk) { best = s; bestOk = ok; }
+  }
+  return best || candidateSpecs(spec, 1)[0];
+}
 function card(db, p, ctx, m) {
   const pub = publicProfile(db, p);
   const cov = coversZone(p, ctx.zoneId, ctx.radiusKm);
@@ -118,6 +134,7 @@ function runSearch(db, body, now) {
   const f = body.filters || {};
   const ctx = { zoneId, radiusKm: f.radiusKm || radiusKm, tasks, slots, now };
   const flexMin = Number(body.flexMin) || 0;
+  const flexible = isFlexible(body.spec);
   const evaluate = (filters) => {
     const exact = [], flex = [], partial = [];
     for (const p of db.profiles) {
@@ -134,8 +151,11 @@ function runSearch(db, body, now) {
       if (filters.languages?.length && !filters.languages.every((l) => p.languages.includes(l))) continue;
       const st = stats(db, p.id);
       if (filters.minRating && !(st.avg >= filters.minRating)) continue;
-      const m = slots.length ? matchProfile(db, p, { slots, tasks, flexMin, now }) : null;
-      const c = card(db, p, { ...ctx, radiusKm: filters.radiusKm || radiusKm }, m);
+      const pspec = flexible ? resolveSpecFor(db, p, body.spec, { tasks, now }) : body.spec;
+      const pslots = flexible ? expandSpec(pspec) : slots;
+      const m = pslots.length ? matchProfile(db, p, { slots: pslots, tasks, flexMin, now }) : null;
+      const c = card(db, p, { ...ctx, slots: pslots, radiusKm: filters.radiusKm || radiusKm }, m);
+      c.spec = pspec || { type: 'none' };
       if (filters.maxVisit && c.perVisitCents > filters.maxVisit) continue;
       if (filters.minDur && minFor(p, tasks) > filters.minDur) continue;
       if (!m || m.okCount === m.total) exact.push(c);
@@ -175,13 +195,13 @@ function runSearch(db, body, now) {
     }
     // Como en el manual: «El viernes no hay huecos. ¿Probamos el sábado?»
     let nextDayName = null;
-    if (spec.type === 'once' && spec.date) {
+    if (spec.type === 'once' && spec.date && !spec.dates) {
       const s4 = { ...spec, date: addDays(spec.date, 1) };
       const r = runSearchCount(db, { ...body, spec: s4, filters: {} }, now);
       if (r) { nextDayName = dayNameByIdx(weekday(s4.date)); actions.push({ count: r, spec: s4, label: `Probar el ${nextDayName}` }); }
     }
     if (spec.type === 'once' || spec.type === 'weekly') {
-      const s3 = { ...spec, start: (spec.start || 0) + 60 };
+      const s3 = spec.window ? { ...spec, window: { from: spec.window.from + 60, to: spec.window.to + 60 } } : { ...spec, start: (spec.start || 0) + 60 };
       const r = runSearchCount(db, { ...body, spec: s3, filters: {} }, now);
       if (r) actions.push({ count: r, spec: s3, label: 'Probar una hora más tarde' });
     }
@@ -923,10 +943,11 @@ route('GET', '/api/profiles/:id/availability', (c) => {
 route('POST', '/api/profiles/:id/match', (c) => {
   const p = profileOf(c.db, c.params.id);
   if (!p) fail(404, 'Perfil no encontrado');
-  const slots = expandSpec(c.body.spec);
   const tasks = c.body.tasks?.length ? c.body.tasks : ['habitual'];
+  const spec = resolveSpecFor(c.db, p, c.body.spec || { type: 'none' }, { tasks, now: c.now });
+  const slots = expandSpec(spec);
   const m = matchProfile(c.db, p, { slots, tasks, flexMin: c.body.flexMin || 0, now: c.now });
-  return { ...card(c.db, p, { zoneId: c.body.zoneId || p.areas[0], radiusKm: c.body.radiusKm || 3, tasks, slots, now: c.now }, slots.length ? m : null), paused: p.status !== 'published' };
+  return { ...card(c.db, p, { zoneId: c.body.zoneId || p.areas[0], radiusKm: c.body.radiusKm || 3, tasks, slots, now: c.now }, slots.length ? m : null), spec, paused: p.status !== 'published' };
 });
 function reviewView(r) {
   return { id: r.id, stars: r.stars, categories: r.categories, text: r.text, task: taskById(r.task)?.name || r.task, kind: r.kind, verified: r.verified, fictitious: r.fictitious, response: r.response, at: r.at, authorName: r.authorName };
@@ -1229,6 +1250,8 @@ function validateBooking(c, u, b) {
   if (p.status !== 'published') fail(409, `${p.firstName} ha pausado su perfil y no acepta nuevas reservas`);
   if (p.userId === u.id) fail(400, 'No puedes reservarte a ti misma');
   const tasks = b.tasks?.length ? b.tasks : ['habitual'];
+  // Una búsqueda con margen se concreta con la variante que encaja a este perfil (dentro de lo elegido).
+  if (isFlexible(b.spec)) b.spec = resolveSpecFor(c.db, p, b.spec, { tasks, now: c.now });
   const slots = expandSpec(b.spec);
   if (!slots.length) fail(400, 'Elige al menos una fecha');
   if (slots.length > CONFIG.booking.maxWeeks * 7) fail(400, 'Demasiadas fechas para una sola solicitud');

@@ -1,6 +1,6 @@
 # Estado de Chachat
 
-Última actualización: 21/12/2026 (motor económico). Rama `claude/great-wright-lqehsy` (PR #1).
+Última actualización: 21/12/2026 (buscador y experiencia de usuario). Rama `claude/great-wright-lqehsy` (PR #1).
 
 Economía: ver MODELO-NEGOCIO-CHACHAT.md, COMISIONES.md, POLITICA-CANCELACIONES.md, ARQUITECTURA-FINANCIERA.md, INTEGRACION-PAGOS.md y PRUEBAS-FINANCIERAS.md. **Las tarifas son un escenario de pruebas no aprobado; no hay cobros reales.**
 
@@ -30,6 +30,21 @@ Ninguna función está en **6**: Chachat todavía no tiene un servidor de produc
 | Base de datos en un archivo JSON con un solo proceso | Estructural | Válida para el lanzamiento en una zona. Migrar a PostgreSQL al escalar (ARQUITECTURA) |
 
 ## Estado por funcionalidad
+
+### Buscador de la portada (BUSCADOR-CHACHAT.md)
+| Función | Estado | Evidencia |
+|---|---|---|
+| Tres desplegables ¿Dónde? ¿Cuándo? ¿Qué necesitas? con resumen y foco | 5 | e2e A1, A2 |
+| Lugares sin tildes, por barrio, municipio o CP; mensajes de «no encontrada» y «sin cobertura» | 5 | e2e A2 y capturas (PRUEBAS-UX.md) |
+| «Usar mi ubicación» | 4 | sin geolocalización en el navegador de pruebas |
+| Una vez: hoy, mañana, fin de semana, fecha, flexible; mañana, tarde, hora, franja | 5 | `tests/buscador.test.js`, capturas |
+| Semanal y quincenal: días, «cualquiera de ellos», visitas por semana, inicio, horario, duración, resumen | 5 | `tests/buscador.test.js`, capturas |
+| Variante concreta por perfil en búsqueda, ficha y solicitud | 5 | `tests/buscador.test.js` (servidor) |
+| Tipo de limpieza, duración, aviso de incompatibilidad con «Ampliar horario» o «Cambiar duración» | 5 | capturas |
+| Asistente «Vamos a calcularlo juntos» | 5 | `tests/buscador.test.js` (estimador), capturas |
+| Preferencias: productos, mascotas, presupuesto, orden, nota | 4 | filtros ya probados en escenarios; la pantalla no tiene recorrido propio |
+| Botón con recuento real y protección frente a respuestas desordenadas | 5 | e2e A2 |
+| Módulo personal único (próxima limpieza, seguir búsqueda, repetir) | 5 | e2e A12 (próxima limpieza) |
 
 ### Cuenta y acceso
 | Función | Estado | Evidencia |

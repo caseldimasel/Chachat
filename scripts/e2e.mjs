@@ -66,28 +66,41 @@ else ref = (await (await fetch(`${base}/api/config`)).json()).demo.refMonday;
 const fri = addDays(ref, 4);
 
 try {
-  await step('A1 · Portada: firma Ch@chat, lema y buscador (servicio, frecuencia, lugar)', async () => {
+  await step('A1 · Portada: «¿Quién te ayuda en casa?» y buscador en tres desplegables', async () => {
     await page.goto(base + '/'); await wait(800);
-    await expectText('Limpieza en casa');
-    await expectText('La confianza empieza con un chat.');
-    await expectText('¿Qué necesitas?'); await expectText('¿Cada cuánto?'); await expectText('¿Dónde?');
-    const t = await text(); if (t.includes('Ofrece tus servicios') || t.includes('¿Limpias casas?')) throw new Error('La portada no debe llevar el aviso para profesionales bajo el título');
+    await expectText('¿Quién te ayuda en casa?');
+    await expectText('Encuentra a alguien de confianza para limpiar tu hogar.');
+    await expectText('¿Dónde?'); await expectText('¿Cuándo?'); await expectText('¿Qué necesitas?');
+    await expectText('Ofrecer mis servicios');
+    if (!(await text()).toLowerCase().includes('la confianza empieza con un chat')) throw new Error('Falta el lema en la banda');
+    const t = await text(); if (/undefined|NaN|\bnull\b/.test(t)) throw new Error('Texto técnico visible en la portada');
+    if ((await page.getAttribute('#hs-h-where', 'aria-expanded')) !== 'true') throw new Error('¿Dónde? debería estar abierto al empezar');
     if ((await overflow()) > 0) throw new Error('Desbordamiento horizontal en la portada');
     await shot('01-inicio');
   });
-  await step('A2 · Limpieza habitual, un día, Madrid (por código postal) · viernes 17:00–18:00', async () => {
-    await click('[data-act=homeSvc][data-v=habitual]');
-    await click('[data-act=homeMode][data-v=once]');
-    await click('#hz'); await page.fill('#hz', '28010'); await wait(300);
-    await click('[data-act=homePickZone][data-zone=madrid]');
-    await click('[data-act=homeGo]'); await wait(800);
-    await click(`[data-act=pickDate][data-date="${fri}"]`);
-    await click('[data-act=pickStart][data-t="1020"]');
-    await click('[data-act=durStep][data-scope=once][data-d="-30"]'); await click('[data-act=durStep][data-scope=once][data-d="-30"]');
-    await expectText('1 h');
+  await step('A2 · Chamberí (sin tildes) · una vez, el viernes a las 17:00 · limpieza habitual de 1 hora', async () => {
+    await page.fill('#hsq', 'chamberi'); await wait(200);
+    await click('[data-act=hsPick][data-zone=chamberi]'); await wait(200);
+    if ((await page.getAttribute('#hs-h-when', 'aria-expanded')) !== 'true') throw new Error('Tras elegir zona se abre ¿Cuándo?');
+    await click('[data-act=hsFreq][data-v=once]');
+    await click('[data-act=hsDay][data-v=fecha]');
+    if (!(await page.$(`[data-act=hsDate][data-date="${fri}"]`))) await click('[data-act=hsMonth]:not([disabled]) >> nth=-1');
+    await click(`[data-act=hsDate][data-date="${fri}"]`);
+    await click('[data-act=hsTime][data-v=hora]');
+    await click('[data-act=hsStart][data-v="1020"]');
+    await expectText('A las 17:00');
+    await click('[data-act=hsDone][data-k=when]');
+    await click('[data-act=hsSvc][data-v=habitual]');
+    await click('[data-act=hsDur][data-v="-30"]'); await click('[data-act=hsDur][data-v="-30"]');
+    await expectText('1 hora'); await expectText('De 17:00 a 18:00');
+    await wait(900);
+    const go = await page.textContent('#hsGo');
+    if (!/^Ver \d+ profesional(es)? disponibles?$/.test(go.trim())) throw new Error(`Botón sin recuento real: «${go}»`);
+    await shot('01b-buscador');
   });
   await step('A3 · Resultados: Ana a 18,90 € por visita (con gastos de gestión)', async () => {
-    await click('.action-bar [data-act=stepNext]'); await wait(1000);
+    await click('#hsGo'); await wait(1000);
+    await expectText('libre tu horario');
     await expectText('Ana P.');
     await expectText('18,90 € por visita');
     if ((await overflow()) > 0) throw new Error('Desbordamiento horizontal en resultados');
@@ -207,6 +220,8 @@ try {
     await click('[data-act=stepNext]');
     await click(`[data-act=pickStartDate][data-date="${ref}"]`);
     await page.selectOption('[data-change=weeklyStart]', '600'); await wait(500);
+    // La portada usa una sola duración por visita: aquí llega la de 1 hora de A2 y se amplía a 2.
+    await click('[data-act=durStep][data-scope=weekly][data-d="30"]'); await click('[data-act=durStep][data-scope=weekly][data-d="30"]'); await wait(300);
     await expectText('8 visitas · 2 horas cada una');
     await shot('05-calendario-semanal');
     await click('[data-act=stepNext]'); await wait(1000);

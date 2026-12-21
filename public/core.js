@@ -50,7 +50,7 @@ export async function api(path, { method = 'GET', body } = {}) {
   try {
     res = await fetch(`/api${path}`, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
   } catch (e) {
-    throw new ApiError(0, { error: 'Sin conexión. No hemos podido comprobar el estado. Lo que has escrito sigue aquí.', offline: true });
+    throw new ApiError(0, { error: 'Parece que has perdido la conexión. Lo que has escrito sigue aquí.', offline: true });
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(res.status, data);
@@ -199,7 +199,7 @@ document.addEventListener('change', (e) => {
   if (el && actions[el.dataset.change]) actions[el.dataset.change](el, e);
 });
 window.addEventListener('online', () => { S.online = true; toast('Conexión recuperada. Comprobando el estado…'); rerender(); });
-window.addEventListener('offline', () => { S.online = false; toast('Sin conexión. No mostraremos horarios sin verificar.'); });
+window.addEventListener('offline', () => { S.online = false; toast('Parece que has perdido la conexión. Hemos conservado tu búsqueda.'); });
 
 // Ejecuta una acción con bloqueo frente a doble toque.
 export async function busy(el, fn) {

@@ -74,3 +74,33 @@ export const taskById = (id) => TASKS.find((t) => t.id === id);
 export const PRIORITIES = ['Baño', 'Cocina', 'Suelos', 'Polvo', 'Dormitorios', 'Plancha', 'Cristales', 'Orden'];
 
 export const LANGUAGES = ['Español', 'Inglés', 'Francés', 'Portugués', 'Rumano', 'Árabe', 'Tagalo'];
+
+// Lugares que reconocemos pero donde todavía no hay perfiles. Sirve para distinguir
+// «No encontramos esa zona» de «Todavía no tenemos profesionales en esta zona».
+export const SIN_COBERTURA = ['Las Rozas', 'Boadilla del Monte', 'Alcorcón', 'Móstoles', 'Getafe', 'Leganés', 'Fuenlabrada', 'Torrejón de Ardoz', 'Alcalá de Henares', 'San Sebastián de los Reyes', 'Tres Cantos', 'Collado Villalba', 'Villaviciosa de Odón', 'Rivas-Vaciamadrid', 'Parla', 'Coslada', 'Barcelona', 'Valencia', 'Sevilla', 'Bilbao', 'Zaragoza', 'Málaga'];
+// Sugerencias del buscador: ciudades, municipios y barrios (sin tildes, por nombre o código postal).
+export function suggestPlaces(q, limit = 8) {
+  const n = norm(q);
+  if (!n) return [];
+  const out = [];
+  const add = (z) => { if (z && !out.includes(z)) out.push(z); };
+  for (const p of PLACES) if (norm(p.name).startsWith(n)) add(p);
+  for (const z of ZONES) if (norm(z.name).startsWith(n)) add(z);
+  for (const p of PLACES) if (norm(p.name).includes(n)) add(p);
+  for (const z of findZones(q)) add(z);
+  if (/^\d{2,5}$/.test(n) && n.startsWith('280') && (n.length < 5 || Number(n) <= 28055)) add(zoneById('madrid'));
+  return out.slice(0, limit);
+}
+export function sinCobertura(q) {
+  const n = norm(q);
+  if (!n) return false;
+  if (/^28\d{3}$/.test(n)) return true; // código postal de la Comunidad de Madrid fuera de nuestras zonas
+  return SIN_COBERTURA.some((x) => norm(x).startsWith(n) || n.startsWith(norm(x)));
+}
+// «Chamberí, Madrid» · «Pozuelo de Alarcón, Madrid» · «Madrid»
+export function placeLabel(z) {
+  if (!z) return '';
+  if (z.kind === 'ciudad') return z.name;
+  if (z.kind === 'municipio') return `${z.name}, Madrid`;
+  return `${z.name}, ${z.city}`;
+}

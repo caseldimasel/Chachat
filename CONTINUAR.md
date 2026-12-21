@@ -1,8 +1,16 @@
 # Continuar desde aquí
 
-> **Al empezar una sesión nueva**: lee este archivo, después ESTADO-CHACHAT.md, LANZAMIENTO.md y TAREAS-PENDIENTES.md. Ejecuta `npm test` (debe dar 55/55) antes de tocar nada.
+> **Al empezar una sesión nueva**: lee este archivo, después ESTADO-CHACHAT.md, LANZAMIENTO.md y TAREAS-PENDIENTES.md. Ejecuta `npm test` (debe dar 72/72) antes de tocar nada.
 
-## Estado actual (21/12/2026, motor económico)
+## Última etapa (21/12/2026, buscador y experiencia de usuario)
+- Portada «¿Quién te ayuda en casa?» con el buscador en tres desplegables, el asistente de horas, las preferencias y un botón con el recuento real: `public/screens/home.js`. Detalle en BUSCADOR-CHACHAT.md.
+- Búsquedas con margen (franjas, varias fechas, «martes o jueves») resueltas por perfil en el servidor: `public/shared/schedule.js` y `resolveSpecFor` en `server/api.js`.
+- Textos centralizados en `public/shared/textos.js` (SISTEMA-DE-TEXTOS.md) y estimador en `public/shared/estimator.js`.
+- Documentos: AUDITORIA-UX-CHACHAT.md, PRUEBAS-UX.md y ERRORES-CORREGIDOS.md.
+- Pruebas: `npm test` da 72/72; el recorrido de navegador da 21/21 con servidor y sin él.
+- **Próxima tarea de producto:** cuando lleguen los materiales v7 y las 39 pantallas, contrastar los textos y los estilos (TAREAS-PENDIENTES 9b).
+
+## Estado anterior (21/12/2026, motor económico)
 - Rama `claude/great-wright-lqehsy` con el PR #1 abierto contra `main`.
 - Vista de pruebas en GitHub Pages: https://caseldimasel.github.io/Chachat/
 - **El modelo económico completo está implementado y probado con el proveedor de pagos simulado:**
@@ -57,7 +65,7 @@ Implementación integral del modelo de negocio (documento «PROMPT MAESTRO»). V
 
 ## Comandos
 ```bash
-npm test                                  # 55 pruebas (incluye las financieras)
+npm test                                  # 72 pruebas (financieras y buscador incluidas)
 node --test tests/finanzas.test.js        # solo las financieras (1–30 + recorrido 35)
 node scripts/e2e.mjs --capturas           # navegador con servidor (21 pasos)
 node scripts/e2e.mjs --web                # navegador sin servidor

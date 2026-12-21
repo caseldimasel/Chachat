@@ -2,7 +2,8 @@
 import { route, act, api, navigate, rerender, render, S, store, esc, icon, logo, avatar, portrait, stars, money, toast, panel, announce, brushUnder, nowMs, goBack, saveFavs, busy, ApiError, errorBlock, loc, photoSrc } from '../core.js';
 import { CONFIG } from '../shared/config.js';
 import { ZONES, zoneById, zoneLabel, findZones, findPlaces, placeOf, TASKS, taskById, PRIORITIES, LANGUAGES, distanceKm } from '../shared/catalog.js';
-import { expandSpec, allDatesOfSpec } from '../shared/schedule.js';
+import { expandSpec, allDatesOfSpec, isFlexible } from '../shared/schedule.js';
+import { horas as horasTexto, plural, personas, resumenSemanal } from '../shared/textos.js';
 import { fmtTime, parseTime, fmtSlot, fmtDayNum, durLabel, durShort, daysLabel, DAY_INITIALS, addDays, weekday, localParts, parseDate, monthName, isHoliday, fmtDateLong, fmtDateShort, cap, dayShortByIdx, dayNameByIdx, mondayOf, nextMonday, localToMs } from '../shared/time.js';
 
 // ───────── borrador de búsqueda ─────────
@@ -13,40 +14,131 @@ export function defaultDraft() {
 }
 export function draft() { return { ...defaultDraft(), ...(store.get('ch.search') || {}) }; }
 export function saveDraft(d) { store.set('ch.search', d); }
+// Franjas del buscador (minutos desde medianoche). Configurables aquí.
+export const FRANJAS = { manana: { from: 8 * 60, to: 14 * 60 }, tarde: { from: 14 * 60, to: 20 * 60 }, proponer: { from: 8 * 60, to: 20 * 60 } };
+const nowMinToday = () => localParts(nowMs()).min;
+const ceil30 = (m) => Math.ceil(m / 30) * 30;
+// Fechas posibles de una visita suelta según lo elegido en «¿Qué día te viene bien?».
+export function onceDates(d) {
+  const t = todayStr();
+  const o = d.once || {};
+  switch (o.dayMode) {
+    case 'hoy': return [t];
+    case 'manana': return [addDays(t, 1)];
+    case 'finde': { const wd = weekday(t); if (wd === 6) return [t, addDays(t, 1)]; if (wd === 7) return [t]; return [addDays(t, 6 - wd), addDays(t, 7 - wd)]; }
+    case 'flex': return Array.from({ length: 7 }, (_, i) => addDays(t, i + 1));
+    default: return o.date ? [o.date] : [];
+  }
+}
+// Hora: {start} o {window}. null si falta.
+function onceTime(d) {
+  const o = d.once || {};
+  if (o.timeMode === 'manana' || o.timeMode === 'tarde') return { window: { ...FRANJAS[o.timeMode] } };
+  if (o.timeMode === 'flex') return o.window && o.window.to > o.window.from ? { window: { ...o.window } } : null;
+  return o.start != null ? { start: o.start } : null;
+}
+// Por qué no se puede buscar todavía con ese horario (o null). Nunca se corrige solo: la persona decide.
+export function whenIssue(d) {
+  const fu = freqUIOf(d);
+  if (fu === 'once') {
+    const ds = onceDates(d), tm = onceTime(d), dur = d.once.dur;
+    if (!ds.length || !tm) return null;
+    if (tm.window) {
+      const len = tm.window.to - tm.window.from;
+      if (len < dur) return { code: 'window', len, dur, from: tm.window.from, to: tm.window.to, text: `Has elegido ${horasTxt(dur)} de limpieza, pero entre las ${fmtTime(tm.window.from)} y las ${fmtTime(tm.window.to)} solo ${len === 60 ? 'hay 1 hora' : `hay ${horasTxt(len)}`}.` };
+    } else if (tm.start + dur > 22 * 60) return { code: 'late', text: `Empezando a las ${fmtTime(tm.start)}, ${horasTxt(dur)} terminarían después de las 22:00.` };
+    const t = todayStr();
+    if (ds.length === 1 && ds[0] === t) {
+      const from = ceil30(nowMinToday() + 30);
+      const end = tm.window ? tm.window.to : tm.start + dur;
+      if ((tm.window ? Math.max(tm.window.from, from) + dur : tm.start < from ? Infinity : end) > (tm.window ? tm.window.to : 24 * 60)) return { code: 'past', text: 'Hoy ya no da tiempo a esa hora. Elige otra hora o mañana.' };
+    }
+  }
+  if (fu === 'weekly' || fu === 'biweekly') {
+    const w = d.weekly;
+    if (w.timeMode === 'flex' && w.window) {
+      const len = w.window.to - w.window.from;
+      if (len < w.dur) return { code: 'window', len, dur: w.dur, from: w.window.from, to: w.window.to, scope: 'weekly', text: `Has elegido ${horasTxt(w.dur)} de limpieza, pero entre las ${fmtTime(w.window.from)} y las ${fmtTime(w.window.to)} solo ${len === 60 ? 'hay 1 hora' : `hay ${horasTxt(len)}`}.` };
+    }
+  }
+  return null;
+}
+// Frecuencia tal como la eligió la persona. Las búsquedas guardadas antes de este cambio
+// solo tienen d.freq: se traducen.
+export function freqUIOf(d) {
+  if (d.freq === 'once') return 'once';
+  if (d.freq === 'weekly') return d.weekly?.interval === 2 ? 'biweekly' : 'weekly';
+  if (d.freq === 'none') return 'unsure';
+  return null;
+}
 export function specOf(d) {
-  if (d.freq === 'once' && d.once.date && d.once.start != null) return { type: 'once', date: d.once.date, start: d.once.start, dur: d.once.dur };
+  if (d.freq === 'once') {
+    if (whenIssue(d)) return { type: 'none' };
+    let ds = onceDates(d);
+    const tm = onceTime(d);
+    if (!ds.length || !tm) return { type: 'none' };
+    const t = todayStr();
+    let window = tm.window;
+    if (ds.includes(t)) {
+      const from = ceil30(nowMinToday() + 30);
+      if (window) {
+        if (Math.max(window.from, from) + d.once.dur > window.to) ds = ds.filter((x) => x !== t);
+        else if (ds.length === 1) window = { ...window, from: Math.max(window.from, from) };
+      } else if (tm.start < from) ds = ds.filter((x) => x !== t);
+      if (!ds.length) return { type: 'none' };
+    }
+    const base = { type: 'once', date: ds[0], dur: d.once.dur };
+    if (ds.length > 1) base.dates = ds;
+    if (window) { base.window = window; base.start = window.from; } else base.start = tm.start;
+    return base;
+  }
   if (d.freq === 'weekly' && d.weekly.days.length) {
     const w = d.weekly;
-    return { type: 'weekly', startDate: w.startDate, weeks: w.continuous ? CONFIG.booking.renewBlockWeeks : w.weeks, days: w.days, start: w.start, dur: w.dur, perDay: w.custom ? w.perDay : {}, removed: w.removed, interval: w.interval, continuous: w.continuous };
+    if (whenIssue(d)) return { type: 'none' };
+    const s = { type: 'weekly', startDate: w.startDate, weeks: w.continuous ? CONFIG.booking.renewBlockWeeks : w.weeks, days: w.days, start: w.start, dur: w.dur, perDay: w.custom ? w.perDay : {}, removed: w.removed, interval: w.interval, continuous: w.continuous };
+    if (w.anyOf > 0 && w.anyOf < w.days.length) s.anyOf = w.anyOf;
+    if (w.timeMode === 'flex' && w.window) s.window = { ...w.window };
+    if (w.timeMode === 'proponer') s.window = { ...FRANJAS.proponer };
+    if (s.window) { s.start = s.window.from; s.perDay = {}; }
+    return s;
   }
   return { type: 'none' };
 }
+const horasTxt = (m) => horasTexto(m);
 const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const shortDate = (date) => `${cap(fmtDayNum(date).replace(/^(\w{3})\w*/, '$1'))} ${MES[Number(date.slice(5, 7)) - 1]}`;
+const DAY_LBL = { hoy: 'Hoy', manana: 'Mañana', finde: 'Este fin de semana', flex: 'Próximos 7 días' };
+// Día y hora en una línea corta: «Vie 25 jun · 10:00–13:00» · «Este fin de semana · 8:00–14:00 · 3 h»
+export function whenShort(d) {
+  const s = specOf(d);
+  const hora = (x) => (x.window ? `entre ${fmtTime(x.window.from)} y ${fmtTime(x.window.to)} · ${durShort(x.dur)}` : `${fmtTime(x.start)} – ${fmtTime(x.start + x.dur)}`);
+  if (s.type === 'once') return `${s.dates ? DAY_LBL[d.once.dayMode] || 'Varias fechas' : shortDate(s.date)} · ${hora(s)}`;
+  if (s.type === 'weekly') {
+    const k = s.anyOf;
+    const dias = k ? `${k === 1 ? '1 día' : `${k} días`} entre ${daysLabel(s.days).toLowerCase()}` : daysLabel(s.days);
+    return `${dias}${s.interval === 2 ? ', cada dos semanas' : ''} · ${hora(s)}`;
+  }
+  return freqUIOf(d) === 'unsure' ? 'Sin fecha todavía' : 'Sin fecha';
+}
 // Búsqueda en dos líneas: zona arriba, cuándo debajo (vista 06)
 export function capsuleLines(d) {
   const z = zoneById(d.zoneId)?.name || 'Elige zona';
-  const s = specOf(d);
-  if (s.type === 'once') return [z, `${shortDate(s.date)} · ${fmtTime(s.start)} – ${fmtTime(s.start + s.dur)}`];
-  if (s.type === 'weekly') return [z, `${daysLabel(s.days)} · ${fmtTime(s.start)} – ${fmtTime(s.start + s.dur)}`];
-  return [z, 'Sin fecha'];
+  return [z, whenShort(d)];
 }
 export function capsuleText(d) {
   const z = zoneById(d.zoneId)?.name || 'Elige zona';
-  const s = specOf(d);
-  if (s.type === 'once') return `${z} · ${cap(fmtDayNum(s.date).replace(/^(\w{3})\w*/, '$1'))} · ${fmtTime(s.start)}–${fmtTime(s.start + s.dur)}`;
-  if (s.type === 'weekly') return `${z} · ${daysLabel(s.days)} · ${fmtTime(s.start)}–${fmtTime(s.start + s.dur)}`;
-  return `${z} · Sin fecha`;
+  return `${z} · ${whenShort(d)}`;
 }
 function whenText(d) {
   const s = specOf(d);
-  if (s.type === 'once') return `${fmtDayNum(s.date)} · Una vez`;
+  if (s.type === 'once') return `${s.dates ? DAY_LBL[d.once.dayMode] || 'Varias fechas' : fmtDayNum(s.date)} · Una vez`;
   if (s.type === 'weekly') return `${daysLabel(s.days)} · ${d.weekly.continuous ? 'Sin fecha final (bloques de 4 semanas)' : `${d.weekly.weeks} semanas${d.weekly.interval === 2 ? ', cada dos' : ''}`}`;
   return null;
 }
 function timeText(d) {
   const s = specOf(d);
   if (s.type === 'none') return null;
+  if (s.window) return `Entre las ${fmtTime(s.window.from)} y las ${fmtTime(s.window.to)} · ${durLabel(s.dur)}`;
   return `De ${fmtTime(s.start)} a ${fmtTime(s.start + s.dur)} · ${durLabel(s.dur)}`;
 }
 export function searchBody(d, extra = {}) {
@@ -65,81 +157,7 @@ export const clearSearchCache = () => cache.clear();
 
 // ───────── 01 · Inicio ─────────
 route('/', () => { navigate(S.me?.activeMode === 'pro' ? '/profesional/hoy' : S.me?.activeMode === 'support' ? '/gestion' : '/buscar', { replace: true }); return { body: '' }; });
-route('/buscar', async () => {
-  const d = draft();
-  let summary = { next: null, last: null };
-  if (S.me) try { summary = await api('/home-summary'); } catch {}
-  const next = summary.next;
-  const last = !next && summary.last;
-  const nextCard = next ? (() => {
-    const startMs = localToMs(next.date, next.start);
-    const days = Math.round((localToMs(next.date, 0) - localToMs(todayStr(), 0)) / 86400000);
-    const when = days === 0 ? 'hoy' : days === 1 ? 'mañana' : `el ${fmtDayNum(next.date).toLowerCase()}`;
-    return `<div class="sheet" style="padding:16px"><div class="row">${avatar(next.profile, 52)}<div class="grow"><p class="h3">${next.status === 'pendiente_cierre' ? `${esc(next.profile.firstName)} ha terminado la visita` : `${esc(next.profile.firstName)} viene ${when} de ${fmtTime(next.start)} a ${fmtTime(next.start + next.dur)}`}</p><p class="muted small">${esc(next.status === 'en_curso' ? 'Visita en curso' : next.status === 'pendiente_cierre' ? 'Falta tu confirmación' : 'Visita confirmada')} · ${money(next.totalCents)}</p></div></div><div class="row" style="margin-top:12px"><a class="btn primary sm grow" href="/visitas/${next.id}${next.status === 'pendiente_cierre' ? '/cierre' : ''}">${next.status === 'pendiente_cierre' ? 'Confirmar y pagar' : 'Ver visita'}</a><a class="btn secondary sm grow" href="/mensajes/${next.conversationId}">Escribir</a></div></div>`;
-  })() : '';
-  const lastCard = last ? `<div class="pad" style="margin-top:12px"><div class="card flat row">${avatar(last.profile, 44)}<div class="grow"><p class="bold">¿Repetimos con ${esc(last.profile.firstName)}?</p><p class="small muted">Recuperamos tareas y duración. Tú eliges la fecha.</p></div><button class="btn soft sm" data-act="repeatWith" data-id="${last.profile.id}" data-dur="${last.dur}" data-tasks="${esc((last.tasks || ['habitual']).join(','))}">Repetir con ${esc(last.profile.firstName)}</button></div></div>` : '';
-  let people = [];
-  try { people = (await api(`/featured?limit=8${d.zoneId ? `&zone=${d.zoneId}` : ''}`)).profiles; } catch {}
-  const place = placeOf(d.zoneId);
-  const svc = d.tasks?.[0] || 'habitual';
-  const weekly = d.freq === 'weekly';
-  const q = homeUI.q || '';
-  const placeList = homeUI.open === 'where' ? `<div class="lp-places" id="hzl" role="listbox" aria-label="Lugares">${placeItems(findPlaces(q))}</div>` : '';
-  const withPhoto = people.filter((p) => p.photo);
-  const pref = ['ana', 'diego', 'carmen'];
-  const faces = [...withPhoto.filter((p) => pref.includes(p.id)).sort((a, b) => pref.indexOf(a.id) - pref.indexOf(b.id)), ...withPhoto.filter((p) => !pref.includes(p.id))].slice(0, 3);
-  const body = `
-  <section class="lp-hero" aria-labelledby="h-home">
-    <div class="lp-top"><a href="/buscar" class="lp-brand" aria-label="Chachat, inicio">${logo({ white: false, width: 130, title: '' })}</a>${S.me ? '' : '<a class="lp-enter" href="/acceso">Entrar</a>'}</div>
-    <h1 id="h-home">Limpieza en casa</h1>
-    <p class="lp-claim">La confianza empieza con un chat.</p>
-    <p class="lp-lead">Antes de reservar, habla con la persona que vendrá a casa. Cuéntale qué te preocupa y acordad por dónde empezar.</p>
-    ${faces.length === 3 ? `<div class="lp-collage" aria-hidden="true">${faces.map((p, i) => `<span class="c c${i}"><img src="${esc(photoSrc(p.photo))}" alt="" style="object-position:${esc(p.photoPos || '50% 35%')}"/><i>${esc(p.firstName)}</i></span>`).join('')}</div>` : ''}
-  </section>
-  ${nextCard ? `<div class="lp-block">${nextCard}</div>` : ''}
-  <section class="lp-search" aria-label="Buscar profesionales">
-    <fieldset class="lp-f"><legend>¿Qué necesitas?</legend>
-      <div class="lp-svcs">${TASKS.map((t) => `<button type="button" class="lp-svc ${svc === t.id ? 'on' : ''}" aria-pressed="${svc === t.id}" data-act="homeSvc" data-v="${t.id}">${esc(t.name)}</button>`).join('')}</div></fieldset>
-    <fieldset class="lp-f"><legend>¿Cada cuánto?</legend>
-      <div class="lp-freq" role="group"><button type="button" class="${!weekly ? 'on' : ''}" aria-pressed="${!weekly}" data-act="homeMode" data-v="once"><b>Un día</b><span>Una visita suelta</span></button><button type="button" class="${weekly ? 'on' : ''}" aria-pressed="${weekly}" data-act="homeMode" data-v="weekly"><b>Cada semana</b><span>La misma persona</span></button></div></fieldset>
-    <div class="lp-f"><label class="lp-lbl" for="hz">¿Dónde?</label>
-      <div class="lp-where ${place ? 'has' : ''}">${icon('pin')}<input id="hz" class="lp-in" placeholder="Ciudad o código postal" value="${esc(homeUI.open === 'where' ? q : place?.name || '')}" data-input="homeZoneQ" data-act="homeWhere" autocomplete="off" aria-autocomplete="list" aria-controls="hzl"/></div>
-      ${placeList}</div>
-    <button class="btn primary block lp-go" data-act="homeGo">Buscar profesionales</button>
-  </section>
-  ${lastCard}
-  <section class="lp-sec" aria-labelledby="h-people">
-    <div class="lp-head"><h2 id="h-people">${place ? `Cerca de ti en ${esc(place.name)}` : 'Cerca de ti'}</h2><a href="${d.zoneId ? '/resultados' : '/zonas'}" class="lp-more">Ver todas</a></div>
-    <div class="lp-rail">${people.map(faceCard).join('') || '<p class="muted">Todavía no hay perfiles publicados aquí. <a href="/zonas">Ver zonas</a></p>'}</div>
-    ${people.some((p) => p.example) ? '<p class="xs muted lp-note">Perfiles de ejemplo: personas, retratos y opiniones ficticios para enseñar cómo funciona Chachat.</p>' : ''}
-  </section>
-  <section class="lp-band" aria-labelledby="h-band"><div class="lp-band-in"><div>
-    <p class="lp-kicker">Así se habla en Chachat</p>
-    <h2 id="h-band">¿Quién viene a casa?<br/>Habla antes de reservar.</h2>
-    <p class="lp-band-sub">Pregunta lo que te importe, propón horario y decide con calma. Cuando os entendéis, reservas desde el mismo chat.</p><p class="lp-band-foot">Escribir es gratis y no te compromete.</p></div>
-    <div class="lp-chat" aria-label="Ejemplo de conversación">
-      ${faces[0] ? `<div class="lp-msg in">${avatar(faces[0], 32)}<span>Hola, soy ${esc(faces[0].firstName)}. ¿Qué es lo que más te importa?</span></div>` : ''}
-      <div class="lp-msg out"><span>¿Puedes empezar por el baño?</span></div>
-      <div class="lp-msg in">${faces[0] ? avatar(faces[0], 32) : ''}<span>Claro. ¿Te viene bien el martes de 10:00 a 12:00?</span></div>
-      <div class="lp-msg out"><span>Perfecto, te lo reservo.</span></div>
-    </div>
-  </div></section>
-  <section class="lp-sec" aria-labelledby="h-how">
-    <h2 id="h-how">Así funciona</h2>
-    <ol class="lp-steps">
-      <li><span class="n">01</span><div><b>Encuentra</b><p>Elige el servicio, cada cuánto y dónde. Ves precio por hora, zona y opiniones de visitas hechas en Chachat.</p></div></li>
-      <li><span class="n">02</span><div><b>Habla</b><p>Escribe a quien te encaje antes de reservar. Acordad tareas, horario y por dónde empezar.</p></div></li>
-      <li><span class="n">03</span><div><b>Reserva</b><p>Ves el total antes de enviar la solicitud. Hasta que termina la visita solo se retiene el importe.</p></div></li>
-    </ol>
-  </section>
-  <section class="lp-sec"><a class="lp-pro" href="/profesional">
-    <span class="lp-pro-t"><b>¿Ofreces limpieza?</b><span>Elige tu zona, tu horario y tu tarifa.</span></span><span class="lp-pro-b">Empezar ${icon('chev', 'sm')}</span></a>
-    <a class="lp-stable" href="/continuidad"><span class="ic">${icon('shield')}</span><span class="t"><b>¿Buscas a alguien de forma estable?</b><span>Habla de horario, tareas y condiciones antes de comprometerte.</span></span>${icon('chev')}</a>
-  </section>
-  <footer class="lp-foot">${logo({ white: false, width: 120, title: 'Chachat' })}<p class="small muted">Encuentra u ofrece limpieza de hogar. Habla, acuerda el horario y reserva en Chachat.</p>
-  <nav class="info-links" aria-label="Información"><a href="/como-funciona">Cómo funciona</a><a href="/ayuda">Ayuda</a><a href="/seguridad">Seguridad</a><a href="/precios">Precios</a><a href="/zonas">Zonas</a><a href="/contacto">Contacto</a><a href="/legal">Legal</a></nav></footer>`;
-  return { title: 'Buscar', header: '', body, mainClass: 'lp' };
-});
+// La portada (/buscar) vive en screens/home.js.
 act('goSearch', () => {
   const d = draft();
   if (!d.zoneId) return navigate('/buscar/zona?flujo=1');
@@ -147,26 +165,6 @@ act('goSearch', () => {
   if (specOf(d).type === 'none' && !d.explore) return navigate('/buscar/cuando?flujo=1');
   navigate('/resultados');
 });
-// Portada: buscador con secciones desplegables (dónde, cuándo, horas).
-const homeUI = { open: null, q: '', month: null };
-const placeItems = (list) => list.filter(Boolean).map((z) => `<button type="button" class="lp-pl" role="option" data-act="homePickZone" data-zone="${z.id}">${icon('pin', 'sm')}<span><b>${esc(z.name)}</b>${z.kind === 'ciudad' ? ' <span class="muted">· todos los barrios</span>' : ` <span class="muted">· ${esc(z.kind === 'municipio' ? 'municipio' : z.city)}</span>`}</span></button>`).join('') || '<p class="small muted" style="padding:8px 4px">Todavía no llegamos a ese lugar. Prueba con Madrid, Pozuelo de Alarcón, Majadahonda o Alcobendas.</p>';
-act('homeWhere', () => { if (homeUI.open !== 'where') { homeUI.open = 'where'; homeUI.q = ''; rerender(); setTimeout(() => document.getElementById('hz')?.focus(), 30); } });
-act('homeZoneQ', (el) => { homeUI.q = el.value; homeUI.open = 'where'; const l = document.getElementById('hzl'); if (l) l.innerHTML = placeItems(findPlaces(el.value)); });
-act('homePickZone', (el) => { const d = draft(); d.zoneId = el.dataset.zone; saveDraft(d); clearSearchCache(); homeUI.q = ''; homeUI.open = null; rerender(); });
-act('homeSvc', (el) => { const d = draft(); d.tasks = [el.dataset.v]; saveDraft(d); clearSearchCache(); rerender(); });
-act('homeMode', (el) => { const d = draft(); d.freq = el.dataset.v; d.explore = false; if (d.freq === 'weekly') { if (!d.weekly.startDate || d.weekly.startDate < mondayOf(addDays(todayStr(), 1))) d.weekly.startDate = addDays(todayStr(), 1); d.weekly.dur = d.weekly.dur || d.once.dur || 120; } saveDraft(d); rerender(); });
-act('homeGo', () => {
-  const d = draft();
-  if (!d.zoneId) { homeUI.open = 'where'; rerender(); setTimeout(() => document.getElementById('hz')?.focus(), 30); toast('Dinos dónde está la casa'); return; }
-  if (!d.freq || d.freq === 'none' || d.freq === 'stable') d.freq = 'once';
-  homeUI.open = null; d.explore = false; saveDraft(d);
-  navigate('/buscar/cuando?next=' + encodeURIComponent('/resultados'));
-});
-// Tarjeta vertical con retrato para el carrusel de la portada.
-function faceCard(p) {
-  const r = p.stats?.avg ? `★ ${(Math.round(p.stats.avg * 10) / 10).toFixed(1).replace('.', ',')}` : 'Perfil nuevo';
-  return `<a class="lp-face" href="/p/${p.id}"><span class="ph">${portrait(p, 0)}</span><b>${esc(p.displayName || p.firstName)}</b><span class="small muted lp-area">${esc(p.areas[0]?.name || '')}</span><span class="small"><b class="num">${money(p.rateCents)}</b>/h · ${r}</span></a>`;
-}
 // Calendario mensual reutilizable. dayState(date) → '' | 'off' (no seleccionable) | 'dot' (con huecos).
 export function calendarHtml(ym, sel, { min, max, act: a, nav, attr, dayState } = {}) {
   const [y, m] = ym.split('-').map(Number);
@@ -194,7 +192,7 @@ export function personCard(p) {
   const r = p.stats?.avg ? `<span class="stars num">★ ${(Math.round(p.stats.avg * 10) / 10).toFixed(1).replace('.', ',')} <span class="muted">(${p.stats.reviewCount})</span></span>` : '<span class="chip new xs">Perfil nuevo</span>';
   return `<article class="person" aria-labelledby="pp-${p.id}"><a class="ph" href="/p/${p.id}" tabindex="-1" aria-hidden="true">${portrait(p, 0)}</a>
     <div class="info"><h3 id="pp-${p.id}"><a href="/p/${p.id}">${esc(p.firstName)}</a></h3>${r}<p class="small muted">${esc(p.areas.map((a) => a.name).slice(0, 2).join(' · '))}</p><p class="small"><b class="num">${money(p.rateCents)}</b> la hora</p>${p.acceptsSeries ? `<p class="xs" style="color:var(--marca);font-weight:700">${icon('calendar', 'sm')} ${p.acceptsStable ? 'Cada semana o trabajo fijo' : 'También cada semana'}</p>` : ''}</div>
-    <a class="btn primary sm block" href="/mensajes/nuevo?p=${p.id}">${icon('chat', 'sm')} Hablar con ${esc(p.firstName)}</a></article>`;
+    <a class="btn primary sm block" href="/mensajes/nuevo?p=${p.id}">${icon('chat', 'sm')} Escribir a ${esc(p.firstName)}</a></article>`;
 }
 act('exploreNoDate', () => {
   const d = draft();
@@ -427,9 +425,9 @@ function updWhen(d) {
   const txt = s.type === 'once' ? fmtSlot(s) : s.type === 'weekly' ? `${expandSpec(s).length} visitas · ${durLabel(s.dur)} cada una` : 'Elige día y hora';
   if (el) el.textContent = txt;
 }
-act('pickDate', (el) => { const d = draft(); d.once.date = el.dataset.date; const now = localParts(nowMs()); if (d.once.date === now.date && d.once.start != null && d.once.start <= now.min) d.once.start = null; saveDraft(d); clearSearchCache(); rerender(); });
+act('pickDate', (el) => { const d = draft(); d.once.date = el.dataset.date; d.once.dayMode = 'fecha'; const now = localParts(nowMs()); if (d.once.date === now.date && d.once.start != null && d.once.start <= now.min) d.once.start = null; saveDraft(d); clearSearchCache(); rerender(); });
 act('pickStartDate', (el) => { const d = draft(); d.weekly.startDate = el.dataset.date; d.weekly.removed = []; saveDraft(d); rerender(); });
-act('pickStart', (el) => { const d = draft(); d.once.start = Number(el.dataset.t); saveDraft(d); clearSearchCache(); rerender(); updWhen(d); announce(fmtSlot(specOf(d))); });
+act('pickStart', (el) => { const d = draft(); d.once.start = Number(el.dataset.t); d.once.timeMode = 'hora'; saveDraft(d); clearSearchCache(); rerender(); updWhen(d); announce(fmtSlot(specOf(d))); });
 act('durStep', (el) => {
   const d = draft();
   const o = el.dataset.scope === 'once' ? d.once : d.weekly;
@@ -445,8 +443,8 @@ act('endTime', (el) => {
   if (dur < CONFIG.booking.minDurationMin) { toast('La visita dura al menos una hora'); dur = CONFIG.booking.minDurationMin; }
   o.dur = dur; saveDraft(d); clearSearchCache(); rerender();
 });
-act('weeklyStart', (el) => { const d = draft(); d.weekly.start = Number(el.value); saveDraft(d); clearSearchCache(); rerender(); });
-act('customDays', (el) => { const d = draft(); d.weekly.custom = el.checked; saveDraft(d); rerender(); });
+act('weeklyStart', (el) => { const d = draft(); d.weekly.start = Number(el.value); d.weekly.timeMode = d.weekly.custom ? 'porDia' : 'misma'; saveDraft(d); clearSearchCache(); rerender(); });
+act('customDays', (el) => { const d = draft(); d.weekly.custom = el.checked; d.weekly.timeMode = el.checked ? 'porDia' : 'misma'; saveDraft(d); rerender(); });
 act('perDay', (el) => {
   const d = draft(); const wd = el.dataset.wd; const pd = d.weekly.perDay[wd] || { start: d.weekly.start, dur: d.weekly.dur };
   if (el.dataset.k === 'start') { const end = pd.start + pd.dur; pd.start = Number(el.value); pd.dur = Math.max(60, end - pd.start); }
@@ -463,11 +461,11 @@ export function proCard(c, d, { compact = false } = {}) {
   const fav = S.favs.has(c.id);
   const cov = c.coverage;
   const n = cov?.total;
-  const href = `/p/${c.id}${c.altQuery || ''}`;
+  const href = `/p/${c.id}${c.altQuery || (c.spec && d && isFlexible(specOf(d)) ? `?spec=${encodeURIComponent(JSON.stringify(c.spec))}` : '')}`;
   let fit = '';
   if (cov) {
     const one = n === 1 && c.per?.[0];
-    if (cov.ok === cov.total) fit = `<span class="badge-ok">${icon('check', 'sm')} ${one ? `Disponible de ${fmtTime(one.start)} a ${fmtTime(one.start + one.dur)}` : `Puede venir las ${n} fechas (${n} de ${n})`}</span>`;
+    if (cov.ok === cov.total) fit = `<span class="badge-ok">${icon('check', 'sm')} ${one ? `Puede ${d && specOf(d).dates ? `el ${fmtDayNum(one.date).toLowerCase()} ` : ''}de ${fmtTime(one.start)} a ${fmtTime(one.start + one.dur)}` : `Puede venir las ${n} fechas${c.spec?.anyOf === undefined && c.spec?.days && d?.weekly?.anyOf ? ` (${daysLabel(c.spec.days).toLowerCase()})` : ''}`}</span>`;
     else if (cov.ok + cov.flex === cov.total) fit = `<span class="badge-warn">${icon('clock', 'sm')} ${n} de ${n} si mueves la hora (${cov.flex} ${cov.flex === 1 ? 'fecha' : 'fechas'})</span>`;
     else fit = `<span class="badge-warn">${icon('alert', 'sm')} Puede ${cov.ok} de ${n} ${n === 1 ? 'fecha' : 'fechas'}</span>`;
   } else if (c.next) {
@@ -476,7 +474,7 @@ export function proCard(c, d, { compact = false } = {}) {
   const rate = `<span class="nowrap">${money(c.rateCents)}/h</span>`;
   const price = cov
     ? `<b class="num">${money(c.perVisitCents)}</b> por visita · ${n > 1 ? (d && d.freq === 'weekly' && d.weekly?.days?.length && !d.weekly.custom
-      ? `<span class="num">${money(Math.round(c.perVisitCents * d.weekly.days.length / (d.weekly.interval || 1)))} por semana</span>`
+      ? `<span class="num">${money(Math.round(c.perVisitCents * (d.weekly.anyOf > 0 && d.weekly.anyOf < d.weekly.days.length ? d.weekly.anyOf : d.weekly.days.length) / (d.weekly.interval || 1)))} ${d.weekly.interval === 2 ? 'cada dos semanas' : 'por semana'}</span>`
       : `<span class="num">${n} visitas · ${money(c.totalCents)}</span>`) : rate}`
     : `<b class="num">${money(c.perVisitCents)}</b> por ${durShort(c.perVisitDur)} · ${rate}`;
   const where = (c.zone?.label || '').replace(/^Trabaja en /, '');
@@ -490,7 +488,7 @@ export function proCard(c, d, { compact = false } = {}) {
     <p class="meta">${esc([where, exp].filter(Boolean).join(' · '))}</p>
     <div class="fit">${fit}</div>
     <p class="price">${price}</p>
-    ${!compact && c.id !== 'ejemplo' ? `<a class="btn secondary sm block write" href="/mensajes/nuevo?p=${c.id}">${icon('chat', 'sm')} Hablar con ${esc(c.firstName)}</a>` : ''}
+    ${!compact && c.id !== 'ejemplo' ? `<a class="btn secondary sm block write" href="/mensajes/nuevo?p=${c.id}">${icon('chat', 'sm')} Escribir a ${esc(c.firstName)}</a>` : ''}
     ${!compact && c.why?.length ? `<details class="why"><summary>Por qué aparece aquí</summary><ul class="small" style="margin:4px 0;padding-left:20px">${c.why.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}
   </article>`;
 }
@@ -516,13 +514,20 @@ function altQueryFor(c) {
 route('/resultados', async () => {
   const d = draft();
   if (!d.zoneId) { navigate('/buscar/zona?flujo=1', { replace: true }); return { body: '' }; }
-  if (!S.online) return { title: 'Resultados', body: `<div class="pad section"><div class="note warn">${icon('alert')}<div><b>Sin conexión.</b> No mostramos horarios sin verificar. Tu búsqueda se conserva y la repetiremos al reconectar.</div></div></div>` };
-  const r = await runSearch(d);
+  if (!S.online) return { title: 'Resultados', body: `<div class="pad section"><div class="note warn">${icon('alert')}<div><b>Parece que has perdido la conexión.</b> Hemos conservado tu búsqueda. No mostramos horarios sin comprobarlos: la repetiremos al reconectar.</div></div></div>`, backTo: '/buscar' };
+  let r;
+  try { r = await runSearch(d); } catch (e) {
+    if (e instanceof ApiError && e.status && e.status < 500) throw e;
+    return { title: 'Resultados', backTo: '/buscar', body: `<div class="pad section"><div class="card empty"><p class="big">No hemos podido comprobar los horarios.</p><p class="muted">Tu búsqueda sigue aquí.</p><button class="btn primary" style="margin-top:12px" data-act="retrySearch">Volver a buscar</button></div></div>` };
+  }
   const s = specOf(d);
   const nf = Object.values(d.filters).filter((v) => v && !(Array.isArray(v) && !v.length)).length;
   const [l1, l2] = capsuleLines(d);
   const header = `${''}<div class="search-top"><div class="qbox"><button class="icon-btn back" data-act="back" data-fallback="/buscar" aria-label="Volver">${icon('back')}</button><button class="edit" data-act="editSearch" aria-label="Editar búsqueda: ${esc(capsuleText(d))}"><b>${esc(l1)}</b><span>${esc(l2)}</span></button></div><a class="round-btn" href="/resultados/filtros" aria-label="Filtros${nf ? ` (${nf} activos)` : ''}">${icon('filter')}${nf ? `<span class="dot">${nf}</span>` : ''}</a></div>`;
-  const head = `<div class="count-row"><p aria-live="polite">${r.total} ${r.total === 1 ? 'profesional disponible' : 'profesionales disponibles'}</p><button class="link-btn" data-act="openSort">Ordenar</button></div>${s.type === 'none' ? '<p class="pad small muted" style="margin-bottom:12px">Sin fecha: falta comprobar disponibilidad para tus días.</p>' : ''}`;
+  const zn = zoneById(d.zoneId)?.name || '';
+  const title = s.type === 'none' ? `${personas(r.total)} ${r.total === 1 ? 'trabaja' : 'trabajan'} en ${zn}` : r.total ? `${personas(r.total)} ${r.total === 1 ? 'tiene' : 'tienen'} libre tu horario` : '';
+  const sub = s.type === 'none' ? 'Mira su próxima franja libre o escríbeles para acordar el día.' : s.type === 'once' ? (s.dates || s.window ? 'Te enseñamos el hueco de cada persona dentro de lo que has elegido.' : `Para el ${fmtDateLong(s.date)}, de ${fmtTime(s.start)} a ${fmtTime(s.start + s.dur)}.`) : resumenSemanal(s).slice(0, 2).join(' ');
+  const head = `<div class="res-head">${title ? `<h1 class="res-t" aria-live="polite">${esc(title)}</h1><p class="res-s">${esc(sub)}</p>` : ''}<div class="count-row"><p class="small muted">${title ? '' : esc(sub)}</p><button class="link-btn" data-act="openSort">Ordenar</button></div></div>`;
   let list = r.exact.map((c) => proCard(c, d)).join('');
   if (r.empty) list = emptyState(r, d);
   let others = '';
@@ -564,10 +569,17 @@ act('applyAlt', (el) => {
   const specs = JSON.parse(document.getElementById('altData').textContent);
   const s = specs[Number(el.dataset.i)];
   const d = draft();
-  if (s.type === 'weekly') { d.weekly.days = s.days; d.weekly.start = s.start; } else { d.once.start = s.start; }
+  if (s.type === 'weekly') {
+    d.weekly.days = s.days; d.weekly.start = s.start;
+    if (s.window) { d.weekly.timeMode = 'flex'; d.weekly.window = s.window; }
+  } else {
+    if (s.window) { d.once.timeMode = 'flex'; d.once.window = s.window; } else { d.once.start = s.start; d.once.timeMode = 'hora'; }
+    if (!s.dates && s.date) { d.once.date = s.date; d.once.dayMode = 'fecha'; }
+  }
   saveDraft(d); clearSearchCache(); rerender();
 });
 act('editSearch', () => navigate('/buscar'));
+act('retrySearch', () => { clearSearchCache(); rerender(); });
 act('openSort', () => {
   const d = draft();
   const opts = [['recommended', 'Recomendado', 'Primero quien cubre más fechas, coincide con tu horario y tareas, y trabaja más cerca. Damos visibilidad a perfiles nuevos que cumplen. Nunca usamos género, edad, origen ni aspecto.'], ['price', 'Precio total', 'De menor a mayor importe de todas tus visitas.'], ['distance', 'Cercanía', 'Distancia aproximada a su zona de trabajo.'], ['rating', 'Valoraciones', 'Media de opiniones de visitas verificadas.']];
@@ -747,6 +759,7 @@ act('resetFilters', () => { const d = draft(); d.filters = {}; saveDraft(d); cle
 
 // ───────── 09 · Perfil público ─────────
 export function profileSpec(d, query) {
+  if (query.spec) { try { const sp = JSON.parse(query.spec); if (sp && sp.type) return sp; } catch {} }
   const s = specOf(d);
   if (query.alt && s.type !== 'none') {
     const ov = JSON.parse(query.alt);
@@ -759,7 +772,8 @@ route('/p/:id', async ({ params, query }) => {
   const d = draft();
   const spec = profileSpec(d, query);
   const [{ profile: p, reviews, next }, m] = await Promise.all([api(`/profiles/${params.id}`), api(`/profiles/${params.id}/match`, { method: 'POST', body: { spec, tasks: d.tasks, zoneId: d.zoneId, radiusKm: d.radiusKm, flexMin: d.flexMin } })]);
-  const slots = expandSpec(spec);
+  const eff = m.spec && m.spec.type ? m.spec : spec; // variante concreta que encaja a este perfil
+  const slots = expandSpec(eff);
   const n = slots.length;
   const cov = m.coverage;
   const fav = S.favs.has(p.id);
@@ -769,7 +783,7 @@ route('/p/:id', async ({ params, query }) => {
   if (!n) band = next ? `<p class="h3">Próxima franja disponible</p><p>${cap(fmtDateLong(next.date))}, de ${fmtTime(next.start)} a ${fmtTime(next.until)} (hasta ${durLabel(next.until - next.start)}).</p><p class="small muted" style="margin-top:4px">Elige tus fechas para comprobar si puede venir.</p>` : '<p>Sin huecos en las próximas tres semanas.</p>';
   else {
     const allOk = cov.ok === cov.total;
-    band = `<p class="h3">${allOk ? (n === 1 ? `Puede venir el ${fmtDayNum(slots[0].date).toLowerCase()}` : `Puede venir tus ${n} días`) : `Puede venir ${cov.ok} de tus ${n} días`}</p>${query.alt ? '<p class="small">Con el cambio que has elegido. Tu búsqueda no se modifica.</p>' : ''}
+    band = `<p class="h3">${allOk ? (n === 1 ? `Puede venir el ${fmtDayNum(slots[0].date).toLowerCase()}${isFlexible(spec) ? `, de ${fmtTime(slots[0].start)} a ${fmtTime(slots[0].start + slots[0].dur)}` : ''}` : `Puede venir tus ${n} días`) : `Puede venir ${cov.ok} de tus ${n} días`}</p>${query.alt ? '<p class="small">Con el cambio que has elegido. Tu búsqueda no se modifica.</p>' : isFlexible(spec) ? '<p class="small">Es el hueco que encaja dentro de lo que has elegido.</p>' : ''}
     <details style="margin-top:8px"><summary class="bold" style="cursor:pointer;min-height:40px;text-decoration:underline">Ver calendario</summary><ul style="list-style:none;padding:0;margin:8px 0 0">${m.per.map((x) => `<li class="row between" style="padding:6px 0;border-bottom:1px solid var(--linea)"><span class="small">${fmtSlot(x)}</span>${x.ok ? `<span class="badge-ok small">${icon('check', 'sm')} Libre</span>` : `<span class="badge-warn small">${x.alt ? `Puede a las ${fmtTime(x.alt.start)}` : 'No puede'}</span>`}</li>`).join('')}</ul></details>`;
   }
   const svcRows = p.services.map((s) => `<details class="list-item" style="display:block"><summary class="row between" style="cursor:pointer;min-height:44px"><b>${esc(s.name)}</b><span class="num">${money(s.rateCents)}/h${s.minDurationMin ? ` · mín. ${durShort(s.minDurationMin)}` : ''}</span></summary><div class="small" style="padding:6px 0"><p><b>Incluye:</b> ${esc((s.includes || []).join('; '))}.</p><p><b>No incluye:</b> ${esc((s.excludes || []).join('; '))}.</p><p><b>Productos:</b> ${s.materials === 'profesional' ? 'los trae incluidos' : 'los pone el hogar'}${s.supplementCents ? ` · Suplemento ${money(s.supplementCents)}` : ''}</p>${s.limits ? `<p>${esc(s.limits)}</p>` : ''}</div></details>`).join('');
@@ -805,10 +819,10 @@ route('/p/:id', async ({ params, query }) => {
   let main;
   if (m.paused) main = `<button class="btn secondary" disabled>No disponible</button>`;
   else if (!n) main = `<a class="btn secondary" href="/buscar/cuando?next=${encodeURIComponent('/p/' + p.id)}">Ver horarios</a>`;
-  else if (ok) main = `<button class="btn secondary" data-act="startBooking" data-id="${p.id}" data-alt="${esc(query.alt || '')}">${n === 1 ? 'Solicitar visita' : `Solicitar ${n} visitas`}</button>`;
+  else if (ok) main = `<button class="btn secondary" data-act="startBooking" data-id="${p.id}" data-alt="${esc(query.alt || '')}" data-spec="${esc(query.alt ? '' : JSON.stringify(eff))}">${n === 1 ? 'Solicitar visita' : `Solicitar ${n} visitas`}</button>`;
   else if (partialOk) main = `<button class="btn secondary" data-act="reviewDates" data-id="${p.id}">Revisar fechas</button>`;
   else main = `<a class="btn secondary" href="/buscar/cuando?next=${encodeURIComponent('/p/' + p.id)}">Ver horarios</a>`;
-  const bar = `<div class="sum"><span class="t">${money(m.perVisitCents)} por visita</span><span class="small muted">${n > 1 ? `<span class="num">${ok ? `${n} visitas · ${money(total)}` : `${cov.ok} de ${n} fechas`}</span>` : 'Escribir es gratis'}</span></div><div class="btns col">${m.paused ? '' : `<a class="btn primary xl" href="/mensajes/nuevo?p=${p.id}">${icon('chat')} Hablar con ${esc(p.firstName)}</a>`}${main}</div>`;
+  const bar = `<div class="sum"><span class="t">${money(m.perVisitCents)} por visita</span><span class="small muted">${n > 1 ? `<span class="num">${ok ? `${n} visitas · ${money(total)}` : `${cov.ok} de ${n} fechas`}</span>` : 'Escribir es gratis'}</span></div><div class="btns col">${m.paused ? '' : `<a class="btn primary xl" href="/mensajes/nuevo?p=${p.id}">${icon('chat')} Escribir a ${esc(p.firstName)}</a>`}${main}</div>`;
   return { title: p.displayName, header: '', body, actionBar: bar, mainClass: 'profile' };
 });
 export function reviewCard(r) {
@@ -827,7 +841,8 @@ act('reportReview', (el) => {
 });
 act('startBooking', (el) => {
   const d = draft();
-  const spec = profileSpec(d, el.dataset.alt ? { alt: el.dataset.alt } : {});
+  let spec = profileSpec(d, el.dataset.alt ? { alt: el.dataset.alt } : {});
+  if (el.dataset.spec) { try { spec = JSON.parse(el.dataset.spec); } catch {} }
   store.sset('ch.booking', { profileId: el.dataset.id, spec, tasks: d.tasks, priorities: d.priorities, details: d.details, zoneId: d.zoneId, key: Math.random().toString(36).slice(2) + Date.now() });
   navigate('/reservar/hogar');
 });
@@ -843,7 +858,7 @@ act('reviewDates', async (el) => {
     <button class="btn ghost block" data-close>Volver</button>`, { label: 'Revisar fechas' });
   p.el.querySelector('[data-x="alt"]')?.addEventListener('click', () => { const ov = Object.fromEntries(withAlt.map((x) => [x.date, { start: x.alt.start, dur: x.alt.dur }])); p.close(); navigate(`/p/${el.dataset.id}?alt=${encodeURIComponent(JSON.stringify(ov))}`); });
   p.el.querySelector('[data-x="drop"]').addEventListener('click', () => {
-    const s = specOf(d);
+    const s = m.spec || specOf(d);
     const spec = s.type === 'weekly' ? { ...s, removed: [...(s.removed || []), ...fails.map((x) => x.date)] } : s;
     store.sset('ch.booking', { profileId: el.dataset.id, spec, tasks: d.tasks, priorities: d.priorities, details: d.details, zoneId: d.zoneId, key: Math.random().toString(36).slice(2) + Date.now() });
     p.close(); navigate('/reservar/hogar');
@@ -897,7 +912,7 @@ route('/guardados', async ({ query }) => {
   </tbody></table></div></div>` : '';
   const body = `<div class="pad section">${!S.me && ids.length ? `<div class="note info">${icon('info')}<div>Guardados en este dispositivo. <a href="/acceso?motivo=${encodeURIComponent('Entra para sincronizar tus guardados')}&next=/guardados">Entra para sincronizarlos</a>.</div></div>` : ''}
     ${list.length ? `<p class="small muted" style="margin:8px 0">Disponibilidad recalculada para: <b>${esc(capsuleText(d))}</b>. Marca hasta ${CONFIG.booking.compareMax} para comparar.</p>${list.map((c) => `<div style="margin-top:12px">${c.paused ? `<div class="note warn" style="margin-bottom:6px">${icon('pause')}<div>${esc(c.firstName)} ha pausado su perfil. No se puede reservar.</div></div>` : ''}<label class="check" style="min-height:40px;padding:4px 0"><input type="checkbox" data-change="cmpToggle" value="${c.id}" ${cmp.includes(c.id) ? 'checked' : ''}/> Comparar</label>${proCard(c, d, { compact: true })}</div>`).join('')}${compare}`
-      : `<div class="empty"><p class="big">Aún no has guardado a nadie</p><p class="muted">Toca el corazón en un perfil para guardarlo sin abrir la ficha.</p><a class="btn primary" href="/resultados" style="margin-top:16px">Buscar profesionales</a></div>`}</div>`;
+      : `<div class="empty"><p class="big">¿Te ha gustado algún perfil?</p><p class="muted">Toca el corazón para encontrarlo aquí más tarde.</p><a class="btn primary" href="/resultados" style="margin-top:16px">Buscar profesionales</a></div>`}</div>`;
   return { title: 'Guardados', header: `<header class="appbar"><h1 style="margin-left:12px">Guardados</h1></header>`, body };
 });
 act('cmpToggle', (el) => {

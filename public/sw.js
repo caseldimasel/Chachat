@@ -1,7 +1,7 @@
 // Service worker de Chachat: permite instalar la app y abrirla sin conexión.
 // Siempre intenta la red primero (los datos y horarios deben ser actuales);
 // si no hay conexión, sirve la última copia de la interfaz. La API nunca se guarda.
-const CACHE = 'chachat-v2';
+const CACHE = 'chachat-v3';
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/styles.css', '/app.js', '/core.js', '/marca/avatar.png', '/marca/firma.png'])).then(() => self.skipWaiting()));
 });

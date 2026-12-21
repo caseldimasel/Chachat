@@ -3,6 +3,7 @@ import { S, api, loadMe, render, store } from './core.js';
 import { CONFIG } from './shared/config.js';
 import './screens/info.js';
 import './screens/search.js';
+import './screens/home.js';
 import './screens/booking.js';
 import './screens/pro.js';
 import './screens/ops.js';

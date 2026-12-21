@@ -13,7 +13,10 @@
 6. Aplazar una visita ya empezada (hasta 30 días) sin abrir una reclamación.
 7. Causas justificadas: hoy se marcan con una casilla y abren revisión; falta el selector de causas y la subida de justificantes.
 8. Emisión de facturas de los gastos de gestión (cuando lo decida la asesoría) y documento para la profesional.
-9. Presupuesto máximo como filtro del buscador (hoy solo se ordena por precio).
+9. ~~Presupuesto máximo como filtro del buscador~~ Hecho en «Añadir preferencias» (21/12/2026).
+9b. Recibir y contrastar los materiales que faltan: Manual de marca v7 y zip, Chachat-Copies.md, Chachat-Textos.json, Chachat-Prompt-UX.md, Funciones.md y las 39 pantallas de referencia (AUDITORIA-UX-CHACHAT.md).
+9c. Pasar a `public/shared/textos.js` las frases que aún se montan a mano en reservas, panel profesional y dinero (SISTEMA-DE-TEXTOS.md).
+9d. Recorrido de navegador de una reserva con margen («este fin de semana por la mañana») hasta el pago; geolocalización real en móvil.
 10. Notificaciones por correo (y push con VAPID) para los avisos clave, con preferencias por canal.
 11. Prueba automática de «termina antes, paga menos», del cambio de contacto y de la respuesta a opiniones.
 12. Vídeo de presentación opcional: se retiró por decisión anterior. Si se recupera: subida, compresión, moderación y almacenamiento de objetos (no en la base JSON).
