@@ -10,7 +10,8 @@
     "test": "node --test tests/*.test.js",
     "capturas": "node scripts/e2e.mjs --capturas",
     "e2e": "node scripts/e2e.mjs",
-    "e2e:web": "node scripts/e2e.mjs --web"
+    "e2e:web": "node scripts/e2e.mjs --web",
+    "recorridos": "node scripts/recorridos.mjs"
   },
   "engines": { "node": ">=20" }
 }

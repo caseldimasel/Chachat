@@ -1,14 +1,7 @@
 # Tareas pendientes (por prioridad)
 
 ## Del rediseño de buscador, servicios y chat
-- **Recorridos sin ejecutar** (ver PRUEBAS-UX.md):
-  - 21 y 22 (alta de profesional con ciertas tareas, de principio a fin en el navegador);
-  - 32 (chat con conexión interrumpida);
-  - 33 (mensajes largos con teclado abierto en un móvil real);
-  - 35 (cambio de estado en vivo mientras se usa la app).
-- **Recorridos parciales:**
-  - 15 (se abre el mapa, pero no se comprobó la vuelta);
-  - 34 (perfil sin fotos por API; sin revisión visual con nombres muy largos).
+- **Recorrido 33 en un móvil real** (iOS y Android): el teclado se ha emulado reduciendo la ventana.
 - **Adjuntar archivos en el chat.** El botón solo aparece con una conversación ya abierta y usa el adjunto que ya existía. No hay subida de documentos nueva.
 - **Estimaciones.** Los tiempos del estimador por tareas son orientativos y no se han validado con datos reales de visitas. Revisarlos cuando haya historial.
 - **IA externa para el generador de mensajes.** No se usa. Si se añade, hay que aplicar las medidas de privacidad (no enviar dirección, teléfono ni datos innecesarios).

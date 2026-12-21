@@ -17,7 +17,7 @@ Base: «PROMPT DEFINITIVO DE CHACHAT — REDISEÑO DE LA EXPERIENCIA DE USUARIO,
 | Profesional: «¿En qué puedes ayudar?», «¿Cuánto cobras por hora?», «Te piden ayuda con…» | 5 | `public/screens/pro.js` |
 | IA externa para generar mensajes | 1 | No se usa: el generador es local y no envía datos fuera. |
 
-`npm test` da 86/86; el recorrido de navegador da 21/21. Detalle en PRUEBAS-UX.md.
+`npm test` da 86/86; el recorrido de navegador da 21/21 y `npm run recorridos` 11/11. Los 40 recorridos pedidos están ejecutados (el 33 con teclado emulado). Detalle en PRUEBAS-UX.md.
 
 Última actualización: 21/12/2026 (buscador y experiencia de usuario). Rama `claude/great-wright-lqehsy` (PR #1).
 

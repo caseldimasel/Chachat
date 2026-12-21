@@ -121,7 +121,8 @@ export const actions = {};
 export const act = (name, fn) => { actions[name] = fn; };
 
 let current = null;
-export async function render({ scroll = null, silent = false } = {}) {
+let painted = null;
+export async function render({ scroll = null, silent = false, keep = false } = {}) {
   const seq = ++renderSeq;
   const url = new URL(loc().pathname + loc().search, 'http://x');
   const m = match(url.pathname) || match('/404');
@@ -134,16 +135,20 @@ export async function render({ scroll = null, silent = false } = {}) {
       clearTimeout(t);
       if (seq !== renderSeq) return;
       paint(out, m.r);
+      painted = url.pathname;
     } catch (e) {
       clearTimeout(t);
       if (seq !== renderSeq) return;
+      // Repintar la misma pantalla sin conexión no debe borrar lo que ya se ve (una conversación, un formulario):
+      // se mantiene y se avisa. Solo una navegación nueva muestra el aviso de «Sin conexión».
+      if (keep && e?.data?.offline && current.path === painted) { app.querySelector('main')?.removeAttribute('aria-busy'); toast('Sin conexión. Lo que ves puede no estar actualizado.'); return; }
       if (e instanceof ApiError && e.status === 401) { store.sset('ch.after', loc().pathname + loc().search); return navigate(`/acceso?motivo=${encodeURIComponent('Entra para continuar')}`, { replace: true }); }
       paint({ title: 'Algo no ha ido bien', body: errorBlock(e) }, m.r);
     }
   }
   if (scroll != null) requestAnimationFrame(() => window.scrollTo(0, scroll));
 }
-export const rerender = () => render({ scroll: window.scrollY });
+export const rerender = () => render({ scroll: window.scrollY, keep: true });
 
 function paint(out, r) {
   const app = document.getElementById('app');

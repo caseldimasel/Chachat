@@ -8,6 +8,8 @@
 11. **«Puede 0 de 8 fechas»** se ha sustituido por «Puede venir si cambias la hora».
 12. **«0 personas trabajan en…»** con filtros que dejan fuera a todos. El título se oculta y queda la explicación del filtro.
 13. **Precio duplicado en el perfil.** Se ha eliminado el de la cabecera.
+14. **Sin conexión, enviar un mensaje borraba la conversación de la pantalla** (recorrido 32). Causa: tras el fallo se repintaba la pantalla pidiendo la conversación al servidor, y esa petición también fallaba y mostraba «Algo no ha ido bien». Ahora repintar la misma pantalla sin conexión conserva lo que se ve (`render({ keep })` en `core.js`), la burbuja «No enviado» se añade sin pedir nada al servidor y «Reintentar» no se puede disparar dos veces a la vez.
+15. **La solicitud no se actualizaba cuando la profesional respondía** (recorrido 35). Había que salir y volver. Ahora `/solicitudes/:id` y `/reservas/:id` consultan el estado cada 4 s mientras están abiertas y visibles, y se actualizan solas; si estás escribiendo en un campo, solo avisa.
 
 1. **«Probar el {día}» no cambiaba la fecha.** En resultados sin huecos, la alternativa del día siguiente solo copiaba la hora y la búsqueda seguía en el mismo día. Ahora copia la fecha, o la franja si la búsqueda tenía margen.
 2. **Precio semanal con «cada dos semanas».** La tarjeta decía «por semana» cuando las visitas eran quincenales. Ahora dice «cada dos semanas» y cuenta las visitas reales por semana cuando se eligió «martes o jueves».

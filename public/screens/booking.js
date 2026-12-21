@@ -162,16 +162,26 @@ act('sendMsg', async (f, data) => {
     store.del(`ch.draft.${key}`);
     rerender();
   } catch (e) {
-    if (f.dataset.conv) { (pendingMsgs[f.dataset.conv] = pendingMsgs[f.dataset.conv] || []).push({ text, clientMsgId, failed: true }); store.del(`ch.draft.${key}`); rerender(); }
+    if (f.dataset.conv) {
+      const m = { text, clientMsgId, failed: true };
+      (pendingMsgs[f.dataset.conv] = pendingMsgs[f.dataset.conv] || []).push(m);
+      store.del(`ch.draft.${key}`);
+      // Sin conexión no se puede volver a pedir la conversación: se añade la burbuja «No enviado» a lo que ya se ve.
+      const list = document.getElementById('chatList');
+      if (list) { list.insertAdjacentHTML('beforeend', pendingHtml(f.dataset.conv, m)); const ta = f.querySelector('textarea'); if (ta) { ta.value = ''; ta.style.height = 'auto'; } window.scrollTo(0, document.body.scrollHeight); }
+      else rerender();
+    }
     toast(e.data?.offline ? 'No se ha enviado. Lo reintentaremos cuando pulses «Reintentar».' : e.message);
   }
 });
+const pendingHtml = (conv, m) => `<div class="bubble mine pending" style="opacity:.75" data-pending="${esc(m.clientMsgId)}">${esc(m.text)}<div class="meta">No enviado · <button class="link-btn" style="color:#fff;min-height:32px;padding:0" data-act="retryMsg" data-conv="${conv}" data-id="${m.clientMsgId}">Reintentar</button></div></div>`;
 act('retryMsg', async (el) => {
   const conv = el.dataset.conv;
   const m = pendingMsgs[conv]?.find((x) => x.clientMsgId === el.dataset.id);
-  if (!m) return;
+  if (!m || m.sending) return;
+  m.sending = true; // un segundo toque mientras se envía no lo duplica (y el servidor deduplica por clientMsgId)
   try { await api(`/conversations/${conv}/messages`, { method: 'POST', body: { text: m.text, clientMsgId: m.clientMsgId } }); pendingMsgs[conv] = pendingMsgs[conv].filter((x) => x !== m); rerender(); }
-  catch (e) { toast(e.message); }
+  catch (e) { m.sending = false; toast(e.data?.offline ? 'Sigues sin conexión. Tu mensaje está guardado: vuelve a pulsar «Reintentar» al recuperarla.' : e.message); }
 });
 route('/mensajes/nuevo', async ({ query }) => {
   const { profile: p } = await api(`/profiles/${query.p}`);
@@ -217,7 +227,7 @@ route('/mensajes/:id', async ({ params, query }) => {
   const list = r.messages;
   const near = (a, b) => a && b && a.kind !== 'system' && b.kind !== 'system' && a.kind !== 'proposal' && b.kind !== 'proposal' && a.mine === b.mine && Math.abs(b.at - a.at) < 5 * 60000;
   const lastMine = [...list].reverse().find((m) => m.mine && m.kind !== 'system')?.id;
-  const msgs = list.map((m, i) => msgHtml(m, r, c, { cont: near(list[i - 1], m), meta: !near(m, list[i + 1]), sent: m.id === lastMine })).join('') + (pendingMsgs[c.id] || []).map((m) => `<div class="bubble mine" style="opacity:.75">${esc(m.text)}<div class="meta">No enviado · <button class="link-btn" style="color:#fff;min-height:32px;padding:0" data-act="retryMsg" data-conv="${c.id}" data-id="${m.clientMsgId}">Reintentar</button></div></div>`).join('');
+  const msgs = list.map((m, i) => msgHtml(m, r, c, { cont: near(list[i - 1], m), meta: !near(m, list[i + 1]), sent: m.id === lastMine })).join('') + (pendingMsgs[c.id] || []).map((m) => pendingHtml(c.id, m)).join('');
   const recovered = store.get(`ch.draft.c.${c.id}`);
   const saved = query.propuesta && store.sget('ch.booking');
   const body = `<div data-pname="${esc(c.title)}"></div>${pin}<div class="chat" id="chatList" aria-live="polite">${msgs || `<p class="sys">Todavía no os habéis escrito. Pregunta lo que necesites antes de reservar.</p>`}${recovered ? '<p class="sys">Tu mensaje sigue en el cuadro de texto. Pulsa «Enviar» para mandarlo.</p>' : ''}
@@ -624,6 +634,27 @@ act('pickPm', (el) => { const b = booking(); if (b) { b.payMethodId = el.dataset
 act('savePm', async (f, data) => { const r = await api('/paymethods', { method: 'POST', body: { last4: data.last4 } }); const b = booking(); if (b) { b.payMethodId = r.method.id; saveBooking(b); } toast('Método de prueba guardado. No se ha cobrado nada.'); rerender(); });
 
 // ───────── 18 · Solicitud enviada ─────────
+// Si la otra persona responde mientras miras la solicitud o la reserva, la pantalla se actualiza sola.
+// Consulta el estado cada pocos segundos solo mientras sigues en esa pantalla y la pestaña está visible;
+// si estás escribiendo en un campo no se repinta (avisa y lo verás al terminar).
+const reqSig = (q) => [q.status, q.pendingWith, q.version?.v, (q.version?.slots || []).map((x) => x.status || '').join('')].join('|');
+function watchRequest(id, sig) {
+  const path = loc().pathname;
+  let warned = false;
+  const iv = setInterval(async () => {
+    if (loc().pathname !== path) return clearInterval(iv);
+    if (document.hidden || !navigator.onLine) return;
+    try {
+      const { request: q } = await api(`/requests/${id}`);
+      if (reqSig(q) === sig) return;
+      const a = document.activeElement;
+      if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.value) { if (!warned) { warned = true; toast('Hay novedades en esta solicitud. Se actualizará cuando termines.'); } return; }
+      clearInterval(iv);
+      announce(q.status === 'aceptada' ? 'Reserva confirmada' : 'La solicitud ha cambiado');
+      rerender();
+    } catch {}
+  }, 4000);
+}
 route('/solicitudes/:id', async ({ params, query }) => {
   const r = await api(`/requests/${params.id}`);
   const q = r.request;
@@ -660,7 +691,7 @@ route('/solicitudes/:id', async ({ params, query }) => {
     <ol class="timeline section">${steps.map(([l, st]) => `<li class="${st}"><span class="dotc">${st === 'done' ? icon('check', 'sm') : ''}</span><div><b>${l}</b></div></li>`).join('')}</ol>
     <div class="card">${q.version.slots.length === 1 ? `<p class="bold">${esc(fmtSlot(q.version.slots[0]))}</p>` : `<p class="bold">${q.version.slots.length} visitas · desde el ${esc(fmtDateLong(q.version.slots[0].date))}</p>`}<p class="small">${esc(q.tasks.map((t) => taskById(t)?.name).join(', '))} · ${esc(q.zone || '')}</p><p class="num bold" style="margin-top:6px">${money(q.version.totalCents)}${q.version.slots.length > 1 ? ' en total' : ''}</p>${pre ? `<p class="small" style="margin-top:4px">${pre.status === 'autorizado' ? `${money(pre.authorizedCents)} preautorizados. <b>No es un cobro</b>: se anula si no te aceptan.` : pre.status === 'anulado' ? 'Preautorización anulada. No se ha cobrado nada.' : esc(statusText.payment[pre.status] || pre.status)}</p>` : q.paymentPlan === 'retener_mas_tarde' ? `<p class="small" style="margin-top:4px">Hoy no se retiene nada: retendremos el importe ${CONFIG.booking.authorizeBeforeHours} h antes de la visita.</p>` : ''}</div>
     <div class="row section"><a class="btn secondary grow" href="/mensajes/${q.conversationId}">${icon('chat')} Escribir</a>${['enviada', 'contrapropuesta'].includes(q.status) ? `<button class="btn ghost" data-act="withdrawReq" data-id="${q.id}">Retirar solicitud</button>` : ''}</div>${alts}</div>`;
-  return { title: 'Tu solicitud', body, backTo: '/reservas' };
+  return { title: 'Tu solicitud', body, backTo: '/reservas', mount: () => watchRequest(q.id, reqSig(q)) };
 });
 act('confirmBank', async (el) => { await busy(el, async () => { try { const r = await api(`/payments/${el.dataset.pay}/complete-check`, { method: 'POST' }); toast(r.payment.status === 'autorizado' ? 'Banco confirmado. Solicitud enviada.' : 'El banco aún no ha confirmado.'); } catch (e) { toast(e.message); } rerender(); }); });
 act('reloadReq', () => rerender());
@@ -756,7 +787,7 @@ route('/reservas/:id', async ({ params }) => {
   const { q, body } = await bookingDetail(params.id);
   if (q.role === 'pro') { navigate(`/profesional/solicitudes/${q.id}`, { replace: true }); return { body: '' }; }
   if (q.status !== 'aceptada') { navigate(`/solicitudes/${q.id}`, { replace: true }); return { body: '' }; }
-  return { title: 'Tu reserva', body, backTo: '/reservas' };
+  return { title: 'Tu reserva', body, backTo: '/reservas', mount: () => watchRequest(q.id, reqSig(q)) };
 });
 const selectedVisits = () => [...document.querySelectorAll('.sel-visit:checked')].map((x) => x.value);
 act('changeRespond', async (el) => {

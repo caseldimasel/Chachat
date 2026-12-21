@@ -8,7 +8,8 @@
 - **Chat:** rediseñado, con un generador local del primer mensaje (`public/shared/mensajes.js`) y una tarjeta de propuesta (`booking.js`).
 - **Perfil y filtros:** perfil reordenado y filtros nuevos (`search.js`).
 - **Pruebas:** `npm test` da 86/86 y el recorrido de navegador 21/21. De los 40 recorridos, el estado de cada uno está en PRUEBAS-UX.md.
-- **Siguiente:** los recorridos no ejecutados de TAREAS-PENDIENTES («Del rediseño…»).
+- `npm run recorridos` (11/11) cubre los recorridos 12, 15, 20–25 y 32–35 con cuentas nuevas.
+- **Siguiente:** probar el recorrido 33 en un móvil real (TAREAS-PENDIENTES).
 
 ## Etapa anterior (21/12/2026, buscador y experiencia de usuario)
 - Portada «¿Quién te ayuda en casa?» con el buscador en tres desplegables, el asistente de horas, las preferencias y un botón con el recuento real: `public/screens/home.js`. Detalle en BUSCADOR-CHACHAT.md.
