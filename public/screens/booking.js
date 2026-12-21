@@ -1044,22 +1044,42 @@ act('incMsg', async (f, data) => { await api(`/incidents/${f.dataset.id}/message
 // ───────── 37 · Cuenta y privacidad ─────────
 route('/cuenta', async () => {
   if (!S.me) return { title: 'Cuenta', header: `<header class="appbar"><h1 style="margin-left:12px">Cuenta</h1></header>`, body: `<div class="pad section"><div class="card center"><p class="h3">Explora sin cuenta</p><p class="muted small" style="margin-top:4px">Te pediremos entrar para escribir, sincronizar guardados o enviar una solicitud.</p><a class="btn primary block" style="margin-top:12px" href="/acceso?motivo=${encodeURIComponent('Entra en tu cuenta')}&next=/cuenta">Entrar</a>${S.demo ? '<button class="btn ghost block" data-act="openDemo">Entrar con una cuenta de ejemplo</button>' : ''}</div><a class="card link row section" href="/profesional">${icon('sparkle')}<span class="grow"><b>Ofrecer mis servicios</b></span>${icon('chev')}</a></div>` };
-  const [{ homes }, pub] = await Promise.all([api('/homes'), api('/me/public-data')]);
   const me = S.me;
+  const isPro = me.activeMode === 'pro';
+  const [{ homes }, mine, acct] = await Promise.all([api('/homes'), isPro ? api('/pro/me').catch(() => null) : null, isPro ? api('/pro/payout-account').catch(() => null) : null]);
   const row = (href, ic, t, sub = '') => `<a class="list-item" href="${href}">${icon(ic)}<span class="grow"><b>${t}</b>${sub ? `<br><span class="small muted">${sub}</span>` : ''}</span>${icon('chev')}</a>`;
+  const p = mine?.profile;
+  // Una sola cuenta para las dos cosas: se elige qué hacer ahora y se conservan reservas, mensajes y datos.
+  const modes = me.activeMode === 'support' ? '' : `<div class="card section"><p class="bold">¿Qué quieres hacer ahora?</p>
+      <div class="mode-switch" role="radiogroup" aria-label="Modo de uso" style="margin-top:8px">
+        <button class="option ${!isPro ? 'on' : ''}" role="radio" aria-checked="${!isPro}" data-act="switchMode" data-m="client"><span class="ic">${icon('home')}</span><span class="stack-t"><b>Buscar ayuda para mi casa</b><span class="small muted">Tus visitas, tu hogar y tus pagos</span></span></button>
+        ${me.roles.includes('pro') ? `<button class="option ${isPro ? 'on' : ''}" role="radio" aria-checked="${isPro}" data-act="switchMode" data-m="pro"><span class="ic">${icon('broom')}</span><span class="stack-t"><b>Ofrecer mis servicios</b><span class="small muted">Tu agenda, tus casas y tus ingresos</span></span></button>` : `<a class="option" href="/profesional"><span class="ic">${icon('broom')}</span><span class="stack-t"><b>Ofrecer mis servicios</b><span class="small muted">Crea tu perfil gratis. No necesitas otra cuenta.</span></span></a>`}
+      </div>
+      <p class="xs muted" style="margin-top:8px">Tus conversaciones, reservas y datos se conservan al cambiar.</p>
+      ${me.roles.includes('support') ? `<button class="btn secondary block" style="margin-top:8px" data-act="switchMode" data-m="support">Ir a gestión</button>` : ''}</div>`;
+  const proBlock = isPro && p ? `<div class="card section" style="padding-top:4px;padding-bottom:4px">
+      <a class="list-item" href="/p/${p.id}">${avatar(p, 48)}<span class="grow"><b>${esc(p.firstName)} ${esc(p.lastInitial)}.</b><br><span class="small muted">${p.status === 'published' ? 'Perfil publicado' : p.status === 'paused' ? 'Perfil pausado' : 'Perfil sin publicar'} · Ver cómo te ven</span></span>${icon('chev')}</a>
+      ${row('/profesional/presentacion', 'edit', 'Tu presentación')}
+      ${row('/profesional/tarifas', 'euro', 'Servicios y tarifas', `${money(p.rateCents)}/h`)}
+      ${row('/profesional/disponibilidad', 'clock', 'Cambiar mis horarios')}
+      ${row('/profesional/zonas', 'pin', 'Zonas y desplazamientos')}
+      ${row('/profesional/casas', 'home', 'Mis casas')}
+      ${row('/profesional/cobros', 'lock', 'Añadir mi cuenta bancaria', acct?.account?.status === 'verificada' ? 'Lista para recibir pagos' : acct?.account ? 'Necesitamos comprobar algunos datos' : 'Falta añadir tu cuenta bancaria')}
+      ${row('/profesional/opiniones', 'star', 'Opiniones')}
+      ${row('/profesional/publicar', 'shield', 'Comprobaciones y publicación')}
+    </div>` : '';
+  const clientBlock = !isPro && me.activeMode !== 'support' ? `<div class="card section" style="padding-top:4px;padding-bottom:4px">
+      ${row('/mi-hogar', 'home', 'Mi hogar', `${homes.length} ${homes.length === 1 ? 'vivienda' : 'viviendas'}`)}
+      ${row('/cuenta/pagos', 'euroCircle', 'Pagos y recibos')}
+      ${row('/guardados', 'heart', 'Perfiles guardados')}
+    </div>` : '';
   const body = `<div class="pad section">
     <div class="card row">${avatar({ displayName: me.name, hue: 330 }, 56)}<div class="grow"><p class="h3">${esc(me.name)}</p><p class="small muted">${esc(me.contact)}</p></div></div>
-    <div class="card section"><p class="xs muted bold">Modo activo</p><p class="h3" style="margin-top:2px">${me.activeMode === 'pro' ? 'Profesional' : me.activeMode === 'support' ? 'Soporte' : 'Cliente'}</p>
-      ${me.roles.includes('pro') && me.activeMode !== 'pro' ? `<button class="btn secondary block" style="margin-top:8px" data-act="switchMode" data-m="pro">${icon('swap')} Cambiar a modo profesional</button>` : ''}
-      ${me.activeMode !== 'client' ? `<button class="btn secondary block" style="margin-top:8px" data-act="switchMode" data-m="client">${icon('swap')} Cambiar a modo cliente</button>` : ''}
-      ${!me.roles.includes('pro') ? `<a class="btn soft block" style="margin-top:8px" href="/profesional">Activar modo profesional</a>` : ''}
-      ${me.roles.includes('support') && me.activeMode !== 'support' ? `<button class="btn secondary block" style="margin-top:8px" data-act="switchMode" data-m="support">Ir a gestión</button>` : ''}</div>
+    ${modes}${proBlock}${clientBlock}
     <div class="card section" style="padding-top:4px;padding-bottom:4px">
       ${row('/cuenta/datos', 'user', 'Datos personales y acceso', esc(me.contact))}
+      ${row('/avisos', 'bell', 'Avisos y notificaciones', me.unreadNotifs ? `${me.unreadNotifs} sin leer` : 'Qué te avisamos y cuándo')}
       ${row('/cuenta/dispositivos', 'lock', 'Dispositivos')}
-      ${row('/cuenta/viviendas', 'door', 'Viviendas guardadas', `${homes.length} ${homes.length === 1 ? 'vivienda' : 'viviendas'}`)}
-      ${row('/cuenta/pagos', 'euroCircle', 'Pagos y recibos')}
-      ${row('/avisos', 'bell', 'Avisos y notificaciones', me.unreadNotifs ? `${me.unreadNotifs} sin leer` : '')}
       ${row('/cuenta/privacidad', 'lock', 'Qué información es pública')}
       ${row('/cuenta/bloqueados', 'ban', 'Perfiles bloqueados')}
       <div class="list-item">${icon('chat')}<span class="grow"><b>Idioma</b><br><span class="small muted">Español (España)</span></span></div>
@@ -1075,6 +1095,7 @@ route('/cuenta', async () => {
   return { title: 'Cuenta', header: `<header class="appbar"><h1 style="margin-left:12px">Cuenta</h1>${me.roles.includes('pro') ? `<span class="mode-pill">${me.activeMode === 'pro' ? 'Modo profesional' : 'Modo cliente'}</span>` : ''}</header>`, body };
 });
 act('switchMode', async (el) => {
+  if (S.me?.activeMode === el.dataset.m) return;
   const r = await api('/me/mode', { method: 'POST', body: { mode: el.dataset.m } });
   S.me = r.user;
   toast(el.dataset.m === 'pro' ? 'Ahora estás en modo profesional' : el.dataset.m === 'support' ? 'Modo soporte' : 'Ahora estás en modo cliente');

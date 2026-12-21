@@ -38,6 +38,22 @@ export const TEST_SCENARIO = {
   promotionsEnabled: false,
 };
 
+// Hipótesis económica de diciembre de 2026 (sustituye al escenario anterior, que no estaba aprobado).
+// Solo para desarrollo y simulación: no se activa en producción sin aprobación comercial y jurídica.
+// · 0 % para quien trabaja: recibe el importe íntegro del servicio.
+// · Servicio de Chachat que paga el hogar: 5 % en la primera visita entre dos personas y 3 % en las
+//   siguientes, con un máximo de 3,99 € por visita y un mínimo de 0 €.
+// · Transferencias ordinarias gratuitas, sin suscripción.
+export const HYPOTHESIS_2026 = {
+  ...TEST_SCENARIO,
+  name: 'Hipótesis 2026 · 0 % profesional · hogar 5 % / 3 % (máx. 3,99 €)',
+  clientFee: { pct: 5, repeatPct: 3, minCents: 0, maxCents: 399 },
+  levels: Object.fromEntries(LEVELS.map((l) => [l, { commissionPct: 0, acquisitionPct: 0 }])),
+  commission: { minCents: 0, maxCents: 0 },
+  payouts: { ...TEST_SCENARIO.payouts, standardFeeCents: 0, instantEnabled: false },
+  cancellation: { ...TEST_SCENARIO.cancellation },
+};
+
 // Tarifa sin comisiones: la que rige cuando no hay ninguna versión activa.
 export const ZERO_TARIFF = {
   ...TEST_SCENARIO,
@@ -67,7 +83,9 @@ export function quote(params, input) {
   const minTopUp = Math.max(0, minBooking - (base + supplement));
   const service = base + supplement + minTopUp;
 
-  const fee = service ? clamp(pctOf(service, P.clientFee.pct), P.clientFee.minCents, P.clientFee.maxCents) : 0;
+  // Primera visita entre estas dos personas o visita siguiente (si la tarifa distingue).
+  const feePct = input.first || P.clientFee.repeatPct == null ? P.clientFee.pct : P.clientFee.repeatPct;
+  const fee = service ? clamp(pctOf(service, feePct), P.clientFee.minCents, P.clientFee.maxCents) : 0;
   const tax = P.tax || { mode: 'none', vatPct: 0 };
   const feeTax = tax.mode === 'added' ? pctOf(fee, tax.vatPct) : 0;
 
@@ -93,7 +111,7 @@ export function quote(params, input) {
 
   return {
     inputs: { rateCents, durMin, supplementCents: supplement, fixedCents: input.fixedCents ?? null, minBookingCents: input.minBookingCents || 0, level, kind, first: !!input.first, discount: d ? { cents: d.cents, fundedBy: d.fundedBy, proSharePct: d.proSharePct, code: d.code || null, promoId: d.promoId || null } : null },
-    rateCents, durMin, level, kind, first: !!input.first,
+    rateCents, durMin, level, kind, first: !!input.first, feePct,
     base, supplement, minTopUp, service, fee, feeTax, discount, discountFundedBy: d?.fundedBy || null, discountProCents: proShare, discountPlatformCents: platformShare, promoCode: d?.code || null,
     total, commissionPct, commission, acquisitionPct, acquisition, commissionTax, commissionTotal: commission + acquisition + commissionTax,
     proReceives, proReceivesIfRepeat: service - commission - (tax.mode === 'added' ? pctOf(commission, tax.vatPct) : 0) - proShare,

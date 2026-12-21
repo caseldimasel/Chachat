@@ -269,6 +269,8 @@ const ICONS = {
   lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
   euroCircle: '<circle cx="12" cy="12" r="9"/><path d="M15 8.5a4 4 0 1 0 0 7M7.5 11h5M7.5 13.5h5"/>',
   walk: '<circle cx="13" cy="4.5" r="1.5"/><path d="M10 21l2-6 2.5 2.5V21M8 12l2.5-4.5h3L16 11l2.5 1M10.5 7.5 9 14"/>',
+  home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9v11.5h13V9"/><path d="M10 20.5V15h4v5.5"/>',
+  car: '<path d="M5 16.5V12l1.8-4.6A2 2 0 0 1 8.7 6h6.6a2 2 0 0 1 1.9 1.4L19 12v4.5"/><path d="M3.5 16.5h17M5 12h14"/><circle cx="7.5" cy="16.5" r="1.8"/><circle cx="16.5" cy="16.5" r="1.8"/>',
   door: '<path d="M5 21V4.5A1.5 1.5 0 0 1 6.5 3h11A1.5 1.5 0 0 1 19 4.5V21M3 21h18"/><path d="M14.5 12h.01"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
@@ -337,14 +339,20 @@ export function tabbar(which) {
   const mode = which || (S.me?.activeMode === 'pro' ? 'pro' : S.me?.activeMode === 'support' ? 'support' : 'client');
   const p = loc().pathname;
   const msgs = S.me?.unreadMsgs ? `<span class="count">${S.me.unreadMsgs}</span>` : '';
+  const pend = S.me?.proPending ? `<span class="count" aria-label="${S.me.proPending} pendientes">${S.me.proPending}</span>` : '';
   const tabs = mode === 'pro'
-    ? [['/profesional/hoy', 'sun', 'Hoy'], ['/profesional/agenda', 'agenda', 'Agenda'], ['/profesional/solicitudes', 'inbox', 'Solicitudes'], ['/mensajes', 'chat', 'Mensajes', msgs], ['/profesional/perfil', 'user', 'Perfil']]
+    ? [['/profesional/hoy', 'sun', 'Hoy', pend], ['/profesional/agenda', 'agenda', 'Agenda'], ['/profesional/ingresos', 'euroCircle', 'Ingresos'], ['/mensajes', 'chat', 'Mensajes', msgs], ['/cuenta', 'user', 'Cuenta']]
     : mode === 'support'
       ? [['/gestion', 'shield', 'Gestión'], ['/gestion?q=', 'search', 'Buscar'], ['/avisos', 'bell', 'Avisos'], ['/mensajes', 'chat', 'Mensajes'], ['/cuenta', 'user', 'Cuenta']]
-      : [['/buscar', 'search', 'Buscar'], ['/guardados', 'heart', 'Guardados'], ['/reservas', 'bookings', 'Reservas'], ['/mensajes', 'chat', 'Mensajes', msgs], ['/cuenta', 'user', 'Cuenta']];
+      : [['/buscar', 'search', 'Buscar'], ['/reservas', 'bookings', 'Mis visitas'], ['/mi-hogar', 'home', 'Mi hogar'], ['/mensajes', 'chat', 'Mensajes', msgs], ['/cuenta', 'user', 'Cuenta']];
   const isCur = (href) => {
     const h = href.split('?')[0];
-    if (h === '/buscar') return p.startsWith('/buscar') || p.startsWith('/resultados') || p.startsWith('/p/');
+    if (h === '/buscar') return p.startsWith('/buscar') || p.startsWith('/resultados') || p.startsWith('/p/') || p.startsWith('/guardados');
+    if (h === '/mi-hogar') return p.startsWith('/mi-hogar') || p.startsWith('/cuenta/viviendas') || p.startsWith('/cuenta/pagos');
+    if (h === '/profesional/hoy') return p.startsWith('/profesional/hoy') || p.startsWith('/profesional/solicitudes');
+    if (h === '/profesional/agenda') return p.startsWith('/profesional/agenda') || p.startsWith('/profesional/casas') || p.startsWith('/profesional/disponibilidad') || p.startsWith('/visitas');
+    if (h === '/profesional/ingresos') return ['/profesional/ingresos', '/profesional/saldo', '/profesional/cobros', '/profesional/resumen'].some((x) => p.startsWith(x));
+    if (h === '/cuenta') return p.startsWith('/cuenta') || ['/profesional/perfil', '/profesional/presentacion', '/profesional/tarifas', '/profesional/zonas', '/profesional/publicar', '/profesional/opiniones', '/profesional/nivel', '/profesional/calculadora', '/avisos'].some((x) => p.startsWith(x));
     if (h === '/reservas') return p.startsWith('/reservas') || p.startsWith('/solicitudes') || p.startsWith('/visitas');
     if (h === '/profesional/solicitudes') return p.startsWith('/profesional/solicitudes');
     if (h === '/profesional/perfil') return ['/profesional/perfil', '/profesional/presentacion', '/profesional/tarifas', '/profesional/zonas', '/profesional/disponibilidad', '/profesional/publicar', '/profesional/opiniones', '/profesional/ingresos', '/profesional/saldo', '/profesional/nivel', '/profesional/cobros', '/profesional/calculadora'].some((x) => p.startsWith(x));

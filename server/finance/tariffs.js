@@ -1,7 +1,7 @@
 // Versiones de tarifa. Las condiciones económicas no están en el código: viven en la base
 // de datos, tienen fecha de entrada en vigor, aprobaciones y estado. Cada reserva guarda
 // una copia inmutable de la versión que aceptó.
-import { TEST_SCENARIO, ZERO_TARIFF, LEVELS } from '../../public/shared/pricing.js';
+import { TEST_SCENARIO, HYPOTHESIS_2026, ZERO_TARIFF, LEVELS } from '../../public/shared/pricing.js';
 import { uid } from '../uid.js';
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -11,10 +11,24 @@ export function seedTariffs(db, now, { testScenario = true } = {}) {
   db.tariffs = db.tariffs || [];
   if (db.tariffs.length || !testScenario) return;
   db.tariffs.push({
-    id: uid('tar'), version: 1, name: TEST_SCENARIO.name, scenario: 'prueba', params: clone(TEST_SCENARIO), status: 'activa',
-    effectiveFrom: 0, createdAt: now, createdBy: 'sistema', approvals: { commercial: null, legal: null },
-    note: 'Porcentajes propuestos por Chachat para probar el sistema. No aprobados para producción.',
+    id: uid('tar'), version: 1, name: TEST_SCENARIO.name, scenario: 'prueba', params: clone(TEST_SCENARIO), status: 'retirada',
+    effectiveFrom: 0, createdAt: now, createdBy: 'sistema', approvals: { commercial: null, legal: null }, retiredAt: now,
+    note: 'Escenario anterior (5 % al hogar + comisión por nivel a quien trabaja). Sustituido por la hipótesis 2026. Se conserva para las reservas que lo aceptaron.',
   });
+  addHypothesis2026(db, now);
+}
+// Hipótesis 2026 como nueva versión de pruebas. Las reservas ya aceptadas conservan su copia.
+export function addHypothesis2026(db, now) {
+  if ((db.tariffs || []).some((t) => t.params?.clientFee?.repeatPct != null && t.name === HYPOTHESIS_2026.name)) return null;
+  const version = Math.max(0, ...db.tariffs.map((t) => t.version)) + 1;
+  for (const o of db.tariffs) if (o.status === 'activa') { o.status = 'retirada'; o.retiredAt = now; }
+  const t = {
+    id: uid('tar'), version, name: HYPOTHESIS_2026.name, scenario: 'prueba', params: clone(HYPOTHESIS_2026), status: 'activa',
+    effectiveFrom: 0, createdAt: now, createdBy: 'sistema', approvals: { commercial: null, legal: null },
+    note: 'Hipótesis de desarrollo y simulación. Pendiente de aprobación comercial y jurídica: en producción rige la tarifa sin comisiones.',
+  };
+  db.tariffs.push(t);
+  return t;
 }
 
 export function activeTariff(db, now) {
@@ -42,7 +56,7 @@ const int = (v, min, max, label) => Math.round(num(v, min, max, label));
 export function validateParams(p) {
   const out = clone(TEST_SCENARIO);
   out.name = String(p.name || out.name).slice(0, 80);
-  out.clientFee = { pct: num(p.clientFee?.pct ?? 0, 0, 30, 'Gastos de gestión (%)'), minCents: int(p.clientFee?.minCents ?? 0, 0, 5000, 'Gastos mínimos'), maxCents: int(p.clientFee?.maxCents ?? 0, 0, 50000, 'Gastos máximos') };
+  out.clientFee = { pct: num(p.clientFee?.pct ?? 0, 0, 30, 'Servicio de Chachat, primera visita (%)'), ...(p.clientFee?.repeatPct != null && p.clientFee?.repeatPct !== '' ? { repeatPct: num(p.clientFee.repeatPct, 0, 30, 'Servicio de Chachat, visitas siguientes (%)') } : {}), minCents: int(p.clientFee?.minCents ?? 0, 0, 5000, 'Gastos mínimos'), maxCents: int(p.clientFee?.maxCents ?? 0, 0, 50000, 'Gastos máximos') };
   for (const l of LEVELS) out.levels[l] = { commissionPct: num(p.levels?.[l]?.commissionPct ?? 0, 0, 40, `Comisión ${l}`), acquisitionPct: num(p.levels?.[l]?.acquisitionPct ?? 0, 0, 40, `Captación ${l}`) };
   out.kindAdjustPct = { single: num(p.kindAdjustPct?.single ?? 0, -20, 20, 'Ajuste puntual'), series: num(p.kindAdjustPct?.series ?? 0, -20, 20, 'Ajuste periódica') };
   out.commission = { minCents: int(p.commission?.minCents ?? 0, 0, 5000, 'Comisión mínima'), maxCents: int(p.commission?.maxCents ?? 0, 0, 100000, 'Comisión máxima') };

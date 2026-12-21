@@ -1,7 +1,8 @@
 // Pruebas económicas obligatorias (1–30) y recorrido completo de 35 pasos, contra el servidor real
 // (HTTP) con el proveedor de pagos SIMULADO. Cada prueba usa cuentas nuevas creadas por registro con
-// código. Importes en céntimos. Escenario de tarifas: el de pruebas de Chachat (5 % gestión, 8 %
-// comisión, 7 % captación en Bronce), que NO está aprobado para producción.
+// código. Importes en céntimos. Escenario de tarifas: el ANTERIOR de pruebas (5 % gestión, 8 %
+// comisión, 7 % captación en Bronce), activado a propósito para probar niveles y captación.
+// La hipótesis vigente (0 % profesional, 5 %/3 % hogar, máx. 3,99 €) se prueba en tests/economia.test.js.
 // Ejecuta: npm test
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -85,6 +86,8 @@ after(() => {
 });
 beforeEach(async () => {
   await ok(null, 'POST', '/api/demo/reset');
+  // Estas pruebas comprueban la mecánica de niveles y captación: usan el escenario anterior.
+  await ok(null, 'POST', '/api/demo/tariff', { scenario: 'anterior' });
   const cfg = await ok(null, 'GET', '/api/config');
   today = localParts(cfg.demo.now).date;
 });

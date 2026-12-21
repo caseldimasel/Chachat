@@ -24,7 +24,7 @@ export const CONFIG = {
     stepMin: 30,
     minDurationMin: 60,
     maxDurationMin: 480,
-    maxWeeks: 12,
+    maxWeeks: 26,
     renewBlockWeeks: 4,
     requestExpiryHours: 24,
     authorizeBeforeHours: 24,

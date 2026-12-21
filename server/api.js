@@ -3,12 +3,13 @@ import { CONFIG } from '../public/shared/config.js';
 import { zoneById, taskById, tasksPhrase, TASKS, distanceKm } from '../public/shared/catalog.js';
 import { expandSpec, isFlexible, candidateSpecs } from '../public/shared/schedule.js';
 import { fmtMoney } from '../public/shared/money.js';
-import { quote, requote, sumQuotes, clientView, cancellationQuote, payoutQuote, computeLevel, LEVELS, LEVEL_LABEL, TEST_SCENARIO } from '../public/shared/pricing.js';
+import { quote, requote, sumQuotes, clientView, cancellationQuote, payoutQuote, computeLevel, LEVELS, LEVEL_LABEL, TEST_SCENARIO, HYPOTHESIS_2026 } from '../public/shared/pricing.js';
 import { activeTariff, snapshot, seedTariffs, createVersion, activate as activateTariff, validateParams, isProduction } from './finance/tariffs.js';
 import { post, balance, proBalances, sumBy, reconcile } from './finance/ledger.js';
 import { simulatedProvider, dueSimEvents, SIM_CARDS } from './finance/provider.js';
 import { localParts, localToMs, addDays, fmtSlot, fmtTime, fmtDayNum, durLabel, weekday, mondayOf, fmtDateLong, dayNameByIdx } from '../public/shared/time.js';
 import { checkSlot, matchProfile, coversZone, rateFor, minFor, priceSlot, changeSentence, busyFor, ACTIVE_VISIT, windowsFor, PRICING } from './availability.js';
+import { gapNeeded, travelMinutes, occursOn, occurrences, TRANSPORTS } from '../public/shared/agenda.js';
 import { buildSeed, demoNow, emptyDb } from './seed.js';
 import { migrate } from './migrations.js';
 import { uid } from './uid.js';
@@ -155,7 +156,7 @@ function runSearch(db, body, now) {
       if (filters.minRating && !(st.avg >= filters.minRating)) continue;
       const pspec = flexible ? resolveSpecFor(db, p, body.spec, { tasks, now }) : body.spec;
       const pslots = flexible ? expandSpec(pspec) : slots;
-      const m = pslots.length ? matchProfile(db, p, { slots: pslots, tasks, flexMin, now }) : null;
+      const m = pslots.length ? matchProfile(db, p, { slots: pslots, tasks, flexMin, now, zoneId }) : null;
       const c = card(db, p, { ...ctx, slots: pslots, radiusKm: filters.radiusKm || radiusKm }, m);
       c.spec = pspec || { type: 'none' };
       if (filters.maxVisit && c.perVisitCents > filters.maxVisit) continue;
@@ -226,7 +227,7 @@ function runSearch(db, body, now) {
         if (slots.length > 1 && !p.acceptsSeries) continue;
         const pspec = flexible ? resolveSpecFor(db, p, body.spec, { tasks: offered, now }) : body.spec;
         const pslots = flexible ? expandSpec(pspec) : slots;
-        const m = pslots.length ? matchProfile(db, p, { slots: pslots, tasks: offered, flexMin, now }) : null;
+        const m = pslots.length ? matchProfile(db, p, { slots: pslots, tasks: offered, flexMin, now, zoneId }) : null;
         if (m && m.okCount !== m.total) continue;
         const c = card(db, p, { ...ctx, tasks: offered, slots: pslots }, m);
         c.spec = pspec || { type: 'none' };
@@ -875,7 +876,10 @@ function meView(db, u, now) {
   const unreadNotifs = db.notifications.filter((n) => n.userId === u.id && !n.read).length;
   const convs = db.conversations.filter((x) => x.clientId === u.id || x.proUserId === u.id);
   const unreadMsgs = convs.reduce((a, cv) => a + db.messages.filter((m) => m.convId === cv.id && m.senderId !== u.id && m.at > (cv.lastRead?.[u.id] || 0)).length, 0);
-  return { id: u.id, name: u.name, contact: u.contact, roles: u.roles, activeMode: u.activeMode, marketing: u.marketing, proProfile: prof ? { id: prof.id, status: prof.status, draftStep: prof.draftStep } : null, unreadNotifs, unreadMsgs };
+  // Lo que espera una respuesta de la profesional: solicitudes y cambios de horario propuestos por el hogar.
+  const proPending = prof ? db.requests.filter((r) => r.profileId === prof.id && r.pendingWith === 'pro' && ['enviada', 'contrapropuesta'].includes(r.status)).length
+    + (db.changes || []).filter((ch) => ch.status === 'pendiente' && ch.proposedBy === 'client' && db.requests.find((r) => r.id === ch.requestId)?.profileId === prof.id).length : 0;
+  return { id: u.id, name: u.name, contact: u.contact, roles: u.roles, activeMode: u.activeMode, marketing: u.marketing, proProfile: prof ? { id: prof.id, status: prof.status, draftStep: prof.draftStep } : null, unreadNotifs, unreadMsgs, proPending, prefs: u.prefs || null };
 }
 route('GET', '/api/me', (c) => ({ user: c.user ? meView(c.db, c.user, c.now) : null }));
 route('POST', '/api/me/mode', (c) => {
@@ -977,7 +981,7 @@ route('POST', '/api/profiles/:id/match', (c) => {
   const tasks = c.body.tasks?.length ? c.body.tasks : ['habitual'];
   const spec = resolveSpecFor(c.db, p, c.body.spec || { type: 'none' }, { tasks, now: c.now });
   const slots = expandSpec(spec);
-  const m = matchProfile(c.db, p, { slots, tasks, flexMin: c.body.flexMin || 0, now: c.now });
+  const m = matchProfile(c.db, p, { slots, tasks, flexMin: c.body.flexMin || 0, now: c.now, zoneId: c.body.zoneId || null });
   return { ...card(c.db, p, { zoneId: c.body.zoneId || p.areas[0], radiusKm: c.body.radiusKm || 3, tasks, slots, now: c.now }, slots.length ? m : null), spec, paused: p.status !== 'published' };
 });
 function reviewView(r) {
@@ -1166,7 +1170,7 @@ route('POST', '/api/conversations/:id/proposals', (c) => {
   if (!slots.length) fail(400, 'Indica al menos una fecha');
   const tasks = c.body.tasks?.length ? c.body.tasks : ['habitual'];
   for (const s of slots) {
-    const chk = checkSlot(c.db, p, s, { now: c.now, tasks, ignoreNotice: byPro });
+    const chk = checkSlot(c.db, p, s, { now: c.now, tasks, ignoreNotice: byPro, zoneId: c.db.homes.find((h) => h.userId === cv.clientId)?.zoneId || null });
     if (!chk.ok) fail(409, `${fmtSlot(s)}: ${chk.reasons.map((r) => r.text).join('. ')}`);
   }
   const terms = byPro ? proposalTerms(c, p) : {};
@@ -1290,6 +1294,8 @@ function validateBooking(c, u, b) {
   const slots = expandSpec(b.spec);
   if (!slots.length) fail(400, 'Elige al menos una fecha');
   if (slots.length > CONFIG.booking.maxWeeks * 7) fail(400, 'Demasiadas fechas para una sola solicitud');
+  if (slots.length === 1 && p.acceptsSingle === false) fail(409, `${p.firstName} ahora solo acepta visitas que se repiten. Puedes proponerle una visita cada semana o escribirle.`, { code: 'single_not_accepted' });
+  if (slots.length > 1 && p.acceptsSeries === false) fail(409, `${p.firstName} ahora solo acepta visitas sueltas. Puedes reservar una o escribirle.`, { code: 'series_not_accepted' });
   return { p, tasks, slots };
 }
 // Resumen económico antes de pagar: lo calcula el servidor con la tarifa vigente.
@@ -1332,7 +1338,7 @@ route('POST', '/api/requests', (c) => {
   if (!cov.ok) fail(409, `${p.firstName} no trabaja en ${zoneById(home.zoneId)?.name}`, { step: 'hogar' });
   const pm = c.db.payMethods.find((m) => m.id === b.payMethodId && m.userId === u.id);
   if (!pm) fail(400, 'Añade un método de pago antes de enviar la solicitud', { step: 'pago' });
-  const per = slots.map((s) => ({ ...s, check: checkSlot(c.db, p, s, { now: c.now, tasks }) }));
+  const per = slots.map((s) => ({ ...s, check: checkSlot(c.db, p, s, { now: c.now, tasks, zoneId: home.zoneId }) }));
   const bad = per.filter((x) => !x.check.ok);
   if (bad.length) fail(409, bad.length === 1 ? `Ha cambiado una fecha: ${fmtSlot(bad[0])}. ${bad[0].check.reasons.map((r) => r.text).join('. ')}` : `Han cambiado ${bad.length} fechas`, { conflicts: bad.map((x) => ({ date: x.date, start: x.start, dur: x.dur, reasons: x.check.reasons.map((r) => r.text) })) });
   // El cliente confirma el total que ha visto; si el servidor calcula otro, se le avisa.
@@ -1360,7 +1366,7 @@ route('GET', '/api/requests/:id', (c) => {
   const s = requestSummary(c.db, u, r);
   const p = profileOf(c.db, r.profileId);
   const v = versionOf(r);
-  const conflicts = v.slots.map((sl) => ({ date: sl.date, start: sl.start, dur: sl.dur, ...checkSlot(c.db, p, sl, { now: c.now, tasks: r.tasks, excludeVisitIds: c.db.visits.filter((x) => x.requestId === r.id).map((x) => x.id) }) }));
+  const conflicts = v.slots.map((sl) => ({ date: sl.date, start: sl.start, dur: sl.dur, ...checkSlot(c.db, p, sl, { now: c.now, tasks: r.tasks, zoneId: r.zoneId, excludeVisitIds: c.db.visits.filter((x) => x.requestId === r.id).map((x) => x.id) }) }));
   const payments = c.db.payments.filter((x) => x.requestId === r.id);
   const changes = c.db.changes.filter((x) => x.requestId === r.id);
   const completed = c.db.visits.filter((x) => x.requestId === r.id && x.status === 'completada');
@@ -1414,7 +1420,7 @@ route('POST', '/api/requests/:id/accept', (c) => {
   const acct = payoutAccountOf(c.db, r.proUserId);
   if (!acct || acct.status !== 'verificada') fail(409, role === 'pro' ? 'Antes de aceptar reservas, configura tu cuenta de cobro para poder recibir el dinero.' : `${p.firstName} todavía no puede recibir pagos. Te avisaremos cuando pueda.`, { code: 'payout_account', link: '/profesional/cobros' });
   // Validación atómica de todas las fechas: o todas o ninguna.
-  const per = v.slots.map((s) => ({ ...s, check: checkSlot(c.db, p, s, { now: c.now, tasks: r.tasks, ignoreNotice: true }) }));
+  const per = v.slots.map((s) => ({ ...s, check: checkSlot(c.db, p, s, { now: c.now, tasks: r.tasks, ignoreNotice: true, zoneId: r.zoneId }) }));
   const bad = per.filter((x) => !x.check.ok);
   if (bad.length) fail(409, `No se puede confirmar: ${bad.map((x) => fmtSlot(x)).join('; ')} ya no está libre. No se ha reservado ninguna fecha.`, { conflicts: bad.map((x) => ({ date: x.date, start: x.start, reasons: x.check.reasons.map((y) => y.text) })) });
   const created = v.slots.map((s, i) => ({ id: uid('vis'), requestId: r.id, index: i + 1, clientId: r.clientId, profileId: r.profileId, proUserId: r.proUserId, homeId: r.homeId, date: s.date, start: s.start, dur: s.dur, breakdown: s.breakdown, agreedVersion: v.v, status: 'confirmada', events: [{ type: 'confirmada', at: c.now, by: role }], extensions: [], tasksDone: [] }));
@@ -1449,7 +1455,7 @@ route('POST', '/api/requests/:id/counter', (c) => {
   const slots = (c.body.slots || []).map((s) => ({ date: s.date, start: Number(s.start), dur: Number(s.dur) }));
   if (!slots.length) fail(400, 'La propuesta necesita al menos una fecha');
   for (const s of slots) {
-    const chk = checkSlot(c.db, p, s, { now: c.now, tasks: r.tasks, ignoreNotice: true });
+    const chk = checkSlot(c.db, p, s, { now: c.now, tasks: r.tasks, ignoreNotice: true, zoneId: r.zoneId });
     if (!chk.ok) fail(409, `${fmtSlot(s)}: ${chk.reasons.map((x) => x.text).join('. ')}`);
   }
   const terms = role === 'pro' ? { ...versionOf(r).terms, ...proposalTerms(c, p) } : versionOf(r).terms;
@@ -1602,11 +1608,13 @@ const visitFor = (c) => {
 };
 function canExtend(db, v, minutes) {
   const p = profileOf(db, v.profileId);
-  const buf = p.bufferMin ?? 30;
+  const r = db.requests.find((x) => x.id === v.requestId);
   const end = v.start + v.dur + minutes;
-  const busy = busyFor(db, v.profileId, v.date, { excludeVisitIds: [v.id] });
-  const clash = busy.find((b) => v.start < b.end + buf && b.start - buf < end);
-  return clash ? { ok: false, reason: `No cabe: tiene otra visita a las ${fmtTime(clash.start)} y necesita ${buf} min para desplazarse` } : { ok: true };
+  const next = busyFor(db, v.profileId, v.date, { excludeVisitIds: [v.id] }).find((b) => b.start >= v.start + v.dur);
+  if (!next) return { ok: true };
+  const gap = next.kind === 'bloqueo' ? { minutes: 0 } : gapNeeded(p, r?.zoneId, next.zoneId);
+  if (end + gap.minutes <= next.start) return { ok: true };
+  return { ok: false, reason: next.kind === 'bloqueo' ? `No cabe: a las ${fmtTime(next.start)} tiene un hueco bloqueado` : `No cabe: tiene otra visita a las ${fmtTime(next.start)} y necesita unos ${gap.minutes} min para llegar` };
 }
 route('GET', '/api/visits/:id', (c) => {
   const v = visitFor(c);
@@ -1753,7 +1761,7 @@ route('POST', '/api/changes', (c) => {
   if (c.db.changes.some((ch) => ch.status === 'pendiente' && ch.visitIds.some((id) => ids.includes(id)))) fail(409, 'Ya hay un cambio pendiente para alguna de esas visitas');
   const p = profileOf(c.db, r.profileId);
   const to = vis.map((v) => ({ visitId: v.id, date: c.body.date && vis.length === 1 ? c.body.date : v.date, start: c.body.start != null ? Number(c.body.start) : v.start, dur: c.body.dur ? Number(c.body.dur) : v.dur }));
-  const checks = to.map((t) => ({ ...t, check: checkSlot(c.db, p, t, { now: c.now, tasks: r.tasks, excludeVisitIds: ids, ignoreNotice: true }) }));
+  const checks = to.map((t) => ({ ...t, check: checkSlot(c.db, p, t, { now: c.now, tasks: r.tasks, excludeVisitIds: ids, ignoreNotice: true, zoneId: r.zoneId }) }));
   const bad = checks.filter((x) => !x.check.ok);
   const before = vis.reduce((a, v) => a + v.breakdown.total, 0);
   const after = to.reduce((a, t) => { const v0 = vis.find((x) => x.id === t.visitId); return a + requote(reqParams(c.db, r, c.now), v0.breakdown, { durMin: t.dur }).total; }, 0);
@@ -1785,7 +1793,7 @@ route('POST', '/api/changes/:id/respond', (c) => {
   if (role === ch.proposedBy) fail(409, 'La otra parte debe responder');
   const p = profileOf(c.db, r.profileId);
   if (c.body.accept) {
-    const bad = ch.items.filter((it) => !checkSlot(c.db, p, it.to, { now: c.now, tasks: r.tasks, excludeVisitIds: ch.visitIds, ignoreNotice: true }).ok);
+    const bad = ch.items.filter((it) => !checkSlot(c.db, p, it.to, { now: c.now, tasks: r.tasks, excludeVisitIds: ch.visitIds, ignoreNotice: true, zoneId: r.zoneId }).ok);
     if (bad.length) { ch.status = 'no_disponible'; fail(409, 'La alternativa ya no está disponible. Se mantiene el acuerdo anterior.'); }
     for (const it of ch.items) {
       const v = c.db.visits.find((x) => x.id === it.visitId);
@@ -1972,7 +1980,7 @@ function missingForPublish(p) {
 route('PUT', '/api/pro/profile', (c) => {
   const p = needPro(c);
   const b = c.body;
-  const next = { ...p, ...pick(b, ['firstName', 'lastInitial', 'experienceYears', 'languages', 'age', 'quote', 'howIWork', 'bio', 'areas', 'radiusKm', 'rateCents', 'minDurationMin', 'weekly', 'exceptions', 'minNoticeHours', 'bufferMin', 'petsOk', 'products', 'acceptsSeries', 'acceptsStable', 'acceptsOneHour', 'services', 'draftStep', 'video', 'hue']) };
+  const next = { ...p, ...pick(b, ['firstName', 'lastInitial', 'experienceYears', 'languages', 'age', 'quote', 'howIWork', 'bio', 'areas', 'radiusKm', 'rateCents', 'minDurationMin', 'weekly', 'exceptions', 'minNoticeHours', 'bufferMin', 'transport', 'travelMarginMin', 'maxMinutesDay', 'maxMinutesWeek', 'acceptsSingle', 'petsOk', 'products', 'acceptsSeries', 'acceptsStable', 'acceptsOneHour', 'services', 'draftStep', 'video', 'hue']) };
   // Validaciones de coherencia: se resuelven en el mismo sitio.
   if (next.age != null && next.age !== '' && Number(next.age) < 18) fail(400, 'La edad pública solo puede indicarse si eres mayor de edad', { field: 'age' });
   if (next.acceptsOneHour && next.minDurationMin > 60) fail(400, 'Has marcado «Acepto visitas de una hora» pero tu mínimo es de más de una hora. Elige una de las dos.', { field: 'acceptsOneHour' });
@@ -1983,21 +1991,30 @@ route('PUT', '/api/pro/profile', (c) => {
     next.rateCents = Math.min(...b.services.map((s) => s.rateCents));
   }
   if (b.areas) for (const a of b.areas) if (!zoneById(a)) fail(400, 'Zona no válida', { field: 'areas' });
-  if (b.exceptions) {
-    const conflicts = [];
-    for (const e of b.exceptions) {
-      for (const v of c.db.visits.filter((x) => x.profileId === p.id && x.date === e.date && ACTIVE_VISIT.has(x.status))) {
-        if (!(e.windows || []).some(([a, z]) => a <= v.start && v.start + v.dur <= z)) conflicts.push(visitLite(c.db, v));
-      }
+  if (b.transport != null && !TRANSPORTS.some((t) => t.id === b.transport)) fail(400, 'Elige cómo te desplazas', { field: 'transport' });
+  for (const [k, lo, hi] of [['travelMarginMin', 0, 60], ['maxMinutesDay', 60, 16 * 60], ['maxMinutesWeek', 60, 80 * 60]]) {
+    if (b[k] === null || b[k] === '' || b[k] === 0) next[k] = null;
+    else if (b[k] != null) { const n = Number(b[k]); if (!(n >= lo && n <= hi)) fail(400, 'Revisa los límites de horas', { field: k }); next[k] = n; }
+  }
+  if (next.acceptsSingle === false && next.acceptsSeries === false) fail(400, 'Acepta al menos visitas puntuales o visitas periódicas', { field: 'acceptsSingle' });
+  // Cambiar horarios o bloquear días nunca cancela ni mueve visitas confirmadas: se explica cuáles
+  // quedan fuera del nuevo horario y la persona decide qué hacer con cada una.
+  const affected = [];
+  if (b.weekly || b.exceptions) {
+    const today = localParts(c.now).date;
+    for (const v of c.db.visits.filter((x) => x.profileId === p.id && x.date >= today && ACTIVE_VISIT.has(x.status))) {
+      if (!windowsFor(next, v.date).some(([a, z]) => a <= v.start && v.start + v.dur <= z)) affected.push({ ...visitLite(c.db, v), clientName: firstName(c.db, v.clientId), requestId: v.requestId });
     }
-    if (conflicts.length) fail(409, 'Tienes visitas confirmadas en esas fechas. Gestiónalas por separado antes de bloquear el día.', { conflicts });
+    affected.sort((x, y) => x.date.localeCompare(y.date) || x.start - y.start);
+    if (affected.length && !b.keepAffected) fail(409, affected.length === 1 ? 'Tienes una visita confirmada fuera de ese horario. Sigue confirmada: decide qué hacer con ella.' : `Tienes ${affected.length} visitas confirmadas fuera de ese horario. Siguen confirmadas: decide qué hacer con cada una.`, { conflicts: affected, code: 'affected_visits' });
   }
   if (b.photo && !String(b.photo).startsWith('demo:')) { const f = parseFile({ name: 'foto', dataUrl: b.photo }); if (!f.type.startsWith('image/')) fail(400, 'La foto debe ser JPG o PNG'); next.photo = `data:${f.type};base64,${f.data}`; }
   if (b.photo === null) next.photo = null;
   delete next.video;
   next.updatedAt = c.now;
+  delete next.keepAffected;
   Object.assign(p, next);
-  return { profile: p, missing: missingForPublish(p) };
+  return { profile: p, missing: missingForPublish(p), affected };
 });
 // Fotos de trabajos: hasta 6, JPG o PNG, sin metadatos de ubicación.
 route('POST', '/api/pro/gallery', (c) => {
@@ -2851,6 +2868,16 @@ route('POST', '/api/demo/reset', (c) => {
   if (!demoAllowed()) fail(404, 'No disponible');
   c.reset();
   return { ok: true };
+});
+// Solo en el entorno de pruebas: vuelve a activar el escenario anterior (5 % al hogar + comisión por
+// nivel) para comprobar la mecánica del motor con niveles y captación. Las reservas guardan su copia.
+route('POST', '/api/demo/tariff', (c) => {
+  if (!demoAllowed()) fail(404, 'No disponible');
+  const want = c.body.scenario === 'anterior' ? TEST_SCENARIO : HYPOTHESIS_2026;
+  for (const o of c.db.tariffs) if (o.status === 'activa') { o.status = 'retirada'; o.retiredAt = c.now; }
+  const t = createVersion(c.db, c.now - 1000, 'sistema', { params: want, name: want.name, note: 'Activada desde el entorno de pruebas', effectiveFrom: 0 });
+  t.status = 'activa'; t.activatedAt = c.now;
+  return { tariff: { id: t.id, version: t.version, name: t.name } };
 });
 route('POST', '/api/demo/clock', (c) => {
   if (!demoAllowed()) fail(404, 'No disponible');

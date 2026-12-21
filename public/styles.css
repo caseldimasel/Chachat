@@ -829,3 +829,7 @@ html.hso-lock, html.hso-lock body { overflow: hidden; }
 .prof-rate b { font-size: 18px; }
 .wk-list { list-style: none; margin: 8px 0 0; padding: 0; }
 .wk-list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--linea); font-size: 15px; }
+
+/* Cambio de modo en Cuenta */
+.mode-switch .option { align-items: center; }
+.stack-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }

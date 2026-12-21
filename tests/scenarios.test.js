@@ -24,13 +24,14 @@ const clock = (body) => ok(null, 'POST', '/api/demo/clock', body);
 const search = (body) => ok(null, 'POST', '/api/search', body);
 const card = (r, id) => [...r.exact, ...r.flex, ...r.partial].find((c) => c.id === id);
 
+const reset = async () => { await ok(null, 'POST', '/api/demo/reset'); await ok(null, 'POST', '/api/demo/tariff', { scenario: 'anterior' }); };
 before(async () => {
   srv = await startServer({ port: 0, dbFile: path.join(dir, 'db.json'), quiet: true });
   base = `http://localhost:${srv.port}`;
 });
 after(() => { srv.server.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 beforeEach(async () => {
-  await ok(null, 'POST', '/api/demo/reset');
+  await reset();
   ref = (await ok(null, 'GET', '/api/config')).demo.refMonday;
 });
 
@@ -180,14 +181,14 @@ test('D · ampliación de 30 min: 32 → 40 € si se acepta y cabe; 32 € si s
   assert.equal((await ok(marina, 'GET', `/api/visits/${v.id}`)).visit.breakdown.total, 4200);
 
   // Rechazada
-  await ok(null, 'POST', '/api/demo/reset');
+  await reset();
   ({ marina, p, v } = await runningVisit({ date: day, start: 540, dur: 120 }));
   await ok(p, 'POST', `/api/visits/${v.id}/extension`, { minutes: 30 });
   await ok(marina, 'POST', `/api/visits/${v.id}/extension/respond`, { accept: false });
   assert.equal((await ok(marina, 'GET', `/api/visits/${v.id}`)).visit.breakdown.total, 3360);
 
   // Caducada: se mantiene la hora de fin
-  await ok(null, 'POST', '/api/demo/reset');
+  await reset();
   ({ marina, p, v } = await runningVisit({ date: day, start: 540, dur: 120 }));
   await ok(p, 'POST', `/api/visits/${v.id}/extension`, { minutes: 30 });
   await clock({ advanceMin: 20 });
@@ -196,7 +197,7 @@ test('D · ampliación de 30 min: 32 → 40 € si se acepta y cabe; 32 € si s
   assert.equal((await ok(marina, 'GET', `/api/visits/${v.id}`)).visit.breakdown.total, 3360);
 
   // Conflicto: otra visita justo después impide ampliar
-  await ok(null, 'POST', '/api/demo/reset');
+  await reset();
   const jorge = await login('u_jorge', 'client');
   await ok(jorge, 'POST', '/api/paymethods', { last4: '4242' });
   const pmJ = (await ok(jorge, 'GET', '/api/paymethods')).methods[0].id;
@@ -283,7 +284,7 @@ test('E2 · pago que requiere acción, rechazado y en comprobación', async () =
   const marina = await login('u_marina', 'client');
   const day = addDays(ref, 1);
   for (const [last4, expect] of [['3155', 'requiere_accion'], ['0002', 'fallido']]) {
-    await ok(null, 'POST', '/api/demo/reset');
+    await reset();
     const m = await login('u_marina', 'client');
     const pm = (await ok(m, 'POST', '/api/paymethods', { last4 })).method;
     const req = (await request(m, 'elena', { type: 'once', date: day, start: 540, dur: 60 }, { payMethodId: pm.id })).request;
@@ -293,7 +294,7 @@ test('E2 · pago que requiere acción, rechazado y en comprobación', async () =
     const pv = await ok(m, 'GET', `/api/visits/${v.id}`);
     assert.equal(pv.payment.status, expect, `tarjeta ${last4}`);
   }
-  await ok(null, 'POST', '/api/demo/reset');
+  await reset();
   const m = await login('u_marina', 'client');
   const pm = (await ok(m, 'POST', '/api/paymethods', { last4: '1117' })).method;
   const req = (await request(m, 'elena', { type: 'once', date: day, start: 540, dur: 60 }, { payMethodId: pm.id })).request;

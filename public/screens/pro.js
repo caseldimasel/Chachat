@@ -452,18 +452,7 @@ act('respondReview', (el) => {
 });
 
 // ───────── Perfil (menú profesional) ─────────
-route('/profesional/perfil', async () => {
-  if (!needLogin('Entra como profesional')) return { body: '' };
-  const m = await myProfile();
-  if (!m) { navigate('/profesional', { replace: true }); return { body: '' }; }
-  const p = m.profile;
-  const row = (href, ic, t, sub = '') => `<a class="list-item" href="${href}">${icon(ic)}<span class="grow"><b>${t}</b>${sub ? `<br><span class="small muted">${sub}</span>` : ''}</span>${icon('chev')}</a>`;
-  const body = `<div class="pad section"><div class="card row">${avatar(p, 64)}<div class="grow"><p class="h3">${esc(p.firstName)} ${esc(p.lastInitial)}.</p><p class="small muted">${p.status === 'published' ? 'Perfil publicado' : p.status === 'paused' ? 'Perfil pausado' : 'Borrador'} · ${money(p.rateCents)}/h</p></div></div>
-    <div class="card section" style="padding-top:4px;padding-bottom:4px">${row(`/p/${p.id}`, 'user', 'Así te ven')}${row('/profesional/saldo', 'euroCircle', 'Mi saldo')}${row('/profesional/nivel', 'star', 'Mi nivel en Chachat')}${row('/profesional/ingresos', 'euro', 'Ingresos por servicio')}${row('/profesional/cobros', 'lock', 'Cuenta de cobro')}${row('/profesional/opiniones', 'star', 'Mi reputación')}${row('/profesional/presentacion', 'edit', 'Presentación')}${row('/profesional/tarifas', 'euro', 'Servicios y tarifas')}${row('/profesional/zonas', 'pin', 'Área de trabajo')}${row('/profesional/disponibilidad', 'calendar', 'Disponibilidad')}${row('/profesional/publicar', 'shield', 'Verificación y publicación')}</div>
-    <div class="card section"><p class="xs muted bold">Modo activo: profesional</p><button class="btn secondary block" style="margin-top:8px" data-act="switchMode" data-m="client">${icon('swap')} Cambiar a modo cliente</button></div>
-    <a class="btn ghost block section" href="/cuenta">Cuenta y privacidad</a></div>`;
-  return { title: 'Perfil', header: proHeader('Perfil'), body, tabs: 'pro' };
-});
+route('/profesional/perfil', () => { navigate('/cuenta', { replace: true }); return { body: '' }; });
 
 // ───────── 19 · Relación estable ─────────
 route('/continuidad', async ({ query }) => {

@@ -1,8 +1,9 @@
 // Cálculo de disponibilidad y encaje. Todas las comprobaciones se hacen en servidor.
 import { CONFIG } from '../public/shared/config.js';
 import { zoneById, distanceKm } from '../public/shared/catalog.js';
-import { weekday, localToMs, fmtTime, fmtDayNum } from '../public/shared/time.js';
+import { weekday, localToMs, fmtTime, fmtDayNum, addDays } from '../public/shared/time.js';
 import { quote, ZERO_TARIFF } from '../public/shared/pricing.js';
+import { gapNeeded, occursOn } from '../public/shared/agenda.js';
 
 // Parámetros de la tarifa vigente para estimaciones (búsqueda, perfiles). Lo fija el
 // despachador en cada petición. Las reservas usan siempre su propia copia guardada.
@@ -16,19 +17,29 @@ export function windowsFor(profile, date) {
   return (profile.weekly && profile.weekly[weekday(date)]) || [];
 }
 
-export function busyFor(db, profileId, date, { excludeVisitIds = [], holds = true } = {}) {
+// Lo que ocupa la agenda de una persona un día: visitas de Chachat, casas externas que ha
+// añadido a mano y bloqueos personales. Cada elemento lleva su zona para calcular trayectos.
+export function busyFor(db, profileId, date, { excludeVisitIds = [], holds = true, excludeHomeIds = [] } = {}) {
   const out = [];
   for (const v of db.visits) {
     if (v.profileId !== profileId || v.date !== date) continue;
     if (!ACTIVE_VISIT.has(v.status)) continue;
     if (excludeVisitIds.includes(v.id)) continue;
-    out.push({ start: v.start, end: v.start + v.dur, visitId: v.id });
+    const r = db.requests.find((x) => x.id === v.requestId);
+    out.push({ start: v.start, end: v.start + v.dur, visitId: v.id, zoneId: r?.zoneId || null, kind: 'chachat' });
+  }
+  for (const h of db.proHomes || []) {
+    if (h.profileId !== profileId || excludeHomeIds.includes(h.id)) continue;
+    const o = occursOn(h, date);
+    if (o) out.push({ start: o.start, end: o.start + o.dur, proHomeId: h.id, zoneId: h.zoneId || null, kind: 'externa', name: h.name });
   }
   if (holds) {
-    for (const b of db.blocks || []) if (b.profileId === profileId && b.date === date) out.push({ start: b.start, end: b.end, blockId: b.id });
+    for (const b of db.blocks || []) if (b.profileId === profileId && b.date === date) out.push({ start: b.start, end: b.end, blockId: b.id, zoneId: null, kind: 'bloqueo' });
   }
-  return out;
+  return out.sort((a, b) => a.start - b.start);
 }
+// Minutos ocupados un día (visitas y casas externas, no bloqueos personales).
+export const workedMinutes = (db, profileId, date, opts = {}) => busyFor(db, profileId, date, { ...opts, holds: false }).reduce((a, b) => a + (b.end - b.start), 0);
 
 export function rateFor(profile, tasks = []) {
   // Tarifa aplicable: la más alta de las tareas solicitadas que ofrece.
@@ -51,7 +62,8 @@ export function priceSlot(profile, tasks, dur, opts = {}) {
 }
 
 // Comprueba una fecha concreta. Devuelve motivos legibles.
-export function checkSlot(db, profile, slot, { now, excludeVisitIds = [], tasks = [], ignoreNotice = false } = {}) {
+export function checkSlot(db, profile, slot, opts = {}) {
+  const { now, excludeVisitIds = [], tasks = [], ignoreNotice = false } = opts;
   const reasons = [];
   const min = minFor(profile, tasks);
   if (slot.dur < min) reasons.push({ code: 'min_duration', text: `Trabaja con un mínimo de ${min / 60} h` });
@@ -64,9 +76,36 @@ export function checkSlot(db, profile, slot, { now, excludeVisitIds = [], tasks 
   if (!wins.some(([a, b]) => a <= slot.start && end <= b)) {
     reasons.push({ code: exception && !wins.length ? 'blocked' : 'no_window', text: exception && !wins.length ? 'Ese día no trabaja' : wins.length ? `Ese día trabaja de ${wins.map(([a, b]) => `${fmtTime(a)} a ${fmtTime(b)}`).join(' y ')}` : 'Ese día no trabaja' });
   }
-  const buf = profile.bufferMin ?? 30;
-  const busy = busyFor(db, profile.id, slot.date, { excludeVisitIds });
-  if (busy.some((b) => slot.start < b.end + buf && b.start - buf < end)) reasons.push({ code: 'busy', text: 'Ya tiene otra visita a esa hora (incluido el desplazamiento)' });
+  const busy = busyFor(db, profile.id, slot.date, { excludeVisitIds, excludeHomeIds: opts.excludeHomeIds || [] });
+  const zone = opts.zoneId || slot.zoneId || null;
+  for (const b of busy) {
+    // Un bloqueo personal solo no puede solaparse. Entre dos casas hace falta el trayecto.
+    const before = b.kind === 'bloqueo' ? { minutes: 0 } : gapNeeded(profile, b.zoneId, zone);
+    const after = b.kind === 'bloqueo' ? { minutes: 0 } : gapNeeded(profile, zone, b.zoneId);
+    if (slot.start < b.end + before.minutes && b.start - after.minutes < end) {
+      const overlap = slot.start < b.end && b.start < end;
+      if (b.kind === 'bloqueo') { reasons.push({ code: 'busy', text: 'Ese hueco está bloqueado' }); break; }
+      if (!overlap && b.end <= slot.start) {
+        // La visita anterior termina antes, pero no da tiempo a llegar.
+        const earliest = b.end + before.minutes;
+        reasons.push({ code: 'travel', prevEnd: b.end, travelMin: before.minutes, estimated: before.estimated, earliest, text: `Su visita anterior termina a las ${fmtTime(b.end)} y necesita unos ${before.minutes} min para llegar. Podría empezar a partir de las ${fmtTime(earliest)}.` });
+      } else if (!overlap) {
+        const latestEnd = b.start - after.minutes;
+        reasons.push({ code: 'travel_next', nextStart: b.start, travelMin: after.minutes, estimated: after.estimated, latestEnd, text: `Tiene otra visita a las ${fmtTime(b.start)} y necesita unos ${after.minutes} min para llegar. Tendría que terminar antes de las ${fmtTime(latestEnd)}.` });
+      } else reasons.push({ code: 'busy', text: `Ya tiene otra visita de ${fmtTime(b.start)} a ${fmtTime(b.end)}` });
+      break;
+    }
+  }
+  // Límites que la persona ha elegido: horas al día y a la semana.
+  const daily = profile.maxMinutesDay;
+  if (daily && workedMinutes(db, profile.id, slot.date, { excludeVisitIds }) + slot.dur > daily) reasons.push({ code: 'max_day', text: `Ese día ya llega a su máximo de ${daily / 60} h de trabajo` });
+  const weekly = profile.maxMinutesWeek;
+  if (weekly) {
+    const mon = addDays(slot.date, 1 - weekday(slot.date));
+    let tot = slot.dur;
+    for (let i = 0; i < 7; i++) tot += workedMinutes(db, profile.id, addDays(mon, i), { excludeVisitIds });
+    if (tot > weekly) reasons.push({ code: 'max_week', text: `Esa semana ya llega a su máximo de ${weekly / 60} h de trabajo` });
+  }
   return { ok: reasons.length === 0, reasons };
 }
 
@@ -101,11 +140,11 @@ export function coversZone(profile, zoneId, radiusKm) {
   return { ok: inZone || km <= radiusKm, inZone, km, label: inZone ? `Trabaja en ${center.name}` : `A ${km < 1 ? km.toFixed(1).replace('.', ',') : Math.round(km)} km del centro de tu búsqueda` };
 }
 
-export function matchProfile(db, profile, { slots, tasks = [], flexMin = 0, now, excludeVisitIds = [] }) {
+export function matchProfile(db, profile, { slots, tasks = [], flexMin = 0, now, excludeVisitIds = [], zoneId = null }) {
   const per = slots.map((s) => {
-    const c = checkSlot(db, profile, s, { now, tasks, excludeVisitIds });
+    const c = checkSlot(db, profile, s, { now, tasks, excludeVisitIds, zoneId });
     let alt = null;
-    if (!c.ok && !c.reasons.some((r) => r.code === 'past')) alt = findAlternative(db, profile, s, { now, tasks, excludeVisitIds });
+    if (!c.ok && !c.reasons.some((r) => r.code === 'past')) alt = findAlternative(db, profile, s, { now, tasks, excludeVisitIds, zoneId });
     return { ...s, ok: c.ok, reasons: c.reasons, alt, withinFlex: !!(alt && flexMin && Math.abs(alt.shift) <= flexMin && alt.dur === s.dur) };
   });
   const okCount = per.filter((p) => p.ok).length;
