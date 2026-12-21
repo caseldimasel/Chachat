@@ -147,7 +147,7 @@ route('/profesional/agenda', async ({ query }) => {
   const hoyBtn = sel !== today ? `<a class="btn ghost sm" href="?vista=${view}">Hoy</a>` : '';
   const body = `<div class="pad" style="padding-top:12px"><div class="row between wrap" style="gap:8px"><div class="seg" role="group" aria-label="Vista">${VIEWS.map(([k, l]) => `<a href="?vista=${k}&dia=${sel}" ${view === k ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</div>${hoyBtn}</div>${nav}${content}
     <div class="row wrap section" style="gap:8px"><a class="btn secondary grow" href="/profesional/casas/nueva">${icon('plus')} Añadir visita</a><a class="btn ghost grow" href="/profesional/solicitudes">${icon('inbox')} Solicitudes${S.me?.proPending ? ` (${S.me.proPending})` : ''}</a></div>
-    <div class="row wrap" style="gap:8px;margin-top:8px"><a class="btn ghost grow sm" href="/profesional/casas">${icon('home', 'sm')} Mis casas</a><a class="btn ghost grow sm" href="/profesional/disponibilidad">${icon('clock', 'sm')} Cambiar mis horarios</a></div></div>`;
+    <a class="list-item" style="margin-top:8px" href="/profesional/casas">${icon('home')}<span class="grow">Mis casas</span>${icon('chev', 'sm')}</a><a class="list-item" href="/profesional/disponibilidad">${icon('clock')}<span class="grow">Cambiar mis horarios</span>${icon('chev', 'sm')}</a></div>`;
   return { title: 'Agenda', header: header('Agenda'), body, tabs: 'pro' };
 });
 act('freeSlot', (el) => {
