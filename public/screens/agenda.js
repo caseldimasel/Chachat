@@ -146,7 +146,8 @@ route('/profesional/agenda', async ({ query }) => {
   }
   const hoyBtn = sel !== today ? `<a class="btn ghost sm" href="?vista=${view}">Hoy</a>` : '';
   const body = `<div class="pad" style="padding-top:12px"><div class="row between wrap" style="gap:8px"><div class="seg" role="group" aria-label="Vista">${VIEWS.map(([k, l]) => `<a href="?vista=${k}&dia=${sel}" ${view === k ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</div>${hoyBtn}</div>${nav}${content}
-    <div class="row wrap section" style="gap:8px"><a class="btn secondary grow" href="/profesional/casas/nueva">${icon('plus')} Añadir visita</a><a class="btn ghost grow" href="/profesional/solicitudes">${icon('inbox')} Solicitudes${S.me?.proPending ? ` (${S.me.proPending})` : ''}</a></div>
+    <a class="btn secondary block section" href="/profesional/casas/nueva">${icon('plus')} Añadir visita</a>
+    <a class="list-item" style="margin-top:8px" href="/profesional/solicitudes">${icon('inbox')}<span class="grow">Solicitudes${S.me?.proPending ? ` · <b>${S.me.proPending} por responder</b>` : ''}</span>${icon('chev', 'sm')}</a>
     <a class="list-item" style="margin-top:8px" href="/profesional/casas">${icon('home')}<span class="grow">Mis casas</span>${icon('chev', 'sm')}</a><a class="list-item" href="/profesional/disponibilidad">${icon('clock')}<span class="grow">Cambiar mis horarios</span>${icon('chev', 'sm')}</a></div>`;
   return { title: 'Agenda', header: header('Agenda'), body, tabs: 'pro' };
 });
@@ -343,7 +344,7 @@ route('/mi-hogar', async ({ query }) => {
     ${o.regular.map(person).join('') || '<p class="small muted" style="margin-top:6px">Cuando alguien venga más de una vez, la verás aquí con su próxima visita.</p>'}
     <h2 class="h3 section">${o.homes.length > 1 ? 'Tus viviendas' : 'Tu vivienda'}</h2>
     ${o.homes.map(homeCard).join('') || '<p class="small muted" style="margin-top:6px">Aún no has guardado ninguna vivienda. La añadirás al pedir tu primera visita.</p>'}
-    <div class="row wrap section" style="gap:8px"><a class="btn ghost grow" href="/cuenta/pagos">${icon('euroCircle', 'sm')} Pagos y recibos</a><a class="btn ghost grow" href="/guardados">${icon('heart', 'sm')} Perfiles guardados</a></div>
+    <div class="section"><a class="list-item" href="/cuenta/pagos">${icon('euroCircle')}<span class="grow">Pagos y recibos</span>${icon('chev', 'sm')}</a><a class="list-item" href="/guardados">${icon('heart')}<span class="grow">Perfiles guardados</span>${icon('chev', 'sm')}</a></div>
   </div>`;
   return { title: 'Mi hogar', header: header('Mi hogar'), body, tabs: 'client' };
 });

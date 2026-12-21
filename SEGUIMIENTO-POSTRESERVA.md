@@ -37,3 +37,84 @@ Funcionalidades **simuladas** (se mantienen así y se indican en la interfaz):
 
 ## Plan y estado
 (se actualiza al terminar cada bloque)
+
+Estado al 21-12-2026. Todo lo que aparece abajo está en la rama `claude/great-wright-lqehsy` y se puede comprobar con `npm test`, `node scripts/e2e.mjs`, `node scripts/recorridos.mjs` y `node scripts/movil-320.mjs`.
+
+### Hecho (funciona de verdad sobre la API y el almacén)
+- **Dos modos en una cuenta** con navegación propia: profesional (Hoy · Agenda · Ingresos · Mensajes · Cuenta) y hogar (Buscar · Mis visitas · Mi hogar · Mensajes · Cuenta).
+- **Hoy** (`/profesional/hoy`): visitas del día, horas, dinero de Chachat y de fuera de Chachat, desplazamientos entre casas, avisos de solicitudes y cambios, la próxima visita y el día siguiente.
+- **Agenda** con vistas Día, Semana, Mes y Lista. Desde ella se bloquea y desbloquea tiempo con una nota.
+- **Disponibilidad**:
+  - varias franjas, descansos, bloqueos y vacaciones;
+  - medio de transporte, margen y hueco mínimo;
+  - máximo de horas por día y por semana, antelación;
+  - acepta visitas sueltas o recurrentes.
+  - Si un cambio afecta a visitas ya aceptadas, se muestran y **nunca se cancelan solas**.
+- **Desplazamientos**: el conflicto se explica («Podrías empezar a partir de las 12:30»). Hay dos botones: «Proponer las 12:30», que envía una contrapropuesta, y «Buscar otro horario». También hay un enlace «Cómo llegar» a mapas. No se sigue la ubicación.
+- **Mis casas**:
+  - casas externas y tiempo personal, con su horario;
+  - saltar o recuperar un día, pausar, terminar y archivar;
+  - marcar pagos a mano;
+  - notas privadas sobre clientes de Chachat.
+  - La invitación solo prepara un texto y un enlace que la persona copia o comparte; **no se envía nada**.
+- **Series recurrentes**: los cambios tienen alcance «Solo esta / Esta y las siguientes / Toda la serie». Las pausas se hacen cancelando fechas, conservando la serie y la condición de primera visita.
+- **Visita**: empezar, terminar con una nota opcional para el hogar, y ampliar. Cada rol ve su detalle.
+- **Ingresos**:
+  - periodos;
+  - dinero generado, «Disponible para enviar a tu cuenta» con «Enviar a mi cuenta», pendiente, transferido y previsto;
+  - los ingresos de fuera de Chachat se muestran aparte;
+  - movimientos, resumen mensual en PDF («documento informativo: no es factura ni nómina») y CSV.
+- **Hogar**:
+  - Mis visitas, con la próxima visita destacada;
+  - Mi hogar, con la ficha de la casa (equipamiento, tareas habituales y aviso de no guardar códigos de alarma);
+  - persona habitual, y gasto del mes y del mes siguiente calculado con las visitas reales del calendario.
+- **Hipótesis de comisión 2026**:
+  - 0 % para la profesional; el hogar paga 5 % en la primera visita y 3 % después, con un máximo de 3,99 € y un mínimo de 0.
+  - Solo está activa como versión de prueba fuera de producción.
+  - Una cancelación no hace perder la condición de primera visita.
+  - La simulación de rentabilidad está en `npm run rentabilidad` y `ECONOMIA-HIPOTESIS-2026.md`.
+- **Avisos**:
+  - categorías con preferencias y horas de silencio (22:00–08:00 por defecto);
+  - en la pantalla de bloqueo, texto genérico sin datos sensibles;
+  - aviso del navegador solo si la persona da permiso.
+- **Valoraciones**: no se piden cada semana. En las series, la valoración se actualiza en lugar de duplicarse y se guarda el historial.
+- **Métricas de gestión** (`/gestion/metricas`): solo datos agregados, sin leer conversaciones.
+- **Relaciones y aspectos legales**: `RELACIONES-Y-LEGAL.md` recoge los puntos que necesitan revisión de un especialista.
+
+### Simulado (no se debe presentar como real)
+- Pagos, retenciones y envíos a cuenta: proveedor de pagos simulado. Falta una clave `sk_test_` propia de Chachat.
+- Verificación de identidad, correos y SMS: buzón de pruebas.
+- Trayectos: estimación por distancia y medio de transporte, sin servicio de mapas.
+- Costes del proveedor de pago: tarifas públicas. La tarifa de los envíos a cuenta está pendiente de confirmar con el contrato.
+
+### Pendiente o bloqueado
+- La pausa y reanudación de una serie de Chachat como una sola acción no existe todavía. Hoy se hace cancelando fechas, de una en una o desde una fecha.
+- Validación legal y fiscal de la diferenciación laboral y de los documentos (ver `RELACIONES-Y-LEGAL.md`).
+- Activar la hipótesis 2026 en producción requiere una decisión de negocio. Según la simulación, pierde dinero en visitas repetidas de 15–60 € y en visitas de unos 200 €.
+- La pantalla de tarifas de gestión todavía no permite editar el porcentaje de visitas repetidas; se cambia por configuración o por API.
+- Detalle menor: la acción `editSearch` está duplicada (en home.js y search.js) desde antes de este encargo.
+
+### Los 24 escenarios de la sección 40
+| # | Dónde se comprueba | Estado |
+|---|---|---|
+| 1 | tests plataforma P2 + recorrido de finanzas de 35 pasos | ✓ |
+| 2 | escenarios A + economía + servicios con varias tareas | parcial |
+| 3 | escenarios H y C | ✓ |
+| 4, 5, 6 | `tests/escenarios24.test.js` | ✓ |
+| 7 | finanzas 17 / escenarios D | ✓ |
+| 8 | finanzas 18 / escenarios D | ✓ |
+| 9 | finanzas 26 (cambio de comisión). Falta el caso de cambio de tarifa de la profesional con la reserva ya aceptada | parcial |
+| 10 | finanzas 19–21 | ✓ |
+| 11 | finanzas 12 | ✓ |
+| 12 | plataforma P10 / escenarios E | ✓ |
+| 13 | finanzas 11 | ✓ |
+| 14 | `tests/escenarios24.test.js` | ✓ |
+| 15 | pantalla de Ingresos + finanzas 19–21 | parcial |
+| 16, 17 | `tests/escenarios24.test.js` | ✓ |
+| 18 | plataforma P21 / escenarios E | ✓ |
+| 19 | finanzas 16 | ✓ |
+| 20 | finanzas 24 y 25 | ✓ |
+| 21 | finanzas 15 + recorrido 32 | parcial |
+| 22 | finanzas 22 | ✓ |
+| 23 | `tests/escenarios24.test.js` | ✓ |
+| 24 | `scripts/movil-320.mjs` (pantallas de profesional y hogar a 320 px) | ✓ |
