@@ -987,7 +987,7 @@ route('GET', '/api/homes/:id', (c) => {
 route('GET', '/api/paymethods', (c) => ({ methods: c.db.payMethods.filter((m) => m.userId === needUser(c).id) }));
 route('POST', '/api/paymethods', (c) => {
   const u = needUser(c);
-  const last4 = ['4242', '3155', '0002', '1117'].includes(c.body.last4) ? c.body.last4 : '4242';
+  const last4 = Object.keys(SIM_CARDS).includes(c.body.last4) ? c.body.last4 : '4242';
   const pm = { id: uid('pm'), userId: u.id, label: 'Tarjeta de prueba', last4, test: true, createdAt: c.now };
   c.db.payMethods.push(pm);
   return { method: pm };

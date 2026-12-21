@@ -1,0 +1,149 @@
+[
+  {
+    "prueba": 1,
+    "cliente": 4725,
+    "profesional": 3825,
+    "chachat": 900
+  },
+  {
+    "prueba": 2,
+    "cliente": 4725,
+    "profesional": 4140,
+    "chachat": 585
+  },
+  {
+    "prueba": 3,
+    "estado": "anulado",
+    "proveedor": "canceled"
+  },
+  {
+    "prueba": 4,
+    "pagos": [
+      "anulado"
+    ]
+  },
+  {
+    "prueba": 5,
+    "coste": 0,
+    "liberado": 4725
+  },
+  {
+    "prueba": 6,
+    "coste": 1125,
+    "profesional": 1125
+  },
+  {
+    "prueba": 7,
+    "coste": 2250
+  },
+  {
+    "prueba": 8,
+    "coste": 3375
+  },
+  {
+    "prueba": 9,
+    "estado": "anulado",
+    "coste": 0
+  },
+  {
+    "prueba": 10,
+    "visitas": 8,
+    "retenidasAlAceptar": 1
+  },
+  {
+    "prueba": 11,
+    "confirmadas": 7
+  },
+  {
+    "prueba": 12,
+    "primero": "rechazado_fondos",
+    "despues": "autorizado"
+  },
+  {
+    "prueba": 13,
+    "estado": "enviada"
+  },
+  {
+    "prueba": 14,
+    "solicitudes": 1,
+    "pagos": 1
+  },
+  {
+    "prueba": 15,
+    "cobros": 1
+  },
+  {
+    "prueba": 16,
+    "duplicados": 2,
+    "desordenado": "ignorado"
+  },
+  {
+    "prueba": 17,
+    "total": 5513,
+    "profesional": 4462
+  },
+  {
+    "prueba": 18,
+    "total": 4725
+  },
+  {
+    "prueba": 19,
+    "pendiente": 3825
+  },
+  {
+    "prueba": 20,
+    "disponible": 3825
+  },
+  {
+    "prueba": 21,
+    "retirada": 3825,
+    "estado": "confirmada"
+  },
+  {
+    "prueba": 22,
+    "estado": "devuelta",
+    "disponible": 3825
+  },
+  {
+    "prueba": 23,
+    "retenido": 3825
+  },
+  {
+    "prueba": 24,
+    "devuelto": 945,
+    "profesional": 3060,
+    "chachat": 720
+  },
+  {
+    "prueba": 25,
+    "deuda": 3825,
+    "disponibleTrasCompensar": 315
+  },
+  {
+    "prueba": 26,
+    "anterior": 3825,
+    "nuevaTotal": 4770
+  },
+  {
+    "prueba": 27,
+    "nivel": "oro",
+    "comision": 315,
+    "captacion": 135
+  },
+  {
+    "prueba": 28,
+    "pagado": 4225,
+    "profesional": 3825,
+    "costePromocion": 500
+  },
+  {
+    "prueba": 29,
+    "captaciones": 1
+  },
+  {
+    "prueba": 30,
+    "caja": 1001,
+    "proveedor": 1001,
+    "diferencias": 0
+  }
+]

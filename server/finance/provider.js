@@ -19,6 +19,8 @@ export function simulatedProvider(db) {
   const S = db.sim;
   const once = (key, fn) => { if (key && S.idem[key]) return S.idem[key]; const r = fn(); if (key) S.idem[key] = r; return r; };
   const emit = (now, type, data, delayMs = 0) => db.simEvents.push({ id: uid('evt'), type, data, created: now, deliverAt: now + delayMs, delivered: false });
+  // Un cargo con respuesta asíncrona del banco queda autorizado al cabo de un minuto.
+  const settle = (now, pi) => { if (pi && pi.status === 'processing' && pi.settlesAt && now >= pi.settlesAt) { pi.status = 'requires_capture'; pi.capturable = pi.amountCents; } return pi; };
   const move = (now, cents, kind, ref) => db.providerLedger.push({ id: uid('pl'), at: now, cents, kind, ref });
 
   return {
@@ -29,12 +31,12 @@ export function simulatedProvider(db) {
         const id = uid('pi_sim');
         const outcome = { '3155': 'requires_action', '0002': 'card_declined', '9995': 'insufficient_funds', '1117': 'processing' }[last4] || 'requires_capture';
         S.intents[id] = { id, amountCents, capturable: outcome === 'requires_capture' ? amountCents : 0, captured: 0, refunded: 0, status: outcome === 'card_declined' || outcome === 'insufficient_funds' ? 'failed' : outcome, declineCode: outcome === 'card_declined' || outcome === 'insufficient_funds' ? outcome : null, metadata, createdAt: now };
-        if (outcome === 'processing') emit(now, 'payment_intent.amount_capturable_updated', { id, amount: amountCents, metadata }, 60000);
+        if (outcome === 'processing') { S.intents[id].settlesAt = now + 60000; emit(now, 'payment_intent.amount_capturable_updated', { id, amount: amountCents, metadata }, 60000); }
         return { ...S.intents[id] };
       });
     },
     confirmAction(now, id) {
-      const pi = S.intents[id];
+      const pi = settle(now, S.intents[id]);
       if (!pi) throw new Error('Operación desconocida en el proveedor');
       if (pi.status === 'requires_action') { pi.status = 'requires_capture'; pi.capturable = pi.amountCents; }
       return { ...pi };
@@ -42,14 +44,14 @@ export function simulatedProvider(db) {
     // Aumentar una retención ya hecha (p. ej. ampliación aceptada): el proveedor real lo
     // permite con «incremental authorization»; aquí se simula siempre como aceptado.
     increment(now, id, newAmount) {
-      const pi = S.intents[id];
+      const pi = settle(now, S.intents[id]);
       if (!pi || pi.status !== 'requires_capture') return { ok: false };
       pi.amountCents = newAmount; pi.capturable = newAmount;
       return { ok: true };
     },
     capture(now, id, amountCents, idemKey) {
       return once(idemKey, () => {
-        const pi = S.intents[id];
+        const pi = settle(now, S.intents[id]);
         if (!pi) throw new Error('Operación desconocida en el proveedor');
         if (pi.status === 'succeeded') return { ...pi, already: true };
         if (pi.status !== 'requires_capture') return { ...pi, error: 'not_capturable' };
@@ -61,14 +63,14 @@ export function simulatedProvider(db) {
       });
     },
     cancel(now, id) {
-      const pi = S.intents[id];
+      const pi = settle(now, S.intents[id]);
       if (!pi) return { status: 'canceled' };
       if (['requires_capture', 'requires_action', 'processing'].includes(pi.status)) { pi.status = 'canceled'; pi.capturable = 0; emit(now, 'payment_intent.canceled', { id }); }
       return { ...pi };
     },
     refund(now, id, amountCents, idemKey) {
       return once(idemKey, () => {
-        const pi = S.intents[id];
+        const pi = settle(now, S.intents[id]);
         if (!pi || pi.status !== 'succeeded') return { error: 'not_refundable' };
         if (pi.refunded + amountCents > pi.captured) return { error: 'amount_too_large' };
         pi.refunded += amountCents;
