@@ -1,7 +1,7 @@
 // Acceso, mensajes, reserva, visitas, pagos, ayuda, cuenta y avisos.
 import { route, act, actions, api, navigate, rerender, render, S, store, esc, icon, logo, avatar, portrait, stars, money, toast, panel, announce, nowMs, goBack, setToken, loadMe, busy, ApiError, errorBlock, statusText, fileUrl, defaultHome, uidLocal, confirmDlg, askText, loc, shrinkImage } from '../core.js';
 import { CONFIG } from '../shared/config.js';
-import { zoneById, ZONES, TASKS, taskById, tasksPhrase, PRIORITIES } from '../shared/catalog.js';
+import { zoneById, ZONES, TASKS, taskById, tasksPhrase, tasksText, PRIORITIES } from '../shared/catalog.js';
 import { mensajeInicial, sugerencias } from '../shared/mensajes.js';
 import { expandSpec, isFlexible } from '../shared/schedule.js';
 import { dayShort, parseDate, monthName, mondayOf, fmtTime, fmtSlot, fmtDayNum, durLabel, durShort, daysLabel, addDays, weekday, localParts, fmtDateLong, fmtDateShort, fmtStamp, cap, localToMs, isHoliday, dayNameByIdx, DAY_INITIALS, diffDays } from '../shared/time.js';
@@ -711,7 +711,7 @@ act('acceptCounter', async (el) => {
 
 // ───────── 20 · Mis reservas ─────────
 route('/reservas', async ({ query }) => {
-  if (!S.me) return { title: 'Reservas', header: `<header class="appbar"><h1 style="margin-left:12px">Reservas</h1></header>`, body: `<div class="pad empty"><p class="big">Aquí encontrarás lo acordado</p><a class="btn primary" style="margin-top:16px" href="/acceso?motivo=${encodeURIComponent('Entra para ver tus reservas')}&next=/reservas">Entrar</a></div>` };
+  if (!S.me) return { title: 'Mis visitas', header: `<header class="appbar"><h1 style="margin-left:12px">Mis visitas</h1></header>`, body: `<div class="pad empty"><p class="big">Aquí encontrarás lo acordado</p><a class="btn primary" style="margin-top:16px" href="/acceso?motivo=${encodeURIComponent('Entra para ver tus reservas')}&next=/reservas">Entrar</a></div>` };
   const { bookings } = await api('/bookings');
   const conts = (await api('/continuity')).list.filter((c) => c.role === 'client');
   const tab = query.tab || (bookings.some((b) => b.tab === 'pendientes') && !bookings.some((b) => b.tab === 'proximas') ? 'pendientes' : 'proximas');
@@ -724,17 +724,21 @@ route('/reservas', async ({ query }) => {
     if (b.status === 'aceptada' && b.next) return '<span class="chip ok">Confirmada</span>';
     return `<span class="chip line">${esc(b.status === 'aceptada' ? 'Terminada' : statusText.request[b.status])}</span>`;
   };
+  // La próxima visita, primero y grande. Debajo, cada persona con su resumen.
+  const nextB = bookings.filter((b) => b.status === 'aceptada' && b.next).sort((x, y) => (x.next.date + String(x.next.start).padStart(4, '0')).localeCompare(y.next.date + String(y.next.start).padStart(4, '0')))[0];
+  const hero = tab === 'proximas' && nextB ? `<a class="card link section" href="/reservas/${nextB.id}" style="border:2px solid var(--marca)"><p class="xs bold" style="color:var(--marca)">${icon('target', 'sm')} Tu próxima visita</p><div class="row" style="margin-top:6px">${avatar(nextB.profile, 48)}<div class="grow"><p class="h3">${esc(cap(fmtDayNum(nextB.next.date)))} · ${fmtTime(nextB.next.start)}–${fmtTime(nextB.next.start + nextB.next.dur)}</p><p class="small">${esc(nextB.profile.displayName)} · ${esc(tasksText(nextB.tasks))}</p></div></div></a>` : '';
+  const seriesLine = (b) => { if (b.kind !== 'series' || b.status !== 'aceptada') return ''; const left = b.visits.filter((v) => ['confirmada', 'en_curso'].includes(v.status)).length; const days = [...new Set(b.visits.map((v) => weekday(v.date)))].sort(); return `<p class="xs muted">Se repite: ${esc(days.map((d) => dayNameByIdx(d)).join(' y '))} · ${left ? `quedan ${left} ${left === 1 ? 'visita' : 'visitas'}` : 'sin visitas pendientes'}</p>`; };
   const cards = list.map((b) => {
     const v = b.next || b.visits[b.visits.length - 1] || b.version.slots[0];
     const href = b.status === 'aceptada' ? `/reservas/${b.id}` : `/solicitudes/${b.id}`;
     return `<article class="card" style="margin-top:12px"><a href="${href}" class="row" style="color:inherit;text-decoration:none">${avatar(b.profile, 48)}<div class="grow"><p class="bold">${esc(b.profile.displayName)}${b.kind === 'series' ? ` · <span class="small">serie de ${b.version.slots.length}</span>` : ''}</p><p class="small">${b.next ? 'Próxima: ' : ''}${esc(fmtSlot(v))}</p><p class="small muted">${esc(b.zone || '')} · <span class="num">${money(b.version.totalCents)}</span></p></div>${icon('chev')}</a>
-      <div class="row wrap" style="margin-top:8px">${word(b)}</div>
+      ${seriesLine(b)}<div class="row wrap" style="margin-top:8px">${word(b)}</div>
       <div class="row wrap" style="margin-top:8px"><a class="btn soft sm" href="/mensajes/${b.conversationId}">Escribir</a><a class="btn soft sm" href="${href}">Consultar</a>${b.tab === 'historial' ? `<button class="btn soft sm" data-act="repeatBooking" data-id="${b.profile.id}" data-dur="${v.dur}" data-tasks="${b.tasks.join(',')}">Repetir</button>` : ''}${b.receipts.length ? `<a class="btn soft sm" href="/cuenta/pagos/${b.receipts[b.receipts.length - 1]}">Recibo</a>` : ''}</div></article>`;
   }).join('');
   const body = `<div class="pad" style="padding-top:12px"><div class="seg" role="tablist" aria-label="Reservas">${[['proximas', 'Próximas'], ['pendientes', 'Pendientes'], ['historial', 'Historial']].map(([k, l]) => `<a role="tab" href="/reservas?tab=${k}" aria-selected="${tab === k}" ${tab === k ? 'aria-current="page"' : ''}>${l} (${bookings.filter((b) => b.tab === k).length})</a>`).join('')}</div>
-    ${cards || `<div class="empty"><p class="big">${tab === 'proximas' ? 'No tienes visitas próximas' : tab === 'pendientes' ? 'Nada pendiente' : 'Sin historial todavía'}</p><a class="btn secondary" href="/buscar" style="margin-top:12px">Buscar profesionales</a></div>`}
+    ${hero}${cards || `<div class="empty"><p class="big">${tab === 'proximas' ? 'No tienes visitas próximas' : tab === 'pendientes' ? 'Nada pendiente' : 'Sin historial todavía'}</p><a class="btn secondary" href="/buscar" style="margin-top:12px">Buscar profesionales</a></div>`}
     ${conts.length ? `<div class="section"><h2 class="h3">Relaciones estables</h2>${conts.map((c) => `<a class="card link row" style="margin-top:8px" href="/continuidad/${c.id}">${avatar(c.profile, 40)}<span class="grow"><b>${esc(c.profile.displayName)}</b><br><span class="small muted">v${c.current} · ${c.status === 'pendiente_formalizacion' ? 'Pendiente de formalización' : 'En revisión'}</span></span>${icon('chev')}</a>`).join('')}</div>` : ''}</div>`;
-  return { title: 'Reservas', header: `<header class="appbar"><h1 style="margin-left:12px">Reservas</h1><a class="icon-btn" href="/avisos" aria-label="Avisos">${icon('bell')}${S.me.unreadNotifs ? `<span class="dot">${S.me.unreadNotifs}</span>` : ''}</a></header>`, body };
+  return { title: 'Mis visitas', header: `<header class="appbar"><h1 style="margin-left:12px">Mis visitas</h1><a class="icon-btn" href="/avisos" aria-label="Avisos">${icon('bell')}${S.me.unreadNotifs ? `<span class="dot">${S.me.unreadNotifs}</span>` : ''}</a></header>`, body };
 });
 act('repeatBooking', (el) => {
   const d = draft();
@@ -911,7 +915,8 @@ route('/visitas/:id', async ({ params }) => {
       <hr><p class="xs muted bold">Qué hemos acordado</p><p class="small">${esc(r.request.tasks.map((t) => taskById(t)?.name).join(', '))}${r.request.priorities?.length ? ` · Prioridad: ${esc(r.request.priorities.join(' > '))}` : ''}</p>
       <table class="table small" style="margin-top:6px"><tr><td>${durLabel(v.breakdown.durMin)} × ${money(v.breakdown.rateCents)}/h</td><td class="r">${money(v.breakdown.base)}</td></tr>${v.extensions?.filter((e) => e.status === 'aceptada').map((e) => `<tr><td>Incluye ${e.minutes} min adicionales aceptados</td><td class="r">${money(e.priceDelta)}</td></tr>`).join('') || ''}<tr class="total"><td>${isPro ? 'Recibirás' : 'Total'}</td><td class="r">${money(isPro ? v.breakdown.proReceives : v.breakdown.total)}</td></tr></table>
       ${r.payment && !isPro ? `<p class="xs muted">Pago: ${esc(statusText.payment[r.payment.status])}${r.payment.checking ? ' · estamos comprobándolo' : ''}</p>` : ''}</div>
-    ${r.home && isPro ? `<div class="card flat section"><p class="bold">${icon('door', 'sm')} Dirección</p>${r.home.addressVisible ? `<p>${esc(r.home.address)} · ${esc(r.home.zone)}</p>${r.home.access ? `<p class="small"><b>Acceso:</b> ${esc(r.home.access)}</p>` : ''}<p class="xs muted">Visible solo durante el periodo de esta visita.</p>` : `<p class="small">${esc(r.home.zone)}</p><p class="xs muted">${esc(r.home.addressHint)}</p>`}</div>` : ''}
+    ${r.home && isPro ? `<div class="card flat section"><p class="bold">${icon('door', 'sm')} Dirección</p>${r.home.addressVisible ? `<p>${esc(r.home.address)} · ${esc(r.home.zone)}</p>${r.home.access ? `<p class="small"><b>Acceso:</b> ${esc(r.home.access)}</p>` : ''}<p class="xs muted">Visible solo durante el periodo de esta visita.</p>` : `<p class="small">${esc(r.home.zone)}</p><p class="xs muted">${esc(r.home.addressHint)}</p>`}<a class="btn ghost sm" style="margin-top:6px" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent([r.home.addressVisible ? r.home.address : null, r.home.zone, 'Madrid'].filter(Boolean).join(', '))}" target="_blank" rel="noopener" data-native="1">${icon('map', 'sm')} Cómo llegar</a></div>
+    <details class="card flat section"><summary class="small bold" style="cursor:pointer;min-height:40px;display:flex;align-items:center">Mis notas privadas${r.proNote ? ' · 1' : ''}</summary><form data-submit="saveProNote" data-client="${v.clientId}"><textarea class="input" name="text" rows="3" maxlength="1000" aria-label="Notas privadas sobre esta casa">${esc(r.proNote || '')}</textarea><p class="xs muted">Solo las ves tú. No apuntes códigos de alarma ni contraseñas.</p><button class="btn soft sm" style="margin-top:6px">Guardar nota</button></form></details>` : ''}
     <div class="section">${actionsHtml}</div>
     <div class="section"><h2 class="h3">Lo registrado</h2><p class="xs muted">Sin seguimiento GPS: solo los avisos que se pulsan.</p><ul class="timeline" style="margin-top:8px">${evs}</ul></div>
     ${v.tasksDone?.length || v.tasksPending?.length ? `<div class="section"><h2 class="h3">Tareas</h2>${(v.tasksDone || []).map((t) => `<p class="small badge-ok">${icon('check', 'sm')} ${esc(t)}</p>`).join('')}${(v.tasksPending || []).map((t) => `<p class="small badge-warn">Pendiente: ${esc(t)}</p>`).join('')}</div>` : ''}
@@ -942,6 +947,7 @@ route('/visitas/:id/cierre', async ({ params, query }) => {
       <fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">¿Qué has hecho?</legend>${tasks.map((t) => `<label class="check"><input type="checkbox" name="done" value="${esc(t)}" checked/> ${esc(t)}</label>`).join('')}</fieldset>
       <label class="field"><span class="lbl">¿Cuánto tiempo has trabajado?</span><select class="input big" name="workedMin">${Array.from({ length: Math.max(1, (v.dur - 60) / 30 + 1) }, (_, k) => v.dur - k * 30).map((m) => `<option value="${m}">${durLabel(m)}${m === v.dur ? ' (lo reservado)' : ''}</option>`).join('')}</select><span class="hint">Si has terminado antes, el cliente paga solo el tiempo real (con tu mínimo por visita).</span></label>
       <label class="field"><span class="lbl">Pendiente para otra vez (opcional)</span><input class="input" name="pending" placeholder="Ej.: cristales del salón"/></label>
+      <label class="field"><span class="lbl">Nota para el hogar (opcional)</span><input class="input" name="note" maxlength="300" placeholder="Ej.: se ha acabado el friegasuelos"/></label>
       <p class="num bold" style="margin-top:12px">Recibirás ${money(v.breakdown.proReceives)} cuando se confirme el cobro y se libere la transferencia.</p>
       <button class="btn primary block" style="margin-top:12px">He terminado</button></form></div>`;
     return { title: 'Cierre', body };
@@ -971,7 +977,7 @@ function reviewForm(r, req, update = false) {
 }
 act('finishVisit', async (f, data) => {
   const fd = new FormData(f);
-  try { await api(`/visits/${f.dataset.id}/event`, { method: 'POST', body: { type: 'terminar', tasksDone: fd.getAll('done'), tasksPending: data.pending ? [data.pending] : [], workedMin: Number(fd.get('workedMin')) || undefined } }); toast('Visita terminada. Hemos pedido al cliente que la confirme.'); navigate(`/visitas/${f.dataset.id}`, { replace: true }); }
+  try { await api(`/visits/${f.dataset.id}/event`, { method: 'POST', body: { type: 'terminar', tasksDone: fd.getAll('done'), tasksPending: data.pending ? [data.pending] : [], workedMin: Number(fd.get('workedMin')) || undefined, note: data.note || '' } }); toast('Visita terminada. Hemos pedido al cliente que la confirme.'); navigate(`/visitas/${f.dataset.id}`, { replace: true }); }
   catch (e) { toast(e.message); }
 });
 act('confirmPay', async (el) => {

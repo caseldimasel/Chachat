@@ -1662,6 +1662,7 @@ route('GET', '/api/visits/:id', (c) => {
   return {
     visit: { ...v, historical: undefined, breakdown: role === 'client' ? clientView(v.breakdown) : v.breakdown }, role, request: requestSummary(c.db, u, r), profile: publicProfile(c.db, p), clientName: firstName(c.db, v.clientId),
     home: v.homeId ? homeView(c.db, u, v.homeId, c.now) : null, payment: pay ? payView(pay) : null,
+    proNote: role === 'pro' ? (c.db.proNotes || []).find((n) => n.proUserId === u.id && n.clientId === v.clientId)?.text || '' : undefined,
     extendCheck: { ...ext, minutes: 30, priceDelta: requote(reqParams(c.db, r, c.now), v.breakdown, { durMin: v.dur + 30 }).total - v.breakdown.total },
     change: c.db.changes.find((ch) => ch.visitIds.includes(v.id) && ch.status === 'pendiente') || null,
     incidents: c.db.incidents.filter((i) => i.visitId === v.id && (i.reporterId === u.id || role === 'support')).map((i) => ({ id: i.id, ref: i.ref, status: i.status, reason: i.reason })),
