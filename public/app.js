@@ -1,5 +1,5 @@
 // Arranque: configuración, sesión y pantallas.
-import { S, api, loadMe, render, store } from './core.js';
+import { S, api, loadMe, render, store, navigate } from './core.js';
 import { CONFIG } from './shared/config.js';
 import './screens/info.js';
 import './screens/search.js';
@@ -34,3 +34,18 @@ const swUrl = !window.CHACHAT_LOCAL ? '/sw.js' : window.CHACHAT_PWA ? './sw.js' 
 if (swUrl && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register(swUrl).catch(() => {});
 }
+
+// Avisos del navegador: solo con permiso concedido y con la app en segundo plano. Respeta los tipos
+// elegidos y las horas de descanso (lo decide el servidor) y no muestra detalles salvo que se pida.
+let pushSince = Date.now();
+setInterval(async () => {
+  if (!S.me || !('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
+  try {
+    const r = await api(`/notifications/push?since=${pushSince}`);
+    pushSince = r.now;
+    for (const n of r.items.slice(0, 3)) {
+      const nt = new Notification(CONFIG.brand.name, { body: n.text, tag: n.id });
+      nt.onclick = () => { window.focus(); navigate(n.link); nt.close(); };
+    }
+  } catch {}
+}, 60000);

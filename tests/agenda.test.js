@@ -179,3 +179,22 @@ test('Límites de horas al día y cambio de horario que deja visitas fuera: se a
   const v = (await ok(ana, 'GET', `/api/pro/agenda?from=${fri}&days=1`)).days[0].items.find((i) => i.kind === 'chachat');
   assert.equal(v.status, 'confirmada', 'cambiar el horario nunca cancela una visita aceptada');
 });
+
+test('Avisos: preferencias, horas de descanso y texto sin datos en la pantalla de bloqueo', async () => {
+  const ana = await login('u_ana', 'pro');
+  const me = (await ok(ana, 'GET', '/api/me')).user;
+  assert.equal(me.prefs.lockDetail, false, 'por defecto, sin detalles en la pantalla de bloqueo');
+  assert.equal((await call(ana, 'PUT', '/api/me/prefs', { quiet: { enabled: true, from: 600, to: 600 } })).status, 400);
+  await ok(ana, 'PUT', '/api/me/prefs', { quiet: { enabled: false, from: 1320, to: 480 }, cats: { pagos: false } });
+  const since = Date.now() - 60000;
+  const marina = await login('u_marina', 'client');
+  await ok(marina, 'POST', '/api/requests', { profileId: 'ana', spec: { type: 'once', date: addDays(ref, 4), start: H(17), dur: 60 }, tasks: ['habitual'], homeId: 'home_marina', payMethodId: 'pm_marina' });
+  const push = await ok(ana, 'GET', `/api/notifications/push?since=${since}`);
+  assert.ok(push.items.length >= 1);
+  for (const n of push.items) assert.ok(!/Marina|€|\d\d:\d\d/.test(n.text), `sin datos sensibles: «${n.text}»`);
+  await ok(ana, 'PUT', '/api/me/prefs', { quiet: { enabled: true, from: 0, to: 1410 } });
+  // Con el reloj de demo a cualquier hora entre 00:00 y 23:30 no se avisa por el navegador.
+  const q = await ok(ana, 'GET', `/api/notifications/push?since=${since}`);
+  if (q.quiet) assert.equal(q.items.length, 0);
+  assert.ok((await ok(ana, 'GET', '/api/notifications')).notifications.length >= 1, 'el buzón lo guarda todo igualmente');
+});

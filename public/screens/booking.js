@@ -776,7 +776,7 @@ export async function bookingDetail(id, roleHint) {
       ${isPro && upcoming.length ? `<div class="stack" style="margin-top:12px"><button class="btn secondary block" data-act="changeVisitPro" data-req="${q.id}">Proponer cambio de horario</button><button class="btn danger block" data-act="cancelDatesPro" data-req="${q.id}">No puedo ir a una visita</button></div>` : ''}
     </div>
     ${!isPro && r.review.eligible ? `<a class="btn primary block section" href="/visitas/${q.visits.find((v) => v.status === 'completada').id}/cierre">Valorar a ${esc(q.profile.firstName)}</a>` : ''}
-    ${!isPro && r.review.done ? `<p class="small muted section">Ya has publicado tu opinión. ${esc(r.review.rule)}</p>` : ''}
+    ${!isPro && r.review.done ? `<p class="small muted section">Ya has publicado tu opinión. ${esc(r.review.rule)}${r.review.updatable ? ` <a href="/visitas/${q.visits.filter((v) => v.status === 'completada').at(-1).id}/cierre?actualizar=1">Actualizar mi opinión</a>` : ''}</p>` : ''}
     <div class="section"><h2 class="h3">Pago</h2>${r.payments.length ? r.payments.map((p) => `<p class="small">${esc(fmtDayNum(q.visits.find((v) => v.id === p.visitId)?.date || ''))}: <b>${esc(statusText.payment[p.status])}</b> · reservado ${money(p.authorizedCents)} · cobrado ${money(p.capturedCents)}${p.refundedCents ? ` · reembolsado ${money(p.refundedCents)}` : ''}${p.receiptId && !isPro ? ` · <a href="/cuenta/pagos/${p.receiptId}">Recibo</a>` : ''}</p>`).join('') : '<p class="small muted">Aún no se ha reservado ningún importe.</p>'}</div>
     <div class="section"><h2 class="h3">Cronología</h2><ul class="timeline" style="margin-top:8px">${q.history.map((h) => `<li class="done"><span class="dotc">${icon('check', 'sm')}</span><div><b class="small">${esc(statusText.request[h.status] || h.status)}</b><p class="xs muted">${esc(fmtStamp(h.at))} · ${esc(h.by === 'client' ? q.clientName : h.by === 'pro' ? q.profile.firstName : h.by)}${h.note ? ` · ${esc(h.note)}` : ''}</p></div></li>`).join('')}</ul></div>
     <a class="btn ghost block" href="/ayuda/nueva?solicitud=${q.id}">${icon('help')} Necesito ayuda</a>
@@ -924,7 +924,7 @@ act('proposeExt', async (el) => { await busy(el, async () => { try { await api(`
 act('respondExt', async (el) => { await busy(el, async () => { try { await api(`/visits/${el.dataset.id}/extension/respond`, { method: 'POST', body: { accept: !!el.dataset.a, expectedTotal: el.dataset.total ? Number(el.dataset.total) : undefined } }); toast(el.dataset.a ? 'Aceptado. Nuevo total actualizado.' : 'Se mantiene la hora de fin acordada'); } catch (e) { toast(e.message); } }); rerender(); });
 
 // ───────── 23 · Cierre y valoración ─────────
-route('/visitas/:id/cierre', async ({ params }) => {
+route('/visitas/:id/cierre', async ({ params, query }) => {
   const r = await api(`/visits/${params.id}`);
   const v = r.visit;
   if (r.role === 'pro') {
@@ -945,16 +945,16 @@ route('/visitas/:id/cierre', async ({ params }) => {
     ${!done ? `<h1>¿Todo bien con la visita?</h1><div class="card section"><p class="bold">${esc(fmtSlot(v))}</p><p class="small">${esc(r.profile.displayName)} · ${durLabel(v.dur)}</p>${v.bookedDur && v.bookedDur > v.dur ? `<p class="small badge-ok">${icon('check', 'sm')} Terminó antes: pagas ${durLabel(v.dur)} en lugar de ${durLabel(v.bookedDur)}</p>` : ''}${v.extensions?.filter((e) => e.status === 'aceptada').map((e) => `<p class="small">Incluye ${e.minutes} min adicionales aceptados (${money(e.priceDelta)})</p>`).join('') || ''}${(v.tasksDone || []).map((t) => `<p class="small badge-ok">${icon('check', 'sm')} ${esc(t)}</p>`).join('')}${(v.tasksPending || []).map((t) => `<p class="small badge-warn">Pendiente: ${esc(t)}</p>`).join('')}<p class="num" style="margin-top:8px;font-size:20px;font-weight:700">${money(v.breakdown.total)}</p></div>
       ${v.status === 'pendiente_cierre' ? `<div class="stack section"><button class="btn primary block" data-act="confirmPay" data-id="${v.id}" data-total="${v.breakdown.total}">Confirmar y pagar ${money(v.breakdown.total)}</button><button class="btn secondary block" data-act="needHelp" data-id="${v.id}">Necesito ayuda</button></div><p class="xs muted">Si no respondes en ${CONFIG.booking.closeReviewHours} h, el caso pasa a revisión manual de soporte.</p>` : `<p class="note info">${icon('info')} La visita aún no ha terminado.</p>`}`
     : `<div class="note ok">${icon('checkCircle')}<div><b>Visita confirmada.</b> Cobrado ${money(r.payment?.capturedCents || v.breakdown.total)}. ${r.payment?.receiptId ? `<a href="/cuenta/pagos/${r.payment.receiptId}">Ver recibo</a>` : ''}</div></div>`}
-    ${done && req.review.eligible ? reviewForm(r, req) : ''}
-    ${done && req.review.done ? `<p class="small muted section">Ya has publicado una opinión. ${esc(req.review.rule)}</p>` : ''}
+    ${done && (req.review.eligible || (req.review.updatable && query.actualizar)) ? reviewForm(r, req, !!query.actualizar) : ''}
+    ${done && req.review.done && !query.actualizar ? `<p class="small muted section">Ya has publicado una opinión. ${esc(req.review.rule)}${req.review.updatable ? ` <a href="?actualizar=1">Actualizar mi opinión</a>` : ''}</p>` : ''}
     ${done ? `<div class="section"><button class="btn secondary block" data-act="repeatBooking" data-id="${r.profile.id}" data-dur="${v.dur}" data-tasks="${r.request.tasks.join(',')}">Volver a reservar con ${esc(r.profile.firstName)}</button><a class="btn ghost block" href="/ayuda/nueva?visita=${v.id}">¿Hubo un problema? Contactar con soporte</a></div>` : ''}
   </div>`;
   return { title: 'Cierre de la visita', body, backTo: `/visitas/${v.id}` };
 });
-function reviewForm(r, req) {
+function reviewForm(r, req, update = false) {
   const labels = ['Muy mal', 'Mal', 'Regular', 'Bien', 'Excelente'];
   const cat = (k, l) => `<label class="field"><span class="lbl">${l}</span><select class="input" name="${k}"><option value="">Igual que la general</option>${[5, 4, 3, 2, 1].map((n) => `<option value="${n}">${n} · ${labels[n - 1]}</option>`).join('')}</select></label>`;
-  return `<form class="card section" data-submit="reviewPreview" data-req="${r.request.id}"><h2 class="h3">Valora a ${esc(r.profile.firstName)}</h2><p class="xs muted">${esc(req.review.rule)}</p>
+  return `<form class="card section" data-submit="reviewPreview" data-req="${r.request.id}" ${update ? 'data-update="1"' : ''}><h2 class="h3">${update ? 'Actualiza tu opinión sobre' : 'Valora a'} ${esc(r.profile.firstName)}</h2>${update ? '<p class="small muted">Sustituye a la que publicaste. Solo se muestra la más reciente.</p>' : ''}<p class="xs muted">${esc(req.review.rule)}</p>
     <fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">Valoración general</legend><div class="row wrap" role="radiogroup">${[1, 2, 3, 4, 5].map((n) => `<label class="chip line" style="min-height:44px;cursor:pointer"><input type="radio" name="stars" value="${n}" required ${n === 5 ? '' : ''}/> ${'★'.repeat(n)} <span class="xs">${labels[n - 1]}</span></label>`).join('')}</div></fieldset>
     ${cat('puntualidad', 'Puntualidad')}${cat('comunicacion', 'Comunicación')}${cat('calidad', 'Calidad')}
     <label class="field"><span class="lbl">Comentario (opcional)</span><textarea class="input" name="text" maxlength="1200"></textarea></label>
@@ -983,7 +983,7 @@ act('reviewPreview', (f, data) => {
   const labels = ['Muy mal', 'Mal', 'Regular', 'Bien', 'Excelente'];
   const p = panel(`<h2>Así se verá tu opinión</h2><div class="card flat"><p class="stars">${'★'.repeat(Number(data.stars))}</p><p class="small muted">${esc(S.me.name.split(' ')[0])} · Visita verificada</p><p style="margin-top:6px">${esc(data.text || '(sin comentario)')}</p>${data.tip ? `<p class="small" style="margin-top:6px"><b>Antes de reservar:</b> ${esc(data.tip)}</p>` : ''}</div><p class="small muted" style="margin-top:8px">Será pública. Podrás seguir contactando con soporte si hubo un problema.</p><div class="row" style="margin-top:12px"><button class="btn secondary grow" data-close>Editar</button><button class="btn primary grow" data-pub>Publicar</button></div>`, { label: 'Revisar opinión' });
   p.el.querySelector('[data-pub]').onclick = async () => {
-    try { await api('/reviews', { method: 'POST', body: { requestId: f.dataset.req, stars: Number(data.stars), categories: { puntualidad: data.puntualidad, comunicacion: data.comunicacion, calidad: data.calidad }, text: data.text, tip: data.tip } }); p.close(); toast('Opinión publicada. Gracias.'); rerender(); }
+    try { await api('/reviews', { method: 'POST', body: { requestId: f.dataset.req, stars: Number(data.stars), categories: { puntualidad: data.puntualidad, comunicacion: data.comunicacion, calidad: data.calidad }, text: data.text, tip: data.tip, update: !!f.dataset.update } }); p.close(); toast(f.dataset.update ? 'Opinión actualizada. Gracias.' : 'Opinión publicada. Gracias.'); rerender(); }
     catch (e) { p.close(); toast(e.message); rerender(); }
   };
 });
@@ -1172,8 +1172,26 @@ route('/avisos', async () => {
     <div class="row between"><h2 class="h3">Pendiente de ti</h2>${notifications.some((n) => !n.read) ? '<button class="link-btn small" data-act="readAll">Marcar todo como leído</button>' : ''}</div>
     <div class="card" style="margin-top:8px;padding-top:4px;padding-bottom:4px">${action.map(item).join('') || '<p class="small muted" style="padding:12px 0">Nada pendiente.</p>'}</div>
     <h2 class="h3 section">Información</h2>${Object.values(groups).map((g) => `<div class="card" style="margin-top:8px;padding-top:4px;padding-bottom:4px">${g.map(item).join('')}</div>`).join('') || '<p class="small muted">Sin avisos.</p>'}
-    <div class="card flat section"><p class="bold">Canales</p><p class="small muted">El buzón de la aplicación siempre está activo.</p>${perm === 'denied' ? '<p class="small">Has bloqueado los avisos del navegador. Seguirás viéndolos aquí.</p>' : perm === 'default' ? '<button class="btn secondary sm" data-act="askNotif" style="margin-top:8px">Activar avisos del navegador</button>' : perm === 'granted' ? '<p class="small badge-ok">Avisos del navegador activados. No muestran el contenido sensible.</p>' : ''}</div></div>`;
+    <div class="card flat section"><p class="bold">Canales</p><p class="small muted">El buzón de la aplicación siempre está activo.</p>${perm === 'denied' ? '<p class="small">Has bloqueado los avisos del navegador. Seguirás viéndolos aquí.</p>' : perm === 'default' ? '<button class="btn secondary sm" data-act="askNotif" style="margin-top:8px">Activar avisos del navegador</button>' : perm === 'granted' ? '<p class="small badge-ok">Avisos del navegador activados.</p>' : ''}<a class="btn ghost block" style="margin-top:8px" href="/avisos/preferencias">${icon('gear', 'sm')} Qué te avisamos y cuándo</a></div></div>`;
   return { title: 'Avisos', body };
+});
+route('/avisos/preferencias', async () => {
+  if (!requireLogin('Entra para elegir tus avisos')) return { body: '' };
+  const p = S.me.prefs;
+  const cats = [['mensajes', 'Mensajes nuevos'], ['visitas', 'Visitas: recordatorios, llegadas y cierres'], ['solicitudes', 'Solicitudes nuevas y respuestas'], ['cambios', 'Cambios de horario'], ['pagos', 'Pagos, recibos y transferencias']];
+  const opts = (sel) => { let o = ''; for (let t = 0; t < 24 * 60; t += 30) o += `<option value="${t}" ${t === sel ? 'selected' : ''}>${fmtTime(t)}</option>`; return o; };
+  const body = `<form class="pad section" data-submit="savePrefs">
+    <p class="small muted">El buzón de Avisos guarda siempre todo. Esto decide qué te avisamos fuera de la app (avisos del navegador). El correo y los SMS todavía no están conectados.</p>
+    <fieldset class="field"><legend class="lbl">Avisarme de</legend>${cats.map(([k, l]) => `<label class="check"><input type="checkbox" name="cat_${k}" ${p.cats[k] ? 'checked' : ''}/> ${l}</label>`).join('')}</fieldset>
+    <fieldset class="field"><legend class="lbl">Horas de descanso</legend><label class="check"><input type="checkbox" name="quiet" ${p.quiet.enabled ? 'checked' : ''}/> No avisarme durante estas horas</label><div class="row" style="gap:8px"><label class="field grow" style="margin-top:0"><span class="lbl small">Desde</span><select class="input" name="from">${opts(p.quiet.from)}</select></label><label class="field grow" style="margin-top:0"><span class="lbl small">Hasta</span><select class="input" name="to">${opts(p.quiet.to)}</select></label></div></fieldset>
+    <fieldset class="field"><legend class="lbl">Pantalla de bloqueo</legend><label class="check"><input type="checkbox" name="lockDetail" ${p.lockDetail ? 'checked' : ''}/> Mostrar el detalle (nombres, horas e importes)</label><p class="xs muted">Si no lo marcas, verás solo «Tienes un mensaje nuevo» o «Hay un cambio de horario por revisar».</p></fieldset>
+    <div id="formErr"></div><button class="btn primary block section">Guardar</button></form>`;
+  return { title: 'Qué te avisamos', body, backTo: '/avisos' };
+});
+act('savePrefs', async (f, d) => {
+  const cats = {}; for (const k of ['mensajes', 'visitas', 'solicitudes', 'cambios', 'pagos']) cats[k] = !!d[`cat_${k}`];
+  try { const r = await api('/me/prefs', { method: 'PUT', body: { cats, quiet: { enabled: !!d.quiet, from: Number(d.from), to: Number(d.to) }, lockDetail: !!d.lockDetail } }); S.me.prefs = r.prefs; toast('Preferencias guardadas'); navigate('/avisos', { replace: true }); }
+  catch (e) { const b = document.getElementById('formErr'); if (b) b.innerHTML = `<div class="note bad" role="alert">${icon('alert')}<div>${esc(e.message)}</div></div>`; }
 });
 act('openNotif', async (el) => { try { await api('/notifications/read', { method: 'POST', body: { ids: [el.dataset.id] } }); } catch {} navigate(el.dataset.link); loadMe(); });
 act('readAll', async () => { await api('/notifications/read', { method: 'POST', body: { all: true } }); await loadMe(); rerender(); });

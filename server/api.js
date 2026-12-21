@@ -15,7 +15,7 @@ import { migrate } from './migrations.js';
 import { uid } from './uid.js';
 import { AUTH, normalizeContact, maskContact, issueCode, checkCode, createSession, sessionFor, purgeAuth } from './auth.js';
 import { fromBase64, toBase64, utf8, concat } from './bytes.js';
-import { receiptPdf } from './pdf.js';
+import { receiptPdf, statementPdf } from './pdf.js';
 
 export class HttpError extends Error {
   constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; }
@@ -253,8 +253,22 @@ const _runSearch = runSearch;
 
 function notify(db, now, userId, text, link, { kind = 'info', group = null, dedupe = null } = {}) {
   if (dedupe && db.notifications.some((n) => n.dedupe === dedupe && n.userId === userId)) return;
-  db.notifications.push({ id: uid('nt'), userId, text, link, kind, group, dedupe, read: false, at: now });
+  db.notifications.push({ id: uid('nt'), userId, text, link, kind, group, dedupe, read: false, at: now, cat: notifCat(text, link) });
 }
+// Tipo de aviso para las preferencias: lo deduce del enlace y del texto.
+const NOTIF_CATS = ['mensajes', 'visitas', 'solicitudes', 'cambios', 'pagos'];
+function notifCat(text = '', link = '') {
+  if (link.startsWith('/mensajes')) return 'mensajes';
+  if (/cambio|horario|propone/i.test(text)) return 'cambios';
+  if (/cobr|pag|transfer|saldo|recibo|reembols|devoluci/i.test(text) || /pagos|saldo|cobros|ingresos/.test(link)) return 'pagos';
+  if (link.startsWith('/profesional/solicitudes') || /solicitud/i.test(text)) return 'solicitudes';
+  return 'visitas';
+}
+// Texto para la pantalla de bloqueo: sin nombres, importes ni direcciones salvo que la persona lo elija.
+const LOCK_TEXT = { mensajes: 'Tienes un mensaje nuevo', visitas: 'Hay novedades en una visita', solicitudes: 'Tienes una solicitud nueva', cambios: 'Hay un cambio de horario por revisar', pagos: 'Hay novedades en tus pagos' };
+const DEFAULT_PREFS = { cats: { mensajes: true, visitas: true, solicitudes: true, cambios: true, pagos: true }, quiet: { enabled: true, from: 22 * 60, to: 8 * 60 }, lockDetail: false };
+const prefsOf = (u) => ({ ...DEFAULT_PREFS, ...(u.prefs || {}), cats: { ...DEFAULT_PREFS.cats, ...(u.prefs?.cats || {}) }, quiet: { ...DEFAULT_PREFS.quiet, ...(u.prefs?.quiet || {}) } });
+const inQuiet = (q, min) => q.enabled && (q.from < q.to ? min >= q.from && min < q.to : min >= q.from || min < q.to);
 function sysMessage(db, now, convId, text, extra = {}) {
   if (!convId) return;
   db.messages.push({ id: uid('msg'), convId, senderId: 'system', text, kind: 'system', at: now, ...extra });
@@ -879,7 +893,7 @@ function meView(db, u, now) {
   // Lo que espera una respuesta de la profesional: solicitudes y cambios de horario propuestos por el hogar.
   const proPending = prof ? db.requests.filter((r) => r.profileId === prof.id && r.pendingWith === 'pro' && ['enviada', 'contrapropuesta'].includes(r.status)).length
     + (db.changes || []).filter((ch) => ch.status === 'pendiente' && ch.proposedBy === 'client' && db.requests.find((r) => r.id === ch.requestId)?.profileId === prof.id).length : 0;
-  return { id: u.id, name: u.name, contact: u.contact, roles: u.roles, activeMode: u.activeMode, marketing: u.marketing, proProfile: prof ? { id: prof.id, status: prof.status, draftStep: prof.draftStep } : null, unreadNotifs, unreadMsgs, proPending, prefs: u.prefs || null };
+  return { id: u.id, name: u.name, contact: u.contact, roles: u.roles, activeMode: u.activeMode, marketing: u.marketing, proProfile: prof ? { id: prof.id, status: prof.status, draftStep: prof.draftStep } : null, unreadNotifs, unreadMsgs, proPending, prefs: prefsOf(u) };
 }
 route('GET', '/api/me', (c) => ({ user: c.user ? meView(c.db, c.user, c.now) : null }));
 route('POST', '/api/me/mode', (c) => {
@@ -1400,7 +1414,7 @@ route('GET', '/api/requests/:id', (c) => {
   return {
     request: s, conflicts: s.role === 'pro' ? conflicts.map((x) => ({ date: x.date, start: x.start, dur: x.dur, ok: x.ok, reasons: x.reasons.map((y) => y.text), travel: travelInfo(c.db, p, r, x), suggest: suggestFor(c.db, p, r, x, c.now) })) : undefined,
     home: r.homeId ? homeView(c.db, u, r.homeId, c.now) : null, payments: payments.map(payView), changes, alternatives,
-    review: { eligible: !!reviewKey && !reviewed && s.role === 'client' && (r.kind === 'series' || captured), done: !!reviewed, reviewId: reviewed?.id, rule: 'Una opinión por visita puntual y una por bloque recurrente con al menos una visita completada.' },
+    review: { eligible: !!reviewKey && !reviewed && s.role === 'client' && (r.kind === 'series' || captured), done: !!reviewed, reviewId: reviewed?.id, updatable: !!reviewed && r.kind !== 'single' && s.role === 'client', rule: 'Una opinión por visita puntual y una por bloque recurrente con al menos una visita completada.' },
     profile: publicProfile(c.db, p), payMethod: s.role === 'client' ? c.db.payMethods.find((m) => m.id === r.payMethodId) || null : undefined,
     methods: s.role === 'client' && r.status === 'pago_fallido' ? c.db.payMethods.filter((m) => m.userId === u.id && m.id !== r.payMethodId) : undefined,
     billing: {
@@ -1874,6 +1888,30 @@ route('POST', '/api/payments/webhook', (c) => {
 });
 // «Mi hogar»: viviendas, la persona que viene habitualmente y el gasto del mes.
 // La previsión sale de las visitas que de verdad hay en el calendario (nunca «4 semanas por mes»).
+route('PUT', '/api/me/prefs', (c) => {
+  const u = needUser(c);
+  const b = c.body || {};
+  const p = prefsOf(u);
+  for (const k of NOTIF_CATS) if (b.cats && k in b.cats) p.cats[k] = !!b.cats[k];
+  if (b.quiet) {
+    const from = Number(b.quiet.from), to = Number(b.quiet.to);
+    if ([from, to].some((x) => !(x >= 0 && x < 24 * 60 && x % 30 === 0)) || from === to) fail(400, 'Elige unas horas de descanso válidas');
+    p.quiet = { enabled: !!b.quiet.enabled, from, to };
+  }
+  if ('lockDetail' in b) p.lockDetail = !!b.lockDetail;
+  u.prefs = p;
+  return { prefs: p };
+});
+// Avisos para el navegador: solo los de tipos activados y fuera de las horas de descanso.
+// El buzón de la app los guarda todos igualmente.
+route('GET', '/api/notifications/push', (c) => {
+  const u = needUser(c);
+  const p = prefsOf(u);
+  const since = Number(c.query.since) || c.now - 10 * 60000;
+  const quiet = inQuiet(p.quiet, localParts(c.now).min);
+  const list = c.db.notifications.filter((n) => n.userId === u.id && !n.read && n.at > since && p.cats[n.cat || 'visitas'] !== false);
+  return { now: c.now, quiet, items: quiet ? [] : list.map((n) => ({ id: n.id, link: n.link, text: p.lockDetail ? n.text : LOCK_TEXT[n.cat || 'visitas'] })) };
+});
 route('GET', '/api/client/overview', (c) => {
   const u = needUser(c);
   const today = localParts(c.now).date;
@@ -1929,11 +1967,21 @@ route('POST', '/api/reviews', (c) => {
   const completed = c.db.visits.filter((v) => v.requestId === r.id && v.status === 'completada');
   if (!completed.length) fail(409, 'Podrás opinar cuando haya al menos una visita completada');
   const unitKey = r.kind === 'single' ? `visit:${completed[0].id}` : `request:${r.id}`;
-  if (c.db.reviews.some((x) => x.unitKey === unitKey)) fail(409, r.kind === 'single' ? 'Ya has publicado una opinión para esta visita' : 'Ya has publicado una opinión para este bloque de visitas');
+  const prev = c.db.reviews.find((x) => x.unitKey === unitKey);
+  // En visitas que se repiten hay una sola opinión por relación, que se puede actualizar (no se pide cada semana).
+  if (prev && r.kind !== 'single' && c.body.update) {
+    const st = Number(c.body.stars);
+    if (!(st >= 1 && st <= 5)) fail(400, 'Elige de 1 a 5 estrellas');
+    const cs = c.body.categories || {};
+    (prev.history = prev.history || []).push({ stars: prev.stars, categories: prev.categories, text: prev.text, at: prev.updatedAt || prev.at });
+    Object.assign(prev, { stars: st, categories: { general: st, puntualidad: Number(cs.puntualidad) || st, comunicacion: Number(cs.comunicacion) || st, calidad: Number(cs.calidad) || st }, text: String(c.body.text ?? prev.text).slice(0, 1200), updatedAt: c.now, visitId: completed[completed.length - 1].id });
+    return { review: reviewView(prev), updated: true };
+  }
+  if (prev) fail(409, r.kind === 'single' ? 'Ya has publicado una opinión para esta visita' : 'Ya has publicado una opinión para este bloque de visitas');
   const stars = Number(c.body.stars);
   if (!(stars >= 1 && stars <= 5)) fail(400, 'Elige de 1 a 5 estrellas');
   const cats = c.body.categories || {};
-  const rv = { id: uid('rv'), profileId: r.profileId, clientId: u.id, authorName: u.name.split(' ')[0], unitKey, visitId: completed[completed.length - 1].id, requestId: r.id, kind: r.kind, stars, categories: { puntualidad: Number(cats.puntualidad) || stars, comunicacion: Number(cats.comunicacion) || stars, calidad: Number(cats.calidad) || stars }, text: String(c.body.text || '').slice(0, 1200), tip: String(c.body.tip || '').slice(0, 400), task: r.tasks[0], verified: true, fictitious: false, response: null, at: c.now, reports: [] };
+  const rv = { id: uid('rv'), profileId: r.profileId, clientId: u.id, authorName: u.name.split(' ')[0], unitKey, visitId: completed[completed.length - 1].id, requestId: r.id, kind: r.kind, stars, categories: { general: stars, puntualidad: Number(cats.puntualidad) || stars, comunicacion: Number(cats.comunicacion) || stars, calidad: Number(cats.calidad) || stars }, text: String(c.body.text || '').slice(0, 1200), tip: String(c.body.tip || '').slice(0, 400), task: r.tasks[0], verified: true, fictitious: false, response: null, at: c.now, reports: [] };
   c.db.reviews.push(rv);
   notify(c.db, c.now, r.proUserId, `${u.name.split(' ')[0]} ha publicado una opinión de ${stars} estrellas`, '/profesional/opiniones', {});
   return { review: reviewView(rv) };
@@ -2568,6 +2616,11 @@ route('GET', '/api/pro/statement', (c) => {
     totals: { gross, commission, acquisition, commissionTotal: services.reduce((a, po) => a + po.feesCents, 0), refunds, net: services.reduce((a, po) => a + po.amountCents, 0), withdrawn: withdrawals.filter((w) => ['enviada', 'confirmada'].includes(w.status)).reduce((a, w) => a + w.netCents, 0), withdrawalFees: withdrawals.reduce((a, w) => a + w.feeCents, 0) },
     withdrawals, notice: 'Resumen informativo. No es una factura. Las facturas de las comisiones de Chachat se emitirán cuando estén definidos el emisor y el tratamiento fiscal aplicable.',
   };
+  if (c.query.format === 'pdf') {
+    const ext = (c.db.proHomes || []).filter((h) => h.proUserId === c.user.id).reduce((a, h) => a + Object.entries(h.payments || {}).filter(([d, x]) => d.startsWith(period) && x.status === 'pagado').reduce((s, [, x]) => s + (x.amountCents || 0), 0), 0);
+    const monthLabel = new Intl.DateTimeFormat('es-ES', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${period}-01T12:00:00Z`));
+    return { __raw: statementPdf(out, { monthLabel, externalCents: ext }), type: 'application/pdf', filename: `resumen-${period}.pdf` };
+  }
   if (c.query.format === 'csv') return { __raw: utf8(toCsv([['Fecha', 'Tipo', 'Servicio', 'Comisión', 'Captación', 'Recibes'], ...out.services.map((s) => [s.date, s.kind, cents(s.gross), cents(s.commission), cents(s.acquisition), cents(s.net)]), [], ['Total', '', cents(gross), cents(commission), cents(acquisition), cents(out.totals.net)]])), type: 'text/csv; charset=utf-8', filename: `resumen-${period}.csv` };
   return { statement: out };
 }, { allowQueryToken: true });

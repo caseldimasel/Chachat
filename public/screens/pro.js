@@ -362,17 +362,40 @@ act('sendCounter', async (f, data) => {
 });
 
 // ───────── 35 · Ingresos ─────────
+// Una sola pantalla: lo generado, lo que puedes enviar a tu cuenta, lo pendiente, lo transferido y lo previsto.
+// Lo que apuntas tú de casas fuera de Chachat se muestra aparte y nunca se puede transferir desde aquí.
 route('/profesional/ingresos', async ({ query }) => {
   if (!needLogin('Entra como profesional')) return { body: '' };
-  const e = await api(`/pro/earnings?${new URLSearchParams({ from: query.desde || '', to: query.hasta || '' })}`);
-  const T = e.totals;
-  const lbl = { previsto: 'Previsto', pendiente: 'Pendiente de cobro', disponible: 'Disponible', transferido: 'Transferido', fallida: 'Transferencia fallida' };
-  const body = `<div class="pad section"><div class="kpis"><div class="kpi"><div class="v num">${money(T.previsto)}</div><div class="l">Previsto</div></div><div class="kpi"><div class="v num">${money(T.pendiente)}</div><div class="l">Pendiente de cobro</div></div><div class="kpi"><div class="v num">${money(T.disponible)}</div><div class="l">Disponible</div></div><div class="kpi"><div class="v num">${money(T.transferido)}</div><div class="l">Transferido</div></div></div>
-    <p class="xs muted" style="margin-top:8px">Un importe no está recibido solo porque el cliente haya pagado: primero queda pendiente ${CONFIG.booking.payoutHoldHours} h, luego disponible y después se transfiere.</p>
-    <form class="row wrap section" style="gap:8px" data-submit="earnFilter"><label class="field grow" style="margin-top:0"><span class="lbl small">Desde</span><input class="input" type="date" name="desde" value="${esc(query.desde || '')}"/></label><label class="field grow" style="margin-top:0"><span class="lbl small">Hasta</span><input class="input" type="date" name="hasta" value="${esc(query.hasta || '')}"/></label><button class="btn soft sm" style="align-self:flex-end">Filtrar</button></form>
-    <div class="row wrap" style="margin-top:8px"><button class="btn secondary sm" data-act="earnCsv">${icon('download', 'sm')} Descargar resumen</button><a class="btn primary sm" href="/profesional/saldo">Mi saldo y retiradas</a></div>
-    <div class="section">${e.rows.map((r) => `<div class="card flat" style="margin-top:8px"><div class="row between"><b class="small">${esc(fmtSlot(r))}</b><span class="chip ${r.state === 'transferido' ? 'ok' : r.state === 'fallida' ? 'bad' : 'warn'}">${lbl[r.state]}</span></div><p class="small">${esc(r.clientName)}</p><table class="table small"><tr><td>Bruto</td><td class="r">${money(r.gross)}</td></tr><tr><td>Gastos</td><td class="r">−${money(r.fees)}</td></tr>${r.adjustments.map((a) => `<tr><td>Ajuste: ${esc(a.reason)}</td><td class="r">${money(a.amountCents)}</td></tr>`).join('')}<tr class="total"><td>Resultado</td><td class="r">${money(r.amount)}</td></tr></table>${r.state === 'fallida' ? '<p class="small badge-bad">La transferencia falló. Revisa tus datos de cobro en el proveedor de pagos.</p>' : ''}</div>`).join('') || '<p class="muted">Sin movimientos todavía.</p>'}</div></div>`;
-  return { title: 'Ingresos', body, backTo: '/profesional/hoy', mount: () => { window.__earn = e; } };
+  const today = todayStr();
+  const month = today.slice(0, 7);
+  const prevMonth = addDays(`${month}-01`, -1).slice(0, 7);
+  const periods = { mes: [`${month}-01`, addDays(addDays(`${month}-01`, 32).slice(0, 7) + '-01', -1), 'Este mes'], anterior: [`${prevMonth}-01`, addDays(`${month}-01`, -1), 'Mes pasado'], ano: [`${today.slice(0, 4)}-01-01`, `${today.slice(0, 4)}-12-31`, 'Este año'] };
+  const per = query.desde ? 'otro' : periods[query.periodo] ? query.periodo : 'mes';
+  const [from, to] = per === 'otro' ? [query.desde, query.hasta || today] : periods[per];
+  const [e, b, mo] = await Promise.all([api(`/pro/earnings?${new URLSearchParams({ from, to })}`), api('/pro/balance'), api(`/pro/agenda/month?month=${from.slice(0, 7)}`)]);
+  const B = b.balances;
+  const lbl = { previsto: ['Previsto', 'clock'], pendiente_cobro: ['Pendiente de confirmar', 'clock'], pendiente: ['Pendiente', 'clock'], en_revision: ['En revisión', 'alert'], disponible: ['Disponible', 'checkCircle'], transferido: ['Transferido', 'check'], anulado: ['Anulado', 'close'], fallida: ['Transferencia fallida', 'alert'] };
+  const generated = e.rows.filter((r) => r.state !== 'anulado' && r.state !== 'previsto' && r.state !== 'pendiente_cobro').reduce((a, r) => a + r.amount, 0);
+  const expected = e.rows.filter((r) => r.state === 'previsto' || r.state === 'pendiente_cobro').reduce((a, r) => a + r.amount, 0);
+  const verified = b.account?.status === 'verificada';
+  const ext = per === 'mes' || per === 'anterior' ? mo.summary.externalCents : null;
+  const body = `<div class="pad section">
+    <div class="seg" role="group" aria-label="Periodo">${Object.entries(periods).map(([k, [, , l]]) => `<a href="?periodo=${k}" ${per === k ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</div>
+    <div class="card section"><p class="xs muted bold">${per === 'otro' ? `Del ${esc(fmtDateShort(from))} al ${esc(fmtDateShort(to))}` : esc(periods[per][2])}</p><p class="h2 num" style="margin-top:2px">${money(generated)}</p><p class="small muted">generados con Chachat${expected ? ` · <span class="num">${money(expected)}</span> previstos por visitas que aún no se han cobrado` : ''}</p></div>
+    <div class="card section" style="border:2px solid var(--marca)"><p class="xs muted bold">Disponible para enviar a tu cuenta</p><p class="h2 num" style="margin-top:2px">${money(B.withdrawable)}</p>
+      ${verified ? `<button class="btn primary block" style="margin-top:8px" data-act="withdrawOpen" ${B.withdrawable < (b.payouts?.minWithdrawalCents || 1) ? 'disabled' : ''}>Enviar a mi cuenta</button><p class="xs muted" style="margin-top:4px">A ${esc(b.account.ibanMasked)}${b.account.simulated ? ' · cuenta simulada: no se mueve dinero real' : ''}</p>` : `<a class="btn primary block" style="margin-top:8px" href="/profesional/cobros">Añadir mi cuenta bancaria</a><p class="xs muted" style="margin-top:4px">Necesitas una cuenta a tu nombre para recibir el dinero.</p>`}</div>
+    <div class="kpis section"><div class="kpi"><div class="v num">${money(B.pending + B.held)}</div><div class="l">${icon('clock', 'sm')} Pendiente${B.held ? ` (incluye ${money(B.held)} en revisión)` : ''}</div></div><div class="kpi"><div class="v num">${money(e.totals.transferido)}</div><div class="l">${icon('check', 'sm')} Ya transferido</div></div><div class="kpi"><div class="v num">${money(b.upcomingCents)}</div><div class="l">${icon('agenda', 'sm')} Previsto por visitas confirmadas</div></div></div>
+    <p class="xs muted" style="margin-top:6px">Cuando el hogar paga, el dinero queda pendiente ${CONFIG.booking.payoutHoldHours} h por si hay alguna incidencia; después pasa a disponible y puedes enviarlo a tu cuenta.</p>
+    ${B.receivable ? `<div class="note warn section" role="alert">${icon('alert')}<div class="small">Tienes ${money(B.receivable)} a descontar por una devolución. Se restará de tus próximos ingresos.</div></div>` : ''}
+    ${ext != null ? `<div class="card flat section"><p class="xs muted bold">Fuera de Chachat (lo apuntas tú)</p><p class="num bold">${money(ext)}</p><p class="xs muted">De las casas que has añadido tú. Lo cobras directamente: no pasa por Chachat ni se puede enviar desde aquí. <a href="/profesional/casas">Mis casas</a></p></div>` : ''}
+    <div class="row wrap section" style="gap:8px"><a class="btn secondary sm" href="${fileUrl(`/pro/statement?period=${from.slice(0, 7)}&format=pdf`)}" download="resumen-${from.slice(0, 7)}.pdf" data-native="1">${icon('download', 'sm')} Resumen del mes (PDF)</a><a class="btn secondary sm" href="${fileUrl(`/pro/statement?period=${from.slice(0, 7)}&format=csv`)}" download="resumen-${from.slice(0, 7)}.csv" data-native="1">${icon('download', 'sm')} CSV</a></div>
+    <p class="xs muted" style="margin-top:4px">Resumen informativo. No es una factura ni una nómina.</p>
+    <details class="section"><summary class="small bold" style="cursor:pointer;min-height:44px;display:flex;align-items:center">Elegir otras fechas</summary><form class="row wrap" style="gap:8px" data-submit="earnFilter"><label class="field grow" style="margin-top:0"><span class="lbl small">Desde</span><input class="input" type="date" name="desde" value="${esc(query.desde || '')}" required/></label><label class="field grow" style="margin-top:0"><span class="lbl small">Hasta</span><input class="input" type="date" name="hasta" value="${esc(query.hasta || '')}"/></label><button class="btn soft sm">Ver</button></form></details>
+    <h2 class="h3 section">Movimientos</h2>
+    ${e.rows.map((r) => { const [t, ic] = lbl[r.state] || [r.state, 'info']; return `<div class="list-item"><span class="ic">${icon(ic)}</span><span class="grow"><b>${esc(r.clientName || '')}</b> · <span class="small">${esc(fmtSlot(r))}</span><br><span class="xs muted">${esc(t)}${r.fees ? ` · comisiones ${money(r.fees)}` : ''}${r.availableAt && r.state === 'pendiente' ? ` · disponible el ${esc(fmtStamp(r.availableAt))}` : ''}</span></span><span class="num bold">${money(r.amount)}</span></div>`; }).join('') || `<div class="empty"><p class="big">Sin movimientos en este periodo</p><p class="small muted">Cuando completes visitas con Chachat, verás aquí cada importe y su estado.</p></div>`}
+    <a class="btn ghost block section" href="/profesional/saldo">Envíos y todos los movimientos</a>
+  </div>`;
+  return { title: 'Ingresos', header: proHeader('Ingresos'), body, tabs: 'pro', mount: () => { window.__earn = e; window.__bal = b; } };
 });
 act('earnFilter', (f, d) => navigate(`/profesional/ingresos?desde=${d.desde || ''}&hasta=${d.hasta || ''}`, { replace: true }));
 act('earnCsv', () => {

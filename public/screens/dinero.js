@@ -29,7 +29,7 @@ route('/profesional/saldo', async () => {
     ${B.receivable ? `<div class="note warn section" role="alert">${icon('alert')}<div class="small">Tienes un saldo negativo de <b>${money(B.receivable)}</b> por una devolución de un servicio ya transferido. Se descontará de tus próximos ingresos antes de que pasen a disponible.</div></div>` : ''}
     <ul class="small muted" style="padding-left:18px;margin-top:8px"><li>${esc(b.explain.pending)}</li><li>${esc(b.explain.available)}</li><li>${esc(b.explain.upcoming)}</li></ul>
     <div class="stack section">${b.account?.status === 'verificada'
-      ? `<button class="btn primary block" data-act="withdrawOpen" ${B.withdrawable < (P.minWithdrawalCents || 0) ? 'disabled' : ''}>Retirar dinero</button><p class="xs muted">Cuenta: ${esc(b.account.ibanMasked)}${b.account.simulated ? ' · verificación simulada' : ''}. Retirada mínima ${money(P.minWithdrawalCents || 0)}. <a href="/profesional/cobros">Cambiar cuenta</a></p>`
+      ? `<button class="btn primary block" data-act="withdrawOpen" ${B.withdrawable < (P.minWithdrawalCents || 0) ? 'disabled' : ''}>Enviar a mi cuenta</button><p class="xs muted">Cuenta: ${esc(b.account.ibanMasked)}${b.account.simulated ? ' · verificación simulada' : ''}. Retirada mínima ${money(P.minWithdrawalCents || 0)}. <a href="/profesional/cobros">Cambiar cuenta</a></p>`
       : `<a class="btn primary block" href="/profesional/cobros">Configurar cuenta de cobro</a><p class="xs muted">Necesitas una cuenta a tu nombre para recibir transferencias.</p>`}
       <a class="btn secondary block" href="${fileUrl('/pro/statement?format=csv')}" download="resumen-ingresos.csv" data-native="1">${icon('download')} Descargar resumen (CSV)</a>
       <a class="btn ghost block" href="/profesional/ingresos">Ver ingresos por servicio</a></div>
@@ -39,18 +39,18 @@ route('/profesional/saldo', async () => {
       <p class="xs muted">${w.history.map((h) => `${esc(statusText.withdrawal[h.status] || h.status)} ${esc(fmtStamp(h.at))}`).join(' → ')}</p></div>`).join('') : '<p class="small muted">Todavía no has hecho ninguna retirada.</p>'}</div>
     <div class="section"><h2 class="h3">Movimientos</h2>${moves.length ? `<table class="table small" style="margin-top:6px"><tbody>${moves.map((m) => { const net = m.lines.filter((l) => ['available', 'pending', 'held'].includes(l.account)).reduce((a, l) => a + l.cents, 0); return `<tr><td>${esc(m.label)}<br><span class="xs muted">${esc(fmtStamp(m.at))} · ${m.lines.map((l) => `${esc({ pending: 'pendiente', held: 'retenido', available: 'disponible', receivable: 'a devolver' }[l.account] || l.account)} ${l.cents > 0 ? '+' : ''}${money(l.cents)}`).join(' · ')}</span></td><td class="r num">${net ? `${net > 0 ? '+' : ''}${money(net)}` : ''}</td></tr>`; }).join('')}</tbody></table>` : '<p class="small muted">Sin movimientos todavía.</p>'}</div>
   </div>`;
-  return { title: 'Mi saldo', body, backTo: '/profesional/perfil', tabs: 'pro', mount: () => { window.__bal = b; } };
+  return { title: 'Envíos y movimientos', body, backTo: '/profesional/ingresos', tabs: 'pro', mount: () => { window.__bal = b; } };
 });
 act('withdrawOpen', () => {
   const b = window.__bal; const P = b.payouts; const max = b.balances.withdrawable;
   const key = uidLocal();
-  const p = panel(`<h2>Retirar dinero</h2><form data-x>
+  const p = panel(`<h2>Enviar a mi cuenta</h2><form data-x>
     <label class="field"><span class="lbl">Importe (disponible ${money(max)})</span><input class="input num" name="amount" inputmode="decimal" value="${eur(max).replace('.', ',')}" required/></label>
     <fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">Tipo de transferencia</legend>
       <label class="check"><input type="radio" name="method" value="standard" checked/> <span>Estándar · ${esc(P.standardLabel)} · ${P.standardFeeCents ? money(P.standardFeeCents) : 'sin coste'}</span></label>
       ${P.instantEnabled ? `<label class="check"><input type="radio" name="method" value="instant"/> <span>Instantánea · ${esc(P.instantLabel)} · ${String(P.instantPct).replace('.', ',')} %${P.instantFixedCents ? ` + ${money(P.instantFixedCents)}` : ''}</span></label>` : ''}</fieldset>
     <div id="wdPrev" aria-live="polite"></div><p class="small" id="wdErr" role="alert" style="color:var(--rojo)"></p>
-    <button class="btn primary block" disabled>Confirmar retirada</button></form>`, { label: 'Retirar dinero' });
+    <button class="btn primary block" disabled>Confirmar envío</button></form>`, { label: 'Enviar a mi cuenta' });
   const f = p.el.querySelector('form'); const btn = f.querySelector('button');
   const body = () => { const fd = new FormData(f); return { amountCents: toCents(fd.get('amount')), method: fd.get('method') }; };
   const prev = async () => {
@@ -59,14 +59,14 @@ act('withdrawOpen', () => {
       const r = await api('/pro/withdrawals', { method: 'POST', body: { ...x, preview: true } });
       const q = r.quote;
       f.querySelector('#wdPrev').innerHTML = `<table class="table"><tbody>${row('Sale de tu saldo', money(q.amountCents))}${row('Coste de la transferencia', q.feeCents ? `−${money(q.feeCents)}` : '0 €')}${row('Llegará a tu banco', money(q.netCents), 'bold')}</tbody></table><p class="xs muted">A ${esc(q.account.ibanMasked)} · ${esc(q.label)}. Plazo orientativo del proveedor.</p>`;
-      btn.disabled = false; btn.textContent = `Retirar ${money(q.amountCents)}`;
+      btn.disabled = false; btn.textContent = `Enviar ${money(q.amountCents)}`;
     } catch (e) { f.querySelector('#wdPrev').innerHTML = ''; f.querySelector('#wdErr').textContent = e.message; }
   };
   f.addEventListener('input', prev); f.addEventListener('change', prev); prev();
   f.onsubmit = async (e) => {
     e.preventDefault();
     await busy(btn, async () => {
-      try { const r = await api('/pro/withdrawals', { method: 'POST', body: { ...body(), confirm: true, idempotencyKey: key } }); p.close(); toast(`Retirada ${r.withdrawal.ref} enviada. Te avisaremos cuando llegue.`); rerender(); }
+      try { const r = await api('/pro/withdrawals', { method: 'POST', body: { ...body(), confirm: true, idempotencyKey: key } }); p.close(); toast(`Envío ${r.withdrawal.ref} en camino a tu banco. Te avisaremos cuando llegue.`); rerender(); }
       catch (err) { f.querySelector('#wdErr').textContent = err.message; }
     });
   };

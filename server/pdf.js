@@ -68,7 +68,9 @@ export function receiptPdf(rc, pay) {
   y -= 20;
   text('Justificante de un pago simulado en un entorno de demostración. No es una factura.', { size: 9 });
   y -= 14; text('La facturación formal es una función diferenciada pendiente de integración.', { size: 9 });
-  const content = lines.join('\n');
+  return assemble(lines.join('\n'));
+}
+function assemble(content) {
   const img = String.fromCharCode(...fromBase64(FIRMA_TINTA.b64));
   const objs = [
     '<< /Type /Catalog /Pages 2 0 R >>',
@@ -85,4 +87,31 @@ export function receiptPdf(rc, pay) {
   const xref = pdf.length;
   pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map((o) => String(o).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
   return latin1(pdf);
+}
+
+// Resumen mensual de ingresos de una profesional. Informativo: no es factura ni nómina.
+export function statementPdf(st, { monthLabel, externalCents = 0 } = {}) {
+  const lines = [];
+  let y = 790;
+  const text = (t, { size = 11, x = 50, bold = false } = {}) => lines.push(`BT 0.125 0.125 0.137 rg /${bold ? 'F2' : 'F1'} ${size} Tf ${x} ${y} Td (${enc(t)}) Tj ET`);
+  const row = (a, b, opts = {}) => { text(a, opts); if (b != null) lines.push(`BT 0.125 0.125 0.137 rg /${opts.bold ? 'F2' : 'F1'} ${opts.size || 11} Tf ${opts.bx || 430} ${y} Td (${enc(b)}) Tj ET`); y -= (opts.size || 11) + 8; };
+  const logoW = 130, logoH = Math.round(130 * FIRMA_TINTA.h / FIRMA_TINTA.w);
+  if (CONFIG.brand.name === 'Chachat') lines.push(`q ${logoW} 0 0 ${logoH} 50 ${800 - logoH + 20} cm /Im1 Do Q`);
+  y = 762; text(`Resumen de ingresos · ${monthLabel || st.period}`, { size: 13, bold: true });
+  y = 746; text(`${st.proName} · Documento informativo: no es una factura ni una nómina`, { size: 9 });
+  lines.push('0.902 0.902 0.910 RG 50 734 m 545 734 l S');
+  y = 714;
+  const T = st.totals;
+  row('Servicios cobrados con Chachat', fmtMoney(T.gross));
+  if (T.commissionTotal) row('Comisiones de Chachat', `-${fmtMoney(T.commissionTotal)}`);
+  if (T.refunds) row('Devoluciones', `-${fmtMoney(Math.abs(T.refunds))}`);
+  row('Resultado del mes', fmtMoney(T.net), { bold: true, size: 13 });
+  row('Enviado a tu cuenta en el mes', fmtMoney(T.withdrawn || 0));
+  if (externalCents) row('Apuntado por ti fuera de Chachat (no pasa por Chachat)', fmtMoney(externalCents));
+  y -= 8; text('Servicios', { bold: true }); y -= 18;
+  const list = st.services.slice(0, 28);
+  for (const s of list) row(`${s.date || ''}  ${s.kind === 'visita' ? 'Visita' : s.kind || ''}`, fmtMoney(s.net), { size: 10 });
+  if (st.services.length > list.length) row(`y ${st.services.length - list.length} servicios más (detalle en el CSV)`, null, { size: 9 });
+  y -= 14; text(st.notice, { size: 8 });
+  return assemble(lines.join('\n'));
 }
