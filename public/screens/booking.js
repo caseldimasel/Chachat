@@ -799,11 +799,18 @@ export function changePanel(reqId, visits, role) {
   const sel = role === 'client' ? selectedVisits() : [];
   const opts = visits.filter((v) => v.status === 'confirmada');
   const p = panel(`<h2>Cambiar horario</h2><p class="small muted">La cita original se mantiene hasta que la otra parte acepte y comprobemos la disponibilidad.</p>
-    <form data-c><fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">Visitas afectadas</legend>${opts.map((v) => `<label class="check" style="min-height:40px;padding:4px 0"><input type="checkbox" name="v" value="${v.id}" ${sel.includes(v.id) || (!sel.length && v === opts[0]) ? 'checked' : ''}/> ${esc(fmtSlot(v))}</label>`).join('')}</fieldset>
+    <form data-c>${opts.length > 1 ? `<fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">¿Qué visitas quieres cambiar?</legend><div class="chips"><label class="chip-opt"><input type="radio" name="scope" value="una" checked/> Solo esta</label><label class="chip-opt"><input type="radio" name="scope" value="siguientes"/> Esta y las siguientes</label><label class="chip-opt"><input type="radio" name="scope" value="todas"/> Toda la serie</label></div></fieldset>` : ''}<fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">Visitas afectadas</legend>${opts.map((v) => `<label class="check" style="min-height:40px;padding:4px 0"><input type="checkbox" name="v" value="${v.id}" ${sel.includes(v.id) || (!sel.length && v === opts[0]) ? 'checked' : ''}/> ${esc(fmtSlot(v))}</label>`).join('')}</fieldset>
     <div class="row" style="gap:8px"><label class="field grow"><span class="lbl">Nueva hora de inicio</span><input class="input" type="time" step="1800" name="start" value="${fmtTime(opts[0]?.start || 600)}" required/></label><label class="field grow"><span class="lbl">Nueva fecha (solo una visita)</span><input class="input" type="date" name="date"/></label></div>
     <div id="chPrev" aria-live="polite" style="margin-top:12px"></div>
     <div class="row" style="margin-top:12px"><button type="button" class="btn secondary grow" data-x="prev">Ver cómo queda</button><button class="btn primary grow">Enviar propuesta</button></div></form>`, { label: 'Cambiar horario' });
   const f = p.el.querySelector('form');
+  // Alcance: marca las fechas a partir de la primera elegida. Las visitas ya pasadas nunca cambian.
+  f.querySelectorAll('[name=scope]').forEach((r) => r.addEventListener('change', () => {
+    const boxes = [...f.querySelectorAll('[name=v]')];
+    const first = Math.max(0, boxes.findIndex((b) => b.checked));
+    boxes.forEach((b, i) => { b.checked = r.value === 'todas' ? true : r.value === 'siguientes' ? i >= first : i === first; });
+    const d = f.querySelector('[name=date]'); if (d) { d.disabled = r.value !== 'una'; if (d.disabled) d.value = ''; }
+  }));
   const body = (preview) => { const fd = new FormData(f); const [h, m] = fd.get('start').split(':').map(Number); return { visitIds: fd.getAll('v'), start: h * 60 + m, date: fd.get('date') || undefined, preview }; };
   p.el.querySelector('[data-x="prev"]').onclick = async () => {
     try { const r = await api('/changes', { method: 'POST', body: body(true) }); document.getElementById('chPrev').innerHTML = `<div class="card flat"><p class="small bold">Fechas afectadas (${r.preview.items.length})</p>${r.preview.items.map((it) => `<p class="small">${esc(fmtDayNum(it.from.date))}: ${fmtTime(it.from.start)} → <b>${fmtTime(it.to.start)}</b> ${it.ok ? '<span class="badge-ok">libre</span>' : `<span class="badge-bad">${esc(it.reasons.join('. '))}</span>`}</p>`).join('')}<p class="small num">Presupuesto: ${money(r.preview.beforeCents)} → <b>${money(r.preview.afterCents)}</b></p></div>`; }

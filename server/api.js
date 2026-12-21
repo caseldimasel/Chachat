@@ -1912,6 +1912,36 @@ route('GET', '/api/notifications/push', (c) => {
   const list = c.db.notifications.filter((n) => n.userId === u.id && !n.read && n.at > since && p.cats[n.cat || 'visitas'] !== false);
   return { now: c.now, quiet, items: quiet ? [] : list.map((n) => ({ id: n.id, link: n.link, text: p.lockDetail ? n.text : LOCK_TEXT[n.cat || 'visitas'] })) };
 });
+// Métricas de negocio para el equipo. Solo recuentos e importes agregados: sin nombres, direcciones
+// ni contenido de conversaciones (no se leen chats para nada comercial).
+route('GET', '/api/admin/metrics', (c) => {
+  needStaff(c);
+  const month = String(c.query.month || localParts(c.now).date.slice(0, 7));
+  const vis = c.db.visits.filter((v) => !v.historical && v.date.startsWith(month));
+  const done = vis.filter((v) => v.status === 'completada');
+  const cancelled = vis.filter((v) => v.status === 'cancelada');
+  const pairs = new Map();
+  for (const v of c.db.visits.filter((x) => !x.historical && x.status === 'completada')) pairs.set(`${v.clientId}|${v.profileId}`, (pairs.get(`${v.clientId}|${v.profileId}`) || 0) + 1);
+  const repeatPairs = [...pairs.values()].filter((n) => n >= 2).length;
+  const fees = done.reduce((a, v) => a + (v.breakdown.fee || 0), 0);
+  const commissions = done.reduce((a, v) => a + (v.breakdown.commissionTotal || 0), 0);
+  const gmv = done.reduce((a, v) => a + v.breakdown.total, 0);
+  const firstVisits = done.filter((v) => v.breakdown.first).length;
+  const reqs = c.db.requests.filter((r) => localParts(r.createdAt).date.startsWith(month));
+  const answered = reqs.filter((r) => r.history?.some((h) => h.by === 'pro'));
+  const answerMs = answered.map((r) => r.history.find((h) => h.by === 'pro').at - r.createdAt).sort((a, b) => a - b);
+  const median = (a) => (a.length ? a[Math.floor(a.length / 2)] : null);
+  const seriesActive = new Set(c.db.visits.filter((v) => !v.historical && ACTIVE_VISIT.has(v.status) && c.db.requests.find((r) => r.id === v.requestId)?.kind === 'series').map((v) => v.requestId)).size;
+  return {
+    month,
+    visits: { completed: done.length, cancelled: cancelled.length, cancelRate: vis.length ? Math.round((cancelled.length / vis.length) * 1000) / 10 : null, firstVisits, repeatVisits: done.length - firstVisits },
+    money: { gmvCents: gmv, clientFeesCents: fees, proCommissionsCents: commissions, avgFeePerVisitCents: done.length ? Math.round(fees / done.length) : null, simulatedProvider: true },
+    relationships: { pairsWithVisits: pairs.size, repeatPairs, repeatRate: pairs.size ? Math.round((repeatPairs / pairs.size) * 1000) / 10 : null, activeSeries: seriesActive },
+    requests: { created: reqs.length, accepted: reqs.filter((r) => r.status === 'aceptada').length, expired: reqs.filter((r) => r.status === 'caducada').length, medianAnswerMin: median(answerMs) == null ? null : Math.round(median(answerMs) / 60000) },
+    pros: { published: c.db.profiles.filter((p) => p.status === 'published').length, usingExternalHomes: new Set((c.db.proHomes || []).filter((h) => h.status !== 'archivada' && h.kind === 'casa').map((h) => h.profileId)).size },
+    searches: Object.entries(c.db.metrics?.searchesByDay || {}).filter(([d]) => d.startsWith(month)).reduce((a, [, n]) => a + n, 0),
+  };
+});
 route('GET', '/api/client/overview', (c) => {
   const u = needUser(c);
   const today = localParts(c.now).date;

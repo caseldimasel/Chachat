@@ -146,7 +146,7 @@ const staff = () => {
 };
 const denied = { title: 'Sin acceso', body: `<div class="pad section"><div class="note bad" role="alert">${icon('lock')}<div><b>No tienes acceso</b><p>Esta sección es solo para el equipo.</p></div></div></div>` };
 const forbidden = (e) => ({ title: 'Sin permiso', body: `<div class="pad section"><div class="note bad" role="alert">${icon('lock')}<div>${esc(e.message)}</div></div></div>`, tabs: 'support' });
-export const financeNav = (cur) => `<nav class="row wrap" style="gap:6px;margin-bottom:12px" aria-label="Finanzas">${[['/gestion/finanzas', 'Panel'], ['/gestion/tarifas', 'Tarifas'], ['/gestion/promociones', 'Promociones'], ['/gestion/simulador', 'Simulador']].map(([h, l]) => `<a class="chip ${h === cur ? 'sel' : 'line'}" href="${h}" ${h === cur ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
+export const financeNav = (cur) => `<nav class="row wrap" style="gap:6px;margin-bottom:12px" aria-label="Finanzas">${[['/gestion/finanzas', 'Panel'], ['/gestion/metricas', 'Métricas'], ['/gestion/tarifas', 'Tarifas'], ['/gestion/promociones', 'Promociones'], ['/gestion/simulador', 'Simulador']].map(([h, l]) => `<a class="chip ${h === cur ? 'sel' : 'line'}" href="${h}" ${h === cur ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
 
 // ───────── Panel financiero ─────────
 route('/gestion/finanzas', async ({ query }) => {
@@ -172,6 +172,22 @@ act('finFilter', (f, d) => navigate(`/gestion/finanzas?desde=${d.desde || ''}&ha
 
 // ───────── Tarifas versionadas ─────────
 const STATUS_T = { borrador: 'Borrador', programada: 'Programada', activa: 'Activa', retirada: 'Retirada' };
+route('/gestion/metricas', async ({ query }) => {
+  const ok = staff(); if (!ok) return { body: '' }; if (ok === 'denied') return denied;
+  let m; try { m = await api(`/admin/metrics${query.mes ? `?month=${query.mes}` : ''}`); } catch (e) { return forbidden(e); }
+  const k = (v, l) => `<div class="kpi"><div class="v num">${v}</div><div class="l">${l}</div></div>`;
+  const pct = (x) => (x == null ? '—' : `${String(x).replace('.', ',')} %`);
+  const body = `<div class="pad section">${financeNav('/gestion/metricas')}
+    <form class="row" style="gap:8px" data-submit="metricsMonth"><label class="field grow" style="margin-top:0"><span class="lbl small">Mes</span><input class="input" type="month" name="mes" value="${m.month}"/></label><button class="btn soft sm" style="align-self:end">Ver</button></form>
+    <h2 class="h3 section">Visitas</h2><div class="kpis">${k(m.visits.completed, 'completadas')}${k(m.visits.firstVisits, 'primeras visitas')}${k(m.visits.repeatVisits, 'visitas repetidas')}${k(pct(m.visits.cancelRate), 'canceladas')}</div>
+    <h2 class="h3 section">Relaciones</h2><div class="kpis">${k(m.relationships.pairsWithVisits, 'parejas hogar-profesional')}${k(pct(m.relationships.repeatRate), 'repiten')}${k(m.relationships.activeSeries, 'series activas')}${k(m.pros.usingExternalHomes, 'profesionales con casas propias en su agenda')}</div>
+    <h2 class="h3 section">Solicitudes</h2><div class="kpis">${k(m.requests.created, 'creadas')}${k(m.requests.accepted, 'aceptadas')}${k(m.requests.expired, 'caducadas')}${k(m.requests.medianAnswerMin == null ? '—' : `${m.requests.medianAnswerMin} min`, 'mediana hasta la primera respuesta')}</div>
+    <h2 class="h3 section">Dinero</h2><div class="kpis">${k(money(m.money.gmvCents), 'pagado por los hogares')}${k(money(m.money.clientFeesCents), 'gastos de gestión')}${k(money(m.money.proCommissionsCents), 'comisiones a profesionales')}${k(m.money.avgFeePerVisitCents == null ? '—' : money(m.money.avgFeePerVisitCents), 'gastos de gestión por visita')}</div>
+    <p class="xs muted section">Proveedor de pagos simulado: estas cifras no son dinero real. No incluyen los costes del proveedor; ver ECONOMIA-HIPOTESIS-2026.md. ${m.searches} búsquedas este mes. Solo datos agregados: ni nombres ni conversaciones.</p>
+  </div>`;
+  return { title: 'Métricas', body, tabs: 'support', backTo: '/gestion' };
+});
+act('metricsMonth', (f, d) => navigate(`/gestion/metricas?mes=${d.mes}`, { replace: true }));
 route('/gestion/tarifas', async ({ query }) => {
   const ok = staff(); if (!ok) return { body: '' }; if (ok === 'denied') return denied;
   let T; try { T = await api('/admin/tariffs'); } catch (e) { return forbidden(e); }

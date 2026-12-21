@@ -93,3 +93,17 @@ test('Visitas que se repiten: 5 % solo en la primera fecha y 3 % en el resto', a
   assert.deepEqual(r.version.slots.map((s) => s.breakdown?.total ?? s.totalCents), [1890, 1854, 1854]);
   assert.equal(r.version.totalCents, 1890 + 1854 * 2);
 });
+
+test('Métricas de negocio: solo agregados y solo para el equipo', async () => {
+  const marina = await login('u_marina', 'client'), ana = await login('u_ana', 'pro');
+  assert.equal((await call(marina, 'GET', '/api/admin/metrics')).status, 403);
+  const r1 = (await book(marina, addDays(ref, 4))).request;
+  await ok(ana, 'POST', `/api/requests/${r1.id}/accept`, {});
+  await complete(marina, ana, r1.id, 1890);
+  const sop = await login('u_soporte', 'support');
+  const m = await ok(sop, 'GET', `/api/admin/metrics?month=${addDays(ref, 4).slice(0, 7)}`);
+  assert.equal(m.visits.completed, 1);
+  assert.equal(m.visits.firstVisits, 1);
+  assert.equal(m.money.clientFeesCents, 90);
+  assert.ok(!JSON.stringify(m).includes('Marina'), 'sin nombres');
+});
