@@ -149,6 +149,8 @@ function runSearch(db, body, now) {
       if (filters.products === 'profesional' && p.products !== 'profesional') continue;
       if (filters.pets && !p.petsOk) continue;
       if (filters.languages?.length && !filters.languages.every((l) => p.languages.includes(l))) continue;
+      if (filters.minExp && !((p.experienceYears || 0) >= filters.minExp)) continue;
+      if (filters.series && !p.acceptsSeries) continue;
       const st = stats(db, p.id);
       if (filters.minRating && !(st.avg >= filters.minRating)) continue;
       const pspec = flexible ? resolveSpecFor(db, p, body.spec, { tasks, now }) : body.spec;

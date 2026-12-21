@@ -1,5 +1,12 @@
 # Buscador de Chachat
 
+> **Actualización (21/12/2026, segunda parte).** Los tres desplegables de la portada se han sustituido por una **barra compacta** («¿Dónde necesitas ayuda?» / «Cualquier día · Cualquier horario»). La barra abre un **buscador a pantalla completa** (`.hso`, `openOverlay`):
+> - **¿Dónde?** Viviendas guardadas, búsquedas recientes y zonas cercanas.
+> - **¿Cuándo?** «Una vez», «Cada semana» o «Cada dos semanas», más «Todavía no tengo fecha».
+> - **¿Qué necesitas?** Varias tareas a la vez, «Otras tareas», un contador de horas y «No sé cuántas horas necesito» (con «Ayúdame a calcularlo» o «Prefiero hablarlo con el profesional»).
+>
+> La barra inferior tiene «Borrar todo» (con Deshacer) y «Ver N profesionales» con el recuento real. Se puede buscar solo con la ubicación. Cerrar con la X o con el botón Atrás conserva el borrador; buscar nunca reserva. Con búsqueda hecha, la barra de la portada muestra el resumen. El resto del documento describe la lógica de fechas y franjas, que no ha cambiado.
+
 La portada (`/buscar`, `public/screens/home.js`) abre con **«¿Quién te ayuda en casa?»** y un único buscador. El buscador tiene tres filas desplegables dentro de un contenedor blanco: **¿Dónde? · ¿Cuándo? · ¿Qué necesitas?**. Debajo hay un solo botón, que muestra el recuento real.
 
 ## Comportamiento general

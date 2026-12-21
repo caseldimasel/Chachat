@@ -392,7 +392,7 @@ async function proposalPanel(conv, profileId, name, isClient) {
         paint('[data-k="preview"]');
         return;
       }
-      try { await api(`/conversations/${conv}/proposals`, { method: 'POST', body: { spec, tasks: [...sel.tasks], ...terms } }); p.close(); toast(isClient ? `Solicitud enviada a ${name}` : 'Propuesta enviada'); rerender(); }
+      try { await api(`/conversations/${conv}/proposals`, { method: 'POST', body: { spec, tasks: [...sel.tasks], ...terms } }); p.close(); toast(isClient ? `Has enviado tu solicitud a ${name}` : 'Propuesta enviada'); rerender(); }
       catch (err) { toast(err.message); }
       return;
     }
@@ -644,7 +644,7 @@ route('/solicitudes/:id', async ({ params, query }) => {
   } else if (q.status === 'pago_fallido') {
     head = `<h1>Tu banco no ha autorizado el importe</h1><p class="small" style="margin-top:6px">${pre?.declineCode === 'insufficient_funds' ? 'Motivo: fondos insuficientes.' : 'El banco ha rechazado la operación.'} No se ha cobrado nada y ${esc(name)} todavía no ha recibido la solicitud.</p>`;
     extra = `<div class="card section"><p class="bold">Prueba con otro método</p><div role="radiogroup" style="margin-top:8px">${(r.methods || []).map((x) => `<button class="option" role="radio" aria-checked="false" data-act="retryPay" data-id="${q.id}" data-pm="${x.id}"><span class="ic">${icon('lock')}</span><span><b>${esc(x.label)} •••• ${x.last4}</b></span></button>`).join('')}</div><a class="btn ghost block" style="margin-top:8px" href="/reservar/pago">Añadir otro método de prueba</a></div>`;
-  } else if (q.status === 'enviada') head = `<h1>${esc(name)} ha recibido tu solicitud</h1><p style="margin-top:6px"><span class="chip warn">Estamos esperando la respuesta de ${esc(name)}.</span> <span class="small muted">Tiene hasta el ${esc(fmtStamp(exp))} (${hoursLeft} h).</span></p>`;
+  } else if (q.status === 'enviada') head = `<h1>Has enviado tu solicitud a ${esc(name)}</h1><p style="margin-top:6px"><span class="chip warn">Estamos esperando la respuesta de ${esc(name)}.</span> <span class="small muted">Tiene hasta el ${esc(fmtStamp(exp))} (${hoursLeft} h).</span></p>`;
   else if (q.status === 'contrapropuesta' && q.pendingWith === 'client') {
     const changed = q.version.slots.filter((s) => !q.previous?.slots.some((o) => o.date === s.date && o.start === s.start && o.dur === s.dur));
     const removed = (q.previous?.slots || []).filter((o) => !q.version.slots.some((s) => s.date === o.date));

@@ -531,9 +531,9 @@ route('/resultados', async () => {
   const [l1, l2] = capsuleLines(d);
   const header = `${''}<div class="search-top"><div class="qbox"><button class="icon-btn back" data-act="back" data-fallback="/buscar" aria-label="Volver">${icon('back')}</button><button class="edit" data-act="editSearch" aria-label="Editar búsqueda: ${esc(capsuleText(d))}"><b>${esc(l1)}</b><span>${esc(l2)}</span></button></div><a class="round-btn" href="/resultados/filtros" aria-label="Filtros${nf ? ` (${nf} activos)` : ''}">${icon('filter')}${nf ? `<span class="dot">${nf}</span>` : ''}</a></div>`;
   const zn = zoneById(d.zoneId)?.name || '';
-  const title = s.type === 'none' ? `${personas(r.total)} ${r.total === 1 ? 'trabaja' : 'trabajan'} en ${zn}` : r.total ? `${personas(r.total)} ${r.total === 1 ? 'tiene' : 'tienen'} libre tu horario` : '';
+  const title = s.type === 'none' ? (!r.total ? '' : `${personas(r.total)} ${r.total === 1 ? 'trabaja' : 'trabajan'} en ${zn}`) : r.total ? `${personas(r.total)} ${r.total === 1 ? 'tiene' : 'tienen'} libre tu horario` : '';
   const sub = s.type === 'none' ? 'Sin fecha no hemos comprobado su disponibilidad. Mira su próxima franja libre o escríbeles para acordar el día.' : s.type === 'once' ? (s.dates || s.window ? 'Te enseñamos el hueco de cada persona dentro de lo que has elegido.' : `Para el ${fmtDateLong(s.date)}, de ${fmtTime(s.start)} a ${fmtTime(s.start + s.dur)}.`) : resumenSemanal(s).slice(0, 2).join(' ');
-  const head = `<div class="res-head">${title ? `<h1 class="res-t" aria-live="polite">${esc(title)}</h1><p class="res-s">${esc(sub)}</p>` : ''}<div class="count-row"><p class="small muted">${title ? '' : esc(sub)}</p><button class="link-btn" data-act="openSort">Ordenar</button></div></div>`;
+  const head = `<div class="res-head">${title ? `<h1 class="res-t" aria-live="polite">${esc(title)}</h1><p class="res-s">${esc(sub)}</p>` : ''}<div class="count-row"><p class="small muted">${title || s.type === 'none' ? '' : esc(sub)}</p><button class="link-btn" data-act="openSort">Ordenar</button></div></div>`;
   let list = r.exact.map((c) => proCard(c, d)).join('');
   if (r.empty) list = emptyState(r, d);
   let others = '';
@@ -573,7 +573,7 @@ route('/resultados/alternativas', async () => {
 });
 function emptyState(r, d) {
   const e = r.empty;
-  const fl = { maxRate: 'Precio por hora', maxVisit: 'Precio por visita', radiusKm: 'Radio', products: 'Productos', pets: 'Mascotas', languages: 'Idiomas', minRating: 'Valoración', fullSeries: 'Toda la serie', minDur: 'Duración mínima' };
+  const fl = FILTER_LBL;
   return `<div class="card empty"><p class="big">${esc(e.title)}</p>
     ${e.causes.map((c) => `<p class="small">El filtro «${fl[c.filter] || c.filter}» deja fuera a ${c.count} ${c.count === 1 ? 'persona' : 'personas'}. <button class="link-btn" data-act="dropFilter" data-f="${c.filter}">Quitar filtro</button></p>`).join('')}
     <div class="stack" style="margin-top:12px">${e.actions.map((a, i) => `<button class="btn secondary block" data-act="applyAlt" data-i="${i}">${esc(a.label)} (${a.count})</button>`).join('')}</div>
@@ -728,16 +728,18 @@ route('/resultados/filtros', async () => {
     <div class="field"><span class="lbl">Presupuesto máximo por hora</span><div class="row"><input type="range" min="1200" max="2500" step="50" name="maxRate" value="${f.maxRate || 2500}" data-input="filterLive" class="grow" aria-describedby="mr"/><span id="mr" class="bold num" style="min-width:90px;text-align:right">${f.maxRate ? money(f.maxRate) + '/h' : 'Sin límite'}</span></div></div>
     <div class="field"><span class="lbl">Presupuesto máximo por visita</span><select class="input" name="maxVisit" data-change="filterLive"><option value="">Sin límite</option>${[2000, 3000, 4000, 5000, 7500].map((v) => `<option value="${v}" ${Number(f.maxVisit) === v ? 'selected' : ''}>${money(v)}</option>`).join('')}</select></div>
     <div class="field"><span class="lbl">Radio</span><select class="input" name="radiusKm" data-change="filterLive"><option value="">El de tu búsqueda (${d.radiusKm} km)</option>${CONFIG.booking.radiusOptions.map((v) => `<option value="${v}" ${Number(f.radiusKm) === v ? 'selected' : ''}>${v} km</option>`).join('')}</select></div>
-    <div class="field"><span class="lbl">Tareas</span><p class="small muted">Se editan en <a href="/buscar/tareas?next=/resultados/filtros">Tareas</a>: ${esc(d.tasks.map((t) => taskById(t)?.name).join(', '))}.</p></div>
+    <div class="field"><span class="lbl">Tareas que tienen que ofrecer</span><p class="small">${esc(tasksText(d.tasks, { max: 4 }) || 'Limpieza')} <button type="button" class="link-btn" data-act="hsOpen" data-k="what">Cambiar</button></p><p class="xs muted">Solo verás a quien ofrece todas. Quien ofrece una parte aparece aparte en los resultados.</p></div>
+    <div class="field"><span class="lbl">Experiencia</span><select class="input" name="minExp" data-change="filterLive"><option value="">Cualquiera (incluye perfiles nuevos)</option>${[2, 5, 10].map((v) => `<option value="${v}" ${Number(f.minExp) === v ? 'selected' : ''}>${v} años o más (declarados)</option>`).join('')}</select></div>
     <div class="field"><span class="lbl">Duración mínima que aceptas</span><select class="input" name="minDur" data-change="filterLive"><option value="">Cualquiera</option>${[60, 120, 180].map((v) => `<option value="${v}" ${Number(f.minDur) === v ? 'selected' : ''}>Que acepte visitas de ${durLabel(v)}</option>`).join('')}</select></div>
     <label class="check"><input type="checkbox" name="products" value="profesional" ${f.products === 'profesional' ? 'checked' : ''} data-change="filterLive"/> Que traiga los productos</label>
     <label class="check"><input type="checkbox" name="pets" value="1" ${f.pets ? 'checked' : ''} data-change="filterLive"/> Que acepte mascotas</label>
     <fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">Idiomas de comunicación</legend><div class="row wrap">${LANGUAGES.map((l) => `<label class="chip line" style="min-height:40px"><input type="checkbox" name="lang" value="${l}" ${(f.languages || []).includes(l) ? 'checked' : ''} data-change="filterLive"/> ${l}</label>`).join('')}</div></fieldset>
     <div class="field"><span class="lbl">Valoración mínima</span><select class="input" name="minRating" data-change="filterLive"><option value="">Cualquiera (incluye perfiles nuevos)</option><option value="4.5" ${f.minRating == 4.5 ? 'selected' : ''}>4,5 o más</option><option value="4" ${f.minRating == 4 ? 'selected' : ''}>4 o más</option></select></div>
-    ${specOf(d).type === 'weekly' ? `<label class="check"><input type="checkbox" name="fullSeries" value="1" ${f.fullSeries ? 'checked' : ''} data-change="filterLive"/> Disponible para toda la serie</label>` : ''}
+    ${specOf(d).type === 'weekly' ? `<label class="check"><input type="checkbox" name="fullSeries" value="1" ${f.fullSeries ? 'checked' : ''} data-change="filterLive"/> Disponible para toda la serie</label>` : `<label class="check"><input type="checkbox" name="series" value="1" ${f.series ? 'checked' : ''} data-change="filterLive"/> Que acepte venir cada semana</label>`}
+    <div id="fConflict" role="status" aria-live="polite">${conflictHtml(r)}</div>
     <p class="small muted section">No se puede filtrar ni ordenar por género, edad, origen o aspecto.</p>
   </form>`;
-  return { title: 'Filtros', body, tabs: false, actionBar: `<div class="btns"><button class="btn secondary" data-act="resetFilters">Restablecer</button><button class="btn primary" data-act="applyFiltersBtn" id="applyF">Ver ${r.total} ${r.total === 1 ? 'profesional' : 'profesionales'}</button></div>` };
+  return { title: 'Filtros', body, tabs: false, actionBar: `<div class="btns"><button class="btn secondary" data-act="resetFilters">Quitar filtros</button><button class="btn primary" data-act="applyFiltersBtn" id="applyF">${seeLabel(r)}</button></div>` };
 });
 function readFilters() {
   const form = document.getElementById('filtersForm');
@@ -753,9 +755,20 @@ function readFilters() {
   if (langs.length) f.languages = langs;
   if (fd.get('minRating')) f.minRating = Number(fd.get('minRating'));
   if (fd.get('fullSeries')) f.fullSeries = true;
+  if (fd.get('series')) f.series = true;
+  if (fd.get('minExp')) f.minExp = Number(fd.get('minExp'));
   return f;
 }
 let liveT;
+// «Ver 8 profesionales». Con 0 no se cambia ningún filtro solo: se explica cuál deja fuera a quién.
+const FILTER_LBL = { maxRate: 'Precio por hora', maxVisit: 'Precio por visita', radiusKm: 'Distancia', products: 'Productos', pets: 'Mascotas', languages: 'Idiomas', minRating: 'Valoración', fullSeries: 'Toda la serie', minDur: 'Duración mínima', minExp: 'Experiencia', series: 'Cada semana' };
+const seeLabel = (r) => (r.total ? `Ver ${r.total} ${r.total === 1 ? 'profesional' : 'profesionales'}` : 'Ver resultados');
+function conflictHtml(r) {
+  if (r.total) return '';
+  const c = r.empty?.causes || [];
+  if (!c.length) return '<div class="note" style="margin-top:12px"><div>Con tu búsqueda no hay nadie disponible aunque quites filtros. En los resultados te enseñamos alternativas.</div></div>';
+  return `<div class="note" style="margin-top:12px">${icon('info')}<div><p><b>Con estos filtros no aparece nadie.</b></p>${c.map((x) => `<p class="small">Si quitas «${FILTER_LBL[x.filter] || x.filter}», aparecen ${personas(x.count)}.</p>`).join('')}<p class="small muted">No cambiamos tus filtros: tú decides cuál quitar.</p></div></div>`;
+}
 act('filterLive', () => {
   const f = readFilters();
   const mr = document.getElementById('mr');
@@ -765,7 +778,8 @@ act('filterLive', () => {
     const d = { ...draft(), filters: f };
     const r = await runSearch(d);
     const b = document.getElementById('applyF');
-    if (b) b.textContent = r.total ? `Ver ${r.total} ${r.total === 1 ? 'profesional' : 'profesionales'}` : 'Ningún resultado';
+    if (b) b.textContent = seeLabel(r);
+    const fc = document.getElementById('fConflict'); if (fc) fc.innerHTML = conflictHtml(r);
     announce(r.total ? `${r.total} profesionales` : (r.empty?.causes?.length ? 'Ningún resultado por los filtros elegidos' : 'Ningún resultado'));
   }, 250);
 });
@@ -805,6 +819,7 @@ route('/p/:id', async ({ params, query }) => {
   }
   const svcRows = p.services.map((s) => `<details class="list-item" style="display:block"><summary class="row between" style="cursor:pointer;min-height:44px"><b>${esc(s.name)}</b><span class="num">${money(s.rateCents)}/h${s.minDurationMin ? ` · mín. ${durShort(s.minDurationMin)}` : ''}</span></summary><div class="small" style="padding:6px 0"><p><b>Incluye:</b> ${esc((s.includes || []).join('; '))}.</p><p><b>No incluye:</b> ${esc((s.excludes || []).join('; '))}.</p><p><b>Productos:</b> ${s.materials === 'profesional' ? 'los trae incluidos' : 'los pone el hogar'}${s.supplementCents ? ` · Suplemento ${money(s.supplementCents)}` : ''}</p>${s.limits ? `<p>${esc(s.limits)}</p>` : ''}</div></details>`).join('');
   const st = p.stats;
+  const missing = (d.tasksSet || d.svc ? d.tasks || [] : []).filter((t) => taskById(t) && !p.services.some((x) => x.taskId === t));
   const revHtml = reviews.length ? reviews.map(reviewCard).join('') + `<a class="btn ghost block" href="/p/${p.id}/resenas">Ver las ${st.reviewCount} reseñas</a>` : `<div class="card flat"><span class="chip new">Nuevo en Chachat</span><p class="small" style="margin-top:8px">Todavía no tiene opiniones en la plataforma. Lee cómo trabaja y escríbele para resolver dudas antes de reservar.</p></div>`;
   const body = `
   <div class="profile-hero">
@@ -814,34 +829,52 @@ route('/p/:id', async ({ params, query }) => {
   </div>
   <div class="pad" style="margin-top:16px">
     ${m.paused ? `<div class="note warn" role="status">${icon('pause')}<div><b>${esc(p.firstName)} ha pausado su perfil.</b> No acepta nuevas reservas por ahora.</div></div>` : ''}
-    <div class="row between" style="align-items:flex-start;margin-top:8px"><div><h1>${esc(p.displayName)}</h1><p class="muted">${esc(p.areas.map((a) => a.name).join(' · '))}${p.age ? ` · ${p.age} años` : ''}</p>${p.example ? '<p class="xs muted" style="margin-top:2px">Perfil de ejemplo: persona y opiniones inventadas</p>' : ''}</div><p class="price-big num nowrap">${money(m.rateCents)}/h</p></div>
+    <div class="row between" style="align-items:flex-start;margin-top:8px"><div><h1>${esc(p.displayName)}</h1><p class="muted">${esc(p.areas.map((a) => a.name).join(' · '))}${p.age ? ` · ${p.age} años` : ''}</p>${p.example ? '<p class="xs muted" style="margin-top:2px">Perfil de ejemplo: persona y opiniones inventadas</p>' : ''}</div></div>
     <p style="margin-top:6px">${stars(st.avg, st.reviewCount)} ${st.reviewCount ? `<a class="small" href="/p/${p.id}/resenas">Ver reseñas</a>` : ''}</p>
+    <p class="prof-rate"><b class="num">${money(m.rateCents)}</b> la hora${p.minDurationMin ? ` · mínimo ${durLabel(p.minDurationMin)}` : ''}</p>
     <p class="small" style="margin-top:6px">${p.experienceYears ? `${p.experienceYears} ${p.experienceYears === 1 ? 'año' : 'años'} de experiencia <span class="muted">(declarado por ${esc(p.firstName)})</span> · ` : ''}${esc(p.languages.join(', '))}</p>
     <div class="row wrap" style="margin-top:10px">${p.badges.map((b) => `<button class="chip ok" data-act="explainBadge" data-t="${esc(b.label)}" data-x="${esc(b.explain)}">${icon('shield', 'sm')} ${esc(b.label)}</button>`).join('')}</div>
     <div class="fit-band section">${band}</div>
-    <section class="section" aria-labelledby="h-how"><h2 id="h-how">Así trabajo</h2><p style="margin-top:8px">«${esc(p.howIWork)}»</p>${p.bio ? `<p class="muted" style="margin-top:8px">${esc(p.bio)}</p>` : ''}</section>
+    ${p.bio || p.quote ? `<section class="section" aria-labelledby="h-meet"><h2 id="h-meet">Conoce a ${esc(p.firstName)}</h2>${p.quote ? `<p style="margin-top:8px">«${esc(p.quote)}»</p>` : ''}${p.bio ? `<p class="muted" style="margin-top:8px">${esc(p.bio)}</p>` : ''}</section>` : ''}
+    ${p.howIWork ? `<section class="section" aria-labelledby="h-how"><h2 id="h-how">Así trabajo</h2><p style="margin-top:8px">${esc(p.howIWork)}</p></section>` : ''}
     ${p.gallery?.length ? `<section class="section"><div class="row between"><h2 class="h3">Fotos de sus trabajos</h2><a class="small" href="/p/${p.id}/fotos">Ver todas</a></div><div class="gallery" style="margin-top:8px">${p.gallery.slice(0, 4).map((g) => `<figure><a class="ph" href="/p/${p.id}/fotos" style="overflow:hidden;display:block"><img src="${esc(g.src)}" alt="${esc(g.caption || 'Foto de un trabajo')}" style="width:100%;height:100%;object-fit:cover"/></a>${g.caption ? `<figcaption>${esc(g.caption)}</figcaption>` : ''}</figure>`).join('')}</div></section>` : ''}
-    <section class="section"><h2>Servicios y precios</h2><div class="card" style="margin-top:8px;padding-top:4px;padding-bottom:4px">${svcRows}</div>
+    <section class="section" aria-labelledby="h-help"><h2 id="h-help">En qué puedo ayudarte</h2>${missing.length ? `<div class="note" style="margin-top:8px">${icon('info')}<div>${esc(`${p.firstName} no ofrece ${tasksPhrase(missing)}. Puedes preguntárselo por chat, pero no podrás incluirlo en la solicitud.`)}</div></div>` : ''}<div class="card" style="margin-top:8px;padding-top:4px;padding-bottom:4px">${svcRows}</div>
+      <p class="small muted" style="margin-top:8px">Si pides varias tareas en la misma visita, cada hora se cobra una vez, a la tarifa más alta de las tareas pedidas.</p>
       <ul class="small" style="margin-top:12px;padding-left:20px"><li>Mínimo por visita: <b>${durLabel(p.minDurationMin)}</b>${p.acceptsOneHour ? ' · acepta visitas de una hora' : ''}</li><li>Mascotas: <b>${p.petsOk ? 'sí' : 'prefiere casas sin mascotas'}</b></li><li>Productos: <b>${p.products === 'profesional' ? 'los trae incluidos' : 'los pone el hogar'}</b></li><li>Precio aplicable a tu búsqueda: <b class="num">${money(m.rateCents)}/h · ${money(m.perVisitCents)} por visita de ${durShort(m.perVisitDur)}</b></li></ul></section>
+    <section class="section" id="cuando" tabindex="-1" aria-labelledby="h-when"><h2 id="h-when">Cuándo puedo venir</h2>${weeklyHtml(p.weekly)}${next ? `<p class="small" style="margin-top:8px">Próxima franja libre: <b>${esc(cap(fmtDateLong(next.date)))}, desde las ${fmtTime(next.start)}</b>.</p>` : ''}<p class="small muted" style="margin-top:4px">Es su horario habitual. Lo que ya tiene reservado no aparece libre: comprobamos cada fecha cuando la eliges.</p>${!n ? `<a class="btn secondary sm" style="margin-top:8px" href="/buscar/cuando?next=${encodeURIComponent('/p/' + p.id)}">Elegir fecha</a>` : ''}</section>
     <section class="section"><h2>Su historial en Chachat</h2><div class="kpis" style="margin-top:8px"><div class="kpi"><div class="v">${st.completedVisits}</div><div class="l">visitas completadas</div></div><div class="kpi"><div class="v">${st.households}</div><div class="l">hogares distintos</div></div><div class="kpi"><div class="v">${st.repeatHouseholds}</div><div class="l">hogares han repetido</div></div><div class="kpi"><div class="v" style="font-size:16px;line-height:28px">${esc(joinedTxt)}</div><div class="l">en Chachat desde</div></div></div>
       <p class="small muted" style="margin-top:8px">${p.experienceYears ? `Los ${p.experienceYears} años de experiencia son lo que declara ${esc(p.firstName)}. ` : ''}El historial se calcula con visitas registradas en la plataforma, sin identificar hogares.</p>
       ${p.references?.length ? `<div class="card flat" style="margin-top:8px"><p class="small bold">Referencias aportadas por ${esc(p.firstName)}</p>${p.references.map((r) => `<p class="small muted">${esc(r)}</p>`).join('')}</div>` : ''}</section>
-    <section class="section"><h2>Opiniones recientes</h2><div style="margin-top:8px">${revHtml}</div></section>
-    <section class="section"><h2 class="h3">Zonas aproximadas</h2><p class="small">${esc(p.areas.map((a) => a.name).join(', '))}. Mostramos zonas públicas, nunca su domicilio.</p>
-      <h2 class="h3" style="margin-top:16px">Cancelación</h2><p class="small">${esc(CONFIG.cancellation.text)}</p></section>
+    <section class="section"><h2>Qué cuentan otros hogares</h2><div style="margin-top:8px">${revHtml}</div></section>
+    <section class="section" aria-labelledby="h-before"><h2 id="h-before">Antes de reservar</h2><h3 class="h3" style="margin-top:8px">Zonas aproximadas</h3><p class="small">${esc(p.areas.map((a) => a.name).join(', '))}. Mostramos zonas públicas, nunca su domicilio.</p>
+      <h3 class="h3" style="margin-top:16px">Cancelación</h3><p class="small">${esc(CONFIG.cancellation.text)}</p><p class="small muted" style="margin-top:8px">Hasta que ${esc(p.firstName)} acepta, no se cobra nada. Escribir es gratis y no te compromete.</p></section>
   </div>`;
   const ok = cov && cov.ok === cov.total;
   const partialOk = cov && cov.ok > 0 && cov.ok < cov.total;
   const total = cov ? m.per.reduce((a, x) => a + (x.ok ? x.totalCents : 0), 0) : 0;
   let main;
   if (m.paused) main = `<button class="btn secondary" disabled>No disponible</button>`;
-  else if (!n) main = `<a class="btn secondary" href="/buscar/cuando?next=${encodeURIComponent('/p/' + p.id)}">Ver horarios</a>`;
+  else if (!n) main = `<button class="btn secondary" data-act="seeWhen">Ver disponibilidad</button>`;
   else if (ok) main = `<button class="btn secondary" data-act="startBooking" data-id="${p.id}" data-alt="${esc(query.alt || '')}" data-spec="${esc(query.alt ? '' : JSON.stringify(eff))}">${n === 1 ? 'Solicitar visita' : `Solicitar ${n} visitas`}</button>`;
   else if (partialOk) main = `<button class="btn secondary" data-act="reviewDates" data-id="${p.id}">Revisar fechas</button>`;
-  else main = `<a class="btn secondary" href="/buscar/cuando?next=${encodeURIComponent('/p/' + p.id)}">Ver horarios</a>`;
+  else main = `<button class="btn secondary" data-act="seeWhen">Ver disponibilidad</button>`;
   const bar = `<div class="sum"><span class="t">${money(m.perVisitCents)} por visita</span><span class="small muted">${n > 1 ? `<span class="num">${ok ? `${n} visitas · ${money(total)}` : `${cov.ok} de ${n} fechas`}</span>` : 'Escribir es gratis'}</span></div><div class="btns col">${m.paused ? '' : `<a class="btn primary xl" href="/mensajes/nuevo?p=${p.id}">${icon('chat')} Escribir a ${esc(p.firstName)}</a>`}${main}</div>`;
   return { title: p.displayName, header: '', body, actionBar: bar, mainClass: 'profile' };
 });
+// Horario habitual agrupado: «Lunes a viernes · 9:00–14:00»
+function weeklyHtml(weekly) {
+  const rows = [];
+  for (let wd = 1; wd <= 7; wd++) {
+    const w = (weekly?.[wd] || []).map(([a, b]) => `${fmtTime(a)}–${fmtTime(b)}`).join(' y ');
+    const last = rows[rows.length - 1];
+    if (last && last.w === w && last.to === wd - 1) last.to = wd; else rows.push({ from: wd, to: wd, w });
+  }
+  const lbl = (r) => (r.from === r.to ? cap(dayNameByIdx(r.from)) : `${cap(dayNameByIdx(r.from))} a ${dayNameByIdx(r.to)}`);
+  const on = rows.filter((r) => r.w);
+  if (!on.length) return '<p class="small" style="margin-top:8px">Todavía no ha publicado su horario habitual.</p>';
+  return `<ul class="wk-list">${on.map((r) => `<li><span>${lbl(r)}</span><b class="num">${r.w}</b></li>`).join('')}</ul>`;
+}
+act('seeWhen', () => { const el = document.getElementById('cuando'); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.focus({ preventScroll: true }); } });
 export function reviewCard(r) {
   return `<article class="card flat" style="margin-top:8px"><div class="row between"><span class="stars" aria-label="${r.stars} de 5 estrellas">${'★'.repeat(r.stars)}<span style="color:var(--linea)">${'★'.repeat(5 - r.stars)}</span></span><span class="xs muted">${fmtDateShort(localParts(r.at).date)}</span></div>
   <p class="xs muted" style="margin-top:2px">${esc(r.authorName)} · ${esc(r.task || '')} · ${r.kind === 'series' ? 'Reserva recurrente' : 'Visita puntual'}</p>
@@ -929,7 +962,7 @@ route('/guardados', async ({ query }) => {
   </tbody></table></div></div>` : '';
   const body = `<div class="pad section">${!S.me && ids.length ? `<div class="note info">${icon('info')}<div>Guardados en este dispositivo. <a href="/acceso?motivo=${encodeURIComponent('Entra para sincronizar tus guardados')}&next=/guardados">Entra para sincronizarlos</a>.</div></div>` : ''}
     ${list.length ? `<p class="small muted" style="margin:8px 0">Disponibilidad recalculada para: <b>${esc(capsuleText(d))}</b>. Marca hasta ${CONFIG.booking.compareMax} para comparar.</p>${list.map((c) => `<div style="margin-top:12px">${c.paused ? `<div class="note warn" style="margin-bottom:6px">${icon('pause')}<div>${esc(c.firstName)} ha pausado su perfil. No se puede reservar.</div></div>` : ''}<label class="check" style="min-height:40px;padding:4px 0"><input type="checkbox" data-change="cmpToggle" value="${c.id}" ${cmp.includes(c.id) ? 'checked' : ''}/> Comparar</label>${proCard(c, d, { compact: true })}</div>`).join('')}${compare}`
-      : `<div class="empty"><p class="big">¿Te ha gustado algún perfil?</p><p class="muted">Toca el corazón para encontrarlo aquí más tarde.</p><a class="btn primary" href="/resultados" style="margin-top:16px">Buscar profesionales</a></div>`}</div>`;
+      : `<div class="empty"><p class="big">Todavía no has guardado a nadie</p><p class="muted">Guarda los perfiles que te gusten para encontrarlos fácilmente más tarde.</p><a class="btn primary" href="/resultados" style="margin-top:16px">Buscar profesionales</a></div>`}</div>`;
   return { title: 'Guardados', header: `<header class="appbar"><h1 style="margin-left:12px">Guardados</h1></header>`, body };
 });
 act('cmpToggle', (el) => {

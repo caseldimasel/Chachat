@@ -1,5 +1,17 @@
 # Auditoría UX de Chachat (21/12/2026)
 
+## Segunda auditoría (rediseño de buscador, servicios y chat)
+Hallazgos y lo que se ha hecho:
+1. **La portada tenía demasiados bloques antes de los perfiles.** Ahora hay cabecera, una barra y los perfiles justo debajo.
+2. **Los tres desplegables obligaban a recorrer pantallas.** Ahora un buscador a pantalla completa con resumen de cada apartado; cerrar conserva el borrador.
+3. **Solo se podía buscar «limpieza».** Ahora se puede elegir varias tareas, y quien ofrece una parte aparece aparte.
+4. **Ejemplos de chat sobre el orden de las habitaciones** («empieza por el baño»). Se han quitado de la interfaz, las sugerencias y los datos de demostración.
+5. **El chat parecía un formulario.** Ahora tiene burbujas, agrupación, una fila con la reserva y un compositor estándar.
+6. **El primer mensaje en blanco frenaba.** Ahora se propone un mensaje con la búsqueda, que se puede usar, editar o sustituir. Nunca se envía solo.
+7. **El perfil repetía el precio** (arriba a la derecha y en la línea de tarifa). Ahora aparece solo en la línea de tarifa.
+8. **«0 personas trabajan en…»** aparecía cuando los filtros dejaban fuera a todo el mundo. Ahora se explica qué filtro lo provoca y cuánto habría que ampliar.
+9. **Se podía pedir una tarea que la persona no ofrece.** El servidor ahora lo rechaza con un mensaje claro (409).
+
 ## Alcance y materiales
 - **Revisado:**
   - la portada, el buscador y los resultados;

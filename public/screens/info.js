@@ -17,7 +17,7 @@ route('/como-funciona', () => page('Cómo funciona', `<h1>La confianza empieza c
     <li><b>Reserva</b><span>Ves el total antes de enviar la solicitud. Quien viene a casa acepta o propone otra hora.</span></li>
     <li><b>Paga por el tiempo real</b><span>Hasta que termina la visita solo se retiene el importe. Después, recibo y la opción de repetir con la misma persona.</span></li>
   </ol>
-  <div class="section"><h2>¿Ofreces limpieza?</h2><p class="muted" style="margin-top:6px">Elige tu zona, tu horario y tu tarifa.</p></div>
+  <div class="section"><h2>¿Ayudas en casas?</h2><p class="muted" style="margin-top:6px">Elige tu zona, tu horario, tus tareas y tu tarifa.</p></div>
   <div class="btns col section"><a class="btn primary xl block" href="/buscar">Buscar profesionales</a><a class="btn secondary block" href="/profesional">Ofrecer mis servicios</a></div>${footer()}`));
 
 route('/ayuda', ({ query }) => {

@@ -1,5 +1,14 @@
 # Errores corregidos (rediseño del buscador, 21/12/2026)
 
+## Segunda parte (buscador, servicios y chat)
+7. **El asistente de horas quedaba debajo del buscador** («#hsGo intercepts pointer events»). Se ha corregido la capa (`z-index` del buscador 70, paneles 80), y Escape ya no cierra el buscador si hay un panel abierto.
+8. **La propuesta del profesional le nombraba con el nombre del cliente.** Los textos dependen ahora de quién la crea.
+9. **«Crear propuesta» desde el menú del chat llamaba al panel sin el perfil**, y la consulta de disponibilidad fallaba. Ahora usa la misma acción que el botón.
+10. **Se podían reservar tareas que la persona no ofrece.** La causa estaba en el servidor, que no lo validaba. Ahora `validateBooking` lo comprueba: 409 `task_not_offered`, y 400 para una tarea desconocida.
+11. **«Puede 0 de 8 fechas»** se ha sustituido por «Puede venir si cambias la hora».
+12. **«0 personas trabajan en…»** con filtros que dejan fuera a todos. El título se oculta y queda la explicación del filtro.
+13. **Precio duplicado en el perfil.** Se ha eliminado el de la cabecera.
+
 1. **«Probar el {día}» no cambiaba la fecha.** En resultados sin huecos, la alternativa del día siguiente solo copiaba la hora y la búsqueda seguía en el mismo día. Ahora copia la fecha, o la franja si la búsqueda tenía margen.
 2. **Precio semanal con «cada dos semanas».** La tarjeta decía «por semana» cuando las visitas eran quincenales. Ahora dice «cada dos semanas» y cuenta las visitas reales por semana cuando se eligió «martes o jueves».
 3. **Texto técnico en la cápsula de resultados.** Una búsqueda con franja no tenía hora fija y habría mostrado `NaN:NaN`. La cápsula usa ahora `whenShort`, que resume franjas y fechas.

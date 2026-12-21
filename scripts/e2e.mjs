@@ -161,7 +161,7 @@ try {
     if (!bar.includes('Autorizar 18,90 € y solicitar') && !bar.includes('Solicitar · hoy no se retiene nada')) throw new Error(`Botón inesperado: ${bar}`);
     await shot('06-resumen');
     await click('.action-bar .btn.primary'); await wait(1000);
-    await expectText('Ana ha recibido tu solicitud');
+    await expectText('Has enviado tu solicitud a Ana');
   });
   await step('A9 · Ana ve el desglose de comisiones y acepta', async () => {
     await demoLogin('u_ana', 'pro');

@@ -1,5 +1,24 @@
 # Estado de Chachat
 
+## Rediseño de experiencia (21/12/2026, segunda parte)
+Base: «PROMPT DEFINITIVO DE CHACHAT — REDISEÑO DE LA EXPERIENCIA DE USUARIO, BUSCADOR, SERVICIOS DEL HOGAR, CHAT…».
+
+| Área | Estado | Dónde |
+|---|---|---|
+| Portada compacta con una sola barra («¿Dónde necesitas ayuda?») y perfiles debajo | 5 | `public/screens/home.js` |
+| Buscador a pantalla completa (¿Dónde? / ¿Cuándo? / ¿Qué necesitas?), «Borrar todo», «Ver N profesionales» | 5 | `home.js` |
+| Servicios del hogar: 7 tareas + «Otras tareas», búsqueda con varias tareas, coincidencias parciales aparte | 5 | SERVICIOS-HOGAR.md |
+| Estimador por tareas (colada cuenta trabajo, no ciclo; sin cifra para especiales) | 5 | `public/shared/estimator.js` |
+| Filtros con recuento real, «Quitar filtros», tareas, experiencia, «cada semana», explicación de conflictos | 5 | `public/screens/search.js` |
+| Chat: burbujas #DA1163 / #F6F6F6, agrupación, cabecera con perfil y menú, fila de la reserva, nuevo compositor | 5 | `public/screens/booking.js` |
+| Generador del primer mensaje («Usar», «Editar», «Escribir el mío»; nunca se envía solo) | 5 | `public/shared/mensajes.js` |
+| Tarjeta de propuesta («PROPUESTA DE ANA», servicio / gestión / total) | 5 | `booking.js` |
+| Perfil reordenado («Conoce a…», «Así trabajo», «En qué puedo ayudarte», «Cuándo puedo venir», «Qué cuentan otros hogares», «Antes de reservar») | 5 | `search.js` |
+| Profesional: «¿En qué puedes ayudar?», «¿Cuánto cobras por hora?», «Te piden ayuda con…» | 5 | `public/screens/pro.js` |
+| IA externa para generar mensajes | 1 | No se usa: el generador es local y no envía datos fuera. |
+
+`npm test` da 86/86; el recorrido de navegador da 21/21. Detalle en PRUEBAS-UX.md.
+
 Última actualización: 21/12/2026 (buscador y experiencia de usuario). Rama `claude/great-wright-lqehsy` (PR #1).
 
 Economía: ver MODELO-NEGOCIO-CHACHAT.md, COMISIONES.md, POLITICA-CANCELACIONES.md, ARQUITECTURA-FINANCIERA.md, INTEGRACION-PAGOS.md y PRUEBAS-FINANCIERAS.md. **Las tarifas son un escenario de pruebas no aprobado; no hay cobros reales.**

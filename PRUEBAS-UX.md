@@ -1,5 +1,58 @@
 # Pruebas de experiencia de usuario (buscador y textos)
 
+## Segunda parte: buscador, servicios y chat (21/12/2026)
+
+**Automáticas.** `npm test` da **86 de 86**: hay 14 nuevas en `tests/servicios.test.js`, descritas en SERVICIOS-HOGAR.md. El recorrido `node scripts/e2e.mjs` da **21 de 21**, con A1 y A2 reescritas para la barra y el buscador a pantalla completa.
+
+**Capturas en 8 anchuras.** Se tomaron a 320, 360, 375, 390, 393, 414, 430 y 768 px, en la portada, ¿Dónde?, ¿Cuándo?, ¿Qué necesitas?, resultados, filtros, perfil (arriba y en medio), el primer mensaje y Mensajes. Las 80 capturas dieron **0 px de desbordamiento horizontal**, **0 errores de JavaScript** y **ningún** `undefined`, `null`, `NaN`, `Invalid Date` ni `[object Object]`. Se revisaron a ojo las de 320, 390 y 768. Las fuentes de Google no cargan en este entorno, así que las capturas usan la fuente de reserva.
+
+### Los 40 recorridos pedidos
+✓ = ejecutado y superado · ◐ = ejecutado en parte · ✗ = no ejecutado. «e2e» = `scripts/e2e.mjs`; «manual» = scripts de Playwright de esta sesión (no están en el repositorio).
+
+| # | Recorrido | Estado | Cómo |
+|---|---|---|---|
+| 01 | Busca sin registrarse | ✓ | e2e A1–A6 |
+| 02 | Solo ubicación | ✓ | manual: «Ver 10 profesionales» → resultados |
+| 03 | Limpieza puntual | ✓ | e2e A2–A3 |
+| 04 | Limpieza y colada | ✓ | manual (limpieza + colada + plancha) y `servicios.test` |
+| 05 | Solo plancha | ✓ | manual: el asistente solo pregunta por la plancha; `servicios.test` |
+| 06 | Limpieza, orden, colada, plancha y sábanas | ✓ | API: nadie ofrece las cinco en la demo → 0 completos y 6 parciales que dicen qué falta |
+| 07 | No sabe cuántas horas | ✓ | manual (asistente por tareas → «Usar») |
+| 08 | Sin fecha | ✓ | manual: «Todavía no tengo fecha» → resultados que avisan de que no se comprobó la disponibilidad |
+| 09 | Lunes a viernes | ✓ | `scenarios.test` C |
+| 10 | Dos visitas semanales | ✓ | e2e B1 |
+| 11 | Martes o jueves, una vez por semana | ✓ | `buscador.test` |
+| 12 | Cada dos semanas | ◐ | `buscador.test` (calendario); no recorrido en el navegador |
+| 13 | Cambia la ubicación tras elegir tareas | ✓ | manual: las tareas se conservan |
+| 14 | Modifica una búsqueda | ✓ | e2e B2 |
+| 15 | Vuelve desde el mapa | ◐ | e2e A4 abre el mapa; no se comprobó la vuelta |
+| 16 | Vuelve desde un perfil | ✓ | manual |
+| 17 | Escribe y se registra sin perder el mensaje | ✓ | e2e A7 |
+| 18 | Usa el mensaje sugerido | ✓ | manual (captura) |
+| 19 | Edita el mensaje sugerido | ✓ | manual (captura) |
+| 20 | Recibe una propuesta | ✓ | manual (tarjeta: 54 € + 2,70 € = 56,70 €); `plataforma.test` P4–P5 |
+| 21 | Profesional solo con limpieza | ✗ | no recorrido de principio a fin |
+| 22 | Profesional con limpieza, colada y plancha | ✗ | ídem |
+| 23 | Tarea no ofrecida | ✓ | `servicios.test`: 409 |
+| 24 | Tarifas distintas por tarea | ✓ | `servicios.test`: se aplica la más alta |
+| 25 | Varias tareas sin duplicar el precio | ✓ | ídem |
+| 26 | Profesional acepta | ✓ | e2e A9 |
+| 27 | Profesional propone un cambio | ✓ | `scenarios.test` C y H |
+| 28 | Acepta una ampliación | ✓ | `scenarios.test` D |
+| 29 | Rechaza una ampliación | ✓ | `scenarios.test` D; `finanzas.test` 18 |
+| 30 | Cancela una visita | ✓ | `finanzas.test` 11; `scenarios.test` H |
+| 31 | Modifica una reserva recurrente | ✓ | `scenarios.test` H |
+| 32 | Chat sin conexión | ✗ | no ejecutado |
+| 33 | Mensajes largos con teclado abierto | ✗ | no ejecutado (necesita un móvil real) |
+| 34 | Nombres largos y sin fotos | ◐ | `scenarios.test` F (perfil sin fotos); sin revisión visual |
+| 35 | Cambio de estado mientras se usa | ✗ | no ejecutado en vivo (A10 lo ve al recargar) |
+| 36 | Sin exactos y con alternativas | ✓ | `scenarios.test` B; manual |
+| 37 | Sin ningún resultado | ✓ | manual: se explica el filtro y se propone ampliar el presupuesto sin cambiarlo |
+| 38 | Dos dispositivos | ✓ | `plataforma.test` P3 y P20 |
+| 39 | Recarga sin perder datos | ✓ | e2e A14; manual |
+| 40 | De la búsqueda al pago de prueba, la opinión y la repetición | ✓ | e2e A1–A13 (pago simulado); `scenarios.test` A y H |
+
+
 Ejecutadas el 21/12/2026 en este entorno. Solo se marca como superado lo que se ha ejecutado.
 
 ## Pruebas automáticas · `npm test` (72 de 72)

@@ -1,8 +1,16 @@
 # Continuar desde aquí
 
-> **Al empezar una sesión nueva**: lee este archivo, después ESTADO-CHACHAT.md, LANZAMIENTO.md y TAREAS-PENDIENTES.md. Ejecuta `npm test` (debe dar 72/72) antes de tocar nada.
+> **Al empezar una sesión nueva**: lee este archivo, después ESTADO-CHACHAT.md, LANZAMIENTO.md y TAREAS-PENDIENTES.md. Ejecuta `npm test` (debe dar 86/86) antes de tocar nada.
 
-## Última etapa (21/12/2026, buscador y experiencia de usuario)
+## Última etapa (21/12/2026, buscador, servicios del hogar y chat)
+- **Portada:** una barra compacta que abre el buscador a pantalla completa (`public/screens/home.js`, `.hso` en `styles.css`).
+- **Servicios del hogar:** varias tareas por búsqueda; detalle en SERVICIOS-HOGAR.md.
+- **Chat:** rediseñado, con un generador local del primer mensaje (`public/shared/mensajes.js`) y una tarjeta de propuesta (`booking.js`).
+- **Perfil y filtros:** perfil reordenado y filtros nuevos (`search.js`).
+- **Pruebas:** `npm test` da 86/86 y el recorrido de navegador 21/21. De los 40 recorridos, el estado de cada uno está en PRUEBAS-UX.md.
+- **Siguiente:** los recorridos no ejecutados de TAREAS-PENDIENTES («Del rediseño…»).
+
+## Etapa anterior (21/12/2026, buscador y experiencia de usuario)
 - Portada «¿Quién te ayuda en casa?» con el buscador en tres desplegables, el asistente de horas, las preferencias y un botón con el recuento real: `public/screens/home.js`. Detalle en BUSCADOR-CHACHAT.md.
 - Búsquedas con margen (franjas, varias fechas, «martes o jueves») resueltas por perfil en el servidor: `public/shared/schedule.js` y `resolveSpecFor` en `server/api.js`.
 - Textos centralizados en `public/shared/textos.js` (SISTEMA-DE-TEXTOS.md) y estimador en `public/shared/estimator.js`.
