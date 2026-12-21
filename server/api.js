@@ -1038,6 +1038,10 @@ route('PUT', '/api/homes/:id', (c) => {
   const u = needUser(c);
   const h = c.db.homes.find((x) => x.id === c.params.id && x.userId === u.id) || fail(404, 'Vivienda no encontrada');
   for (const k of ['alias', 'lift', 'pets', 'products', 'notes', 'access']) if (k in c.body) h[k] = c.body[k];
+  // Características que ayudan a calcular el tiempo. No se guardan códigos de alarma ni contraseñas.
+  for (const [k, max] of [['sizeM2', 1000], ['rooms', 20], ['baths', 10]]) if (k in c.body) { const n = c.body[k] === '' || c.body[k] == null ? null : Math.round(Number(c.body[k])); if (n != null && !(n >= 0 && n <= max)) fail(400, 'Revisa las características de la vivienda', { field: k }); h[k] = n; }
+  if ('equipment' in c.body) h.equipment = (c.body.equipment || []).map((x) => String(x).slice(0, 40)).slice(0, 12);
+  if ('habitualTasks' in c.body) h.habitualTasks = (c.body.habitualTasks || []).filter((t) => taskById(t)).slice(0, 12);
   return { home: h };
 });
 route('GET', '/api/homes/:id', (c) => {
@@ -1867,6 +1871,34 @@ route('POST', '/api/payments/:id/retry', (c) => {
 route('POST', '/api/payments/webhook', (c) => {
   if (!demoAllowed()) fail(404, 'No disponible');
   return applyProviderEvent(c.db, c.now, c.body);
+});
+// «Mi hogar»: viviendas, la persona que viene habitualmente y el gasto del mes.
+// La previsión sale de las visitas que de verdad hay en el calendario (nunca «4 semanas por mes»).
+route('GET', '/api/client/overview', (c) => {
+  const u = needUser(c);
+  const today = localParts(c.now).date;
+  const month = today.slice(0, 7);
+  const nextMonth = addDays(`${month}-01`, 32).slice(0, 7);
+  const vis = c.db.visits.filter((v) => v.clientId === u.id && !v.historical);
+  const inMonth = (v, m) => v.date.slice(0, 7) === m;
+  const paid = c.db.payments.filter((p) => p.userId === u.id && p.capturedCents && p.capturedAt && localParts(p.capturedAt).date.slice(0, 7) === month).reduce((a, p) => a + p.capturedCents - (p.refundedCents || 0), 0);
+  const scheduled = (m) => vis.filter((v) => inMonth(v, m) && ACTIVE_VISIT.has(v.status));
+  const thisMonth = scheduled(month), next = scheduled(nextMonth);
+  const people = new Map();
+  for (const v of vis.filter((x) => ACTIVE_VISIT.has(x.status) || x.status === 'completada').sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start)) {
+    const p = profileOf(c.db, v.profileId);
+    if (!p) continue;
+    const e = people.get(p.id) || { profile: publicProfile(c.db, p), done: 0, upcoming: 0, next: null, conversationId: c.db.requests.find((r) => r.id === v.requestId)?.conversationId };
+    if (v.status === 'completada') e.done++;
+    else { e.upcoming++; if (!e.next && localToMs(v.date, v.start) >= c.now - 3 * 3600000) e.next = { id: v.id, date: v.date, start: v.start, dur: v.dur, requestId: v.requestId }; }
+    people.set(p.id, e);
+  }
+  const regular = [...people.values()].filter((e) => e.done + e.upcoming >= 2).sort((a, b) => (b.done + b.upcoming) - (a.done + a.upcoming));
+  const homes = c.db.homes.filter((h) => h.userId === u.id).map((h) => ({ id: h.id, alias: h.alias, zone: zoneById(h.zoneId)?.name, lift: h.lift, pets: h.pets, products: h.products, hasAccess: !!h.access, hasNotes: !!h.notes, sizeM2: h.sizeM2 || null, rooms: h.rooms || null, baths: h.baths || null, equipment: h.equipment || [], habitualTasks: h.habitualTasks || [] }));
+  return {
+    homes, regular,
+    spend: { month, paidCents: paid, remainingCents: thisMonth.filter((v) => !c.db.payments.some((p) => p.visitId === v.id && p.capturedCents)).reduce((a, v) => a + v.breakdown.total, 0), visitsThisMonth: thisMonth.length, nextMonth, nextMonthCents: next.reduce((a, v) => a + v.breakdown.total, 0), visitsNextMonth: next.length },
+  };
 });
 route('GET', '/api/account/payments', (c) => {
   const u = needUser(c);

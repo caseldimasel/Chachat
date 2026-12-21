@@ -67,7 +67,9 @@ route('/profesional/hoy', async () => {
   if (t.requests.length) alerts.push(`<a class="card link alert-card" href="/profesional/solicitudes">${icon('inbox')}<span class="grow"><b>${plural(t.requests.length, 'solicitud nueva', 'solicitudes nuevas')}</b><br><span class="small muted">Responde antes de que caduquen. Te mostramos si te da tiempo a llegar.</span></span>${icon('chev', 'sm')}</a>`);
   for (const ch of t.changes) alerts.push(`<a class="card link alert-card" href="/profesional/solicitudes/${ch.requestId}">${icon('swap')}<span class="grow"><b>${esc(ch.clientName)} propone un cambio</b><br><span class="small muted">Mientras no respondas, se mantiene la hora acordada.</span></span>${icon('chev', 'sm')}</a>`);
   const tm = t.tomorrow;
-  const empty = !tot.visits ? `<div class="empty" style="padding:16px 0"><p class="small muted">${tm.totals.visits ? `Mañana tienes ${plural(tm.totals.visits, 'visita', 'visitas')}${tm.first ? `: la primera a las ${fmtTime(tm.first.start)}${tm.first.zone ? ` en ${esc(tm.first.zone)}` : ''}` : ''}.` : 'Tampoco tienes nada mañana. Tener tus horarios al día ayuda a que te encuentren.'}</p><div class="row wrap" style="gap:8px;justify-content:center;margin-top:10px"><a class="btn secondary sm" href="/profesional/agenda">Ver mi agenda</a><a class="btn ghost sm" href="/profesional/disponibilidad">Cambiar mis horarios</a></div></div>` : '';
+  const n = t.next;
+  const nextCard = !tot.visits && n ? `<div class="tl-item next section"><p class="xs bold tl-flag">${icon('target', 'sm')} Tu próxima visita</p><p class="bold">${esc(cap(fmtDayNum(n.date)))} · ${fmtTime(n.start)}–${fmtTime(n.start + n.dur)}</p><p class="small muted">${esc([`Casa de ${n.clientName}`, n.zone, durShort(n.dur)].filter(Boolean).join(' · '))}</p><p class="small num">${money(n.proCents)}</p><div class="row wrap" style="gap:6px;margin-top:8px">${n.conversationId ? `<a class="btn ghost sm" href="/mensajes/${n.conversationId}">${icon('chat', 'sm')} Enviar mensaje</a>` : ''}<a class="btn secondary sm" href="/visitas/${n.id}">Ver visita</a></div></div>` : '';
+  const empty = !tot.visits ? `${nextCard}<div class="empty" style="padding:16px 0"><p class="small muted">${tm.totals.visits ? `Mañana tienes ${plural(tm.totals.visits, 'visita', 'visitas')}${tm.first ? `: la primera a las ${fmtTime(tm.first.start)}${tm.first.zone ? ` en ${esc(tm.first.zone)}` : ''}` : ''}.` : 'Tampoco tienes nada mañana. Tener tus horarios al día ayuda a que te encuentren.'}</p><div class="row wrap" style="gap:8px;justify-content:center;margin-top:10px"><a class="btn secondary sm" href="/profesional/agenda">Ver mi agenda</a><a class="btn ghost sm" href="/profesional/disponibilidad">Cambiar mis horarios</a></div></div>` : '';
   const body = `<div class="pad section">
     ${t.status === 'draft' ? `<div class="note warn">${icon('alert')}<div>Tu perfil está en borrador. <a href="/profesional/presentacion">Continuar mi perfil</a></div></div>` : t.status === 'paused' ? `<div class="note warn">${icon('pause')}<div>Tu perfil está pausado: no recibes solicitudes nuevas. Tus visitas se mantienen. <a href="/profesional/publicar">Reactivar</a></div></div>` : ''}
     <p class="small muted">${esc(cap(fmtDateLong(p.date)))}</p>
@@ -185,7 +187,7 @@ function homeForm(h, kind, date) {
   const durOpts = (sel) => [30, 45, 60, 90, 120, 150, 180, 210, 240, 300, 360, 420, 480].map((d) => `<option value="${d}" ${d === sel ? 'selected' : ''}>${durShort(d)}</option>`).join('');
   const personal = kind === 'personal';
   const zoneOpts = ZONES.filter((z) => z.kind === 'barrio').map((z) => `<option value="${z.id}" ${h?.zoneId === z.id ? 'selected' : ''}>${esc(z.name)}</option>`).join('');
-  return `<form data-submit="saveHome" data-id="${h?.id || ''}" data-kind="${kind}" novalidate>
+  return `<form data-submit="saveProHome" data-id="${h?.id || ''}" data-kind="${kind}" novalidate>
     ${personal ? `<label class="field"><span class="lbl">¿Qué es? (solo lo ves tú)</span><input class="input" name="name" maxlength="60" value="${esc(h?.name || '')}" placeholder="Recoger a mi hijo, clase, médico…"/></label>` : `
     <label class="field"><span class="lbl">Nombre de la casa</span><input class="input" name="name" maxlength="60" required value="${esc(h?.name || '')}" placeholder="Casa de Pilar"/></label>
     <label class="field"><span class="lbl">Zona</span><select class="input" name="zoneId" required><option value="">Elige el barrio</option>${zoneOpts}</select><span class="xs muted">Sirve para calcular los trayectos.</span></label>
@@ -217,7 +219,7 @@ route('/profesional/casas/nueva', async ({ query }) => {
   return { title: kind === 'personal' ? 'Bloquear tiempo personal' : 'Una casa en la que ya trabajo', body: `<div class="pad section">${homeForm(null, kind === 'personal' ? 'personal' : 'casa', query.fecha)}</div>`, backTo: '/profesional/casas/nueva' };
 });
 const parsePrice = (v) => { if (!v) return null; const n = Number(String(v).replace(/\./g, '').replace(',', '.')); return Number.isFinite(n) ? Math.round(n * 100) : NaN; };
-async function saveHome(f, data, force = false) {
+async function saveProHome(f, data, force = false) {
   const fd = new FormData(f);
   const price = parsePrice(data.price);
   const box = f.querySelector('#homeErr');
@@ -230,14 +232,14 @@ async function saveHome(f, data, force = false) {
     navigate(`/profesional/casas/${r.home.id}`, { replace: true });
   } catch (e) {
     if (e.data?.code === 'home_conflicts') {
-      box.innerHTML = `<div class="note warn" role="alert">${icon('alert')}<div><b>${esc(e.message)}</b><ul class="small" style="margin:6px 0 0;padding-left:18px">${e.data.conflicts.slice(0, 6).map((c) => `<li><a href="/visitas/${c.visitId}">${esc(cap(fmtDayNum(c.date)))}, ${fmtTime(c.start)}–${fmtTime(c.end)} · ${esc(c.clientName)}</a></li>`).join('')}</ul><button type="button" class="btn secondary sm" style="margin-top:8px" data-act="saveHomeForce">Guardar igualmente</button></div></div>`;
+      box.innerHTML = `<div class="note warn" role="alert">${icon('alert')}<div><b>${esc(e.message)}</b><ul class="small" style="margin:6px 0 0;padding-left:18px">${e.data.conflicts.slice(0, 6).map((c) => `<li><a href="/visitas/${c.visitId}">${esc(cap(fmtDayNum(c.date)))}, ${fmtTime(c.start)}–${fmtTime(c.end)} · ${esc(c.clientName)}</a></li>`).join('')}</ul><button type="button" class="btn secondary sm" style="margin-top:8px" data-act="saveProHomeForce">Guardar igualmente</button></div></div>`;
       return;
     }
     box.innerHTML = `<div class="note bad" role="alert">${icon('alert')}<div>${esc(e.message)}</div></div>`;
   }
 }
-act('saveHome', (f, data) => saveHome(f, data, false));
-act('saveHomeForce', (el) => { const f = el.closest('form'); return saveHome(f, Object.fromEntries(new FormData(f)), true); });
+act('saveProHome', (f, data) => saveProHome(f, data, false));
+act('saveProHomeForce', (el) => { const f = el.closest('form'); return saveProHome(f, Object.fromEntries(new FormData(f)), true); });
 
 route('/profesional/casas/:id', async ({ params, query }) => {
   if (!needLogin()) return { body: '' };
@@ -298,4 +300,57 @@ act('homeInvite', async (el) => {
   const p = panel(`<h2>Invitar a esta casa</h2><p class="small muted">Chachat no envía nada. Copia el mensaje y compártelo tú si quieres, por donde prefieras.</p><textarea class="input" rows="5" readonly aria-label="Mensaje de invitación">${esc(text)}</textarea><div class="row" style="gap:8px;margin-top:10px"><button type="button" class="btn primary grow" data-copy>Copiar mensaje</button>${navigator.share ? '<button type="button" class="btn secondary grow" data-share>Compartir…</button>' : ''}</div><p class="xs muted" style="margin-top:8px">Si la casa reserva contigo por Chachat, será una reserva nueva con sus propias condiciones; lo que tenéis ahora no cambia.</p>`, { label: 'Invitar' });
   p.el.querySelector('[data-copy]').onclick = async () => { try { await navigator.clipboard.writeText(text); toast('Mensaje copiado'); } catch { toast('No se pudo copiar: selecciónalo y cópialo a mano'); } };
   const sh = p.el.querySelector('[data-share]'); if (sh) sh.onclick = () => navigator.share({ text }).catch(() => {});
+});
+
+// ───────── Hogar: «Mi hogar» ─────────
+const EQUIPMENT = ['Aspiradora', 'Fregona y cubo', 'Plancha', 'Lavadora', 'Secadora', 'Lavavajillas', 'Escalera'];
+route('/mi-hogar', async ({ query }) => {
+  if (!S.me) { store.sset('ch.after', '/mi-hogar'); navigate('/acceso?motivo=Entra para ver tu hogar'); return { body: '' }; }
+  const o = await api('/client/overview');
+  const sp = o.spend;
+  const monthName = (m) => new Intl.DateTimeFormat('es-ES', { month: 'long', timeZone: 'UTC' }).format(new Date(`${m}-01T12:00:00Z`));
+  if (query.editar) {
+    const h = o.homes.find((x) => x.id === query.editar);
+    if (!h) { navigate('/mi-hogar', { replace: true }); return { body: '' }; }
+    const num = (n, l, v, max) => `<label class="field grow"><span class="lbl">${l}</span><input class="input" type="number" inputmode="numeric" min="0" max="${max}" name="${n}" value="${v ?? ''}"/></label>`;
+    const body = `<form class="pad section" data-submit="saveMyHome" data-id="${h.id}">
+      <label class="field"><span class="lbl">Nombre</span><input class="input" name="alias" maxlength="30" value="${esc(h.alias)}"/></label>
+      <div class="row" style="gap:8px">${num('sizeM2', 'Metros', h.sizeM2, 1000)}${num('rooms', 'Dormitorios', h.rooms, 20)}${num('baths', 'Baños', h.baths, 10)}</div>
+      <label class="check"><input type="checkbox" name="lift" ${h.lift ? 'checked' : ''}/> Hay ascensor</label>
+      <label class="field"><span class="lbl">Mascotas</span><input class="input" name="pets" maxlength="60" value="${esc(h.pets || '')}" placeholder="Un gato tranquilo"/></label>
+      <fieldset class="field"><legend class="lbl">Productos</legend><div class="chips"><label class="chip-opt"><input type="radio" name="products" value="cliente" ${h.products !== 'profesional' ? 'checked' : ''}/> Los pongo yo</label><label class="chip-opt"><input type="radio" name="products" value="profesional" ${h.products === 'profesional' ? 'checked' : ''}/> Que los traiga quien venga</label></div></fieldset>
+      <fieldset class="field"><legend class="lbl">Qué hay en casa</legend><div class="chips">${EQUIPMENT.map((e) => `<label class="chip-opt"><input type="checkbox" name="equipment" value="${e}" ${h.equipment.includes(e) ? 'checked' : ''}/> ${e}</label>`).join('')}</div></fieldset>
+      <fieldset class="field"><legend class="lbl">Tareas habituales</legend><div class="chips">${TASKS.filter((t) => t.search !== false).map((t) => `<label class="chip-opt"><input type="checkbox" name="habitualTasks" value="${t.id}" ${h.habitualTasks.includes(t.id) ? 'checked' : ''}/> ${esc(t.name)}</label>`).join('')}</div></fieldset>
+      <p class="xs muted section">La dirección exacta y las instrucciones de acceso solo las ve quien tenga una visita confirmada contigo, y solo cerca de la visita. No guardes aquí códigos de alarma ni contraseñas: compártelos por chat el día que haga falta.</p>
+      <div id="formErr"></div><button class="btn primary block section">Guardar</button></form>`;
+    return { title: h.alias, body, backTo: '/mi-hogar' };
+  }
+  const homeCard = (h) => `<div class="card" style="margin-top:8px"><div class="row between"><p class="bold">${icon('home', 'sm')} ${esc(h.alias)}</p><a class="btn ghost sm" href="?editar=${h.id}">Editar</a></div>
+    <p class="small muted">${esc([h.zone, h.sizeM2 ? `${h.sizeM2} m²` : null, h.rooms != null ? plural(h.rooms, 'dormitorio', 'dormitorios') : null, h.baths != null ? plural(h.baths, 'baño', 'baños') : null].filter(Boolean).join(' · '))}</p>
+    <p class="small">${esc([h.lift ? 'Con ascensor' : 'Sin ascensor', h.pets ? `Mascotas: ${h.pets}` : 'Sin mascotas', h.products === 'profesional' ? 'Productos de quien venga' : 'Productos de casa'].join(' · '))}</p>
+    ${h.habitualTasks.length ? `<p class="small">Lo habitual: ${esc(tasksText(h.habitualTasks))}</p>` : '<p class="small muted">Añade tus tareas habituales para buscar más rápido.</p>'}
+    ${h.equipment.length ? `<p class="xs muted">Hay: ${esc(h.equipment.join(', '))}</p>` : ''}</div>`;
+  const person = (e) => `<div class="card" style="margin-top:8px"><div class="row"><span class="grow"><b>${esc(e.profile.displayName)}</b><br><span class="small muted">${plural(e.done, 'visita hecha', 'visitas hechas')}${e.upcoming ? ` · ${e.upcoming} programadas` : ''}</span></span></div>
+    ${e.next ? `<p class="small" style="margin-top:6px">Próxima: <b>${esc(cap(fmtDayNum(e.next.date)))} a las ${fmtTime(e.next.start)}</b></p>` : ''}
+    <div class="row wrap" style="gap:6px;margin-top:8px">${e.next ? `<a class="btn secondary sm" href="/reservas/${e.next.requestId}">Ver visitas</a>` : `<a class="btn primary sm" href="/p/${e.profile.id}">¿Quieres volver a contar con ${esc(e.profile.firstName)}?</a>`}${e.conversationId ? `<a class="btn ghost sm" href="/mensajes/${e.conversationId}">${icon('chat', 'sm')} Mensaje</a>` : ''}</div></div>`;
+  const body = `<div class="pad section">
+    <a class="card link" href="/cuenta/pagos"><p class="xs muted bold">${esc(cap(monthName(sp.month)))}</p>
+      <p class="h3 num" style="margin-top:2px">${money(sp.paidCents)} <span class="small muted">pagados</span></p>
+      <p class="small">${sp.remainingCents ? `Faltan <b class="num">${money(sp.remainingCents)}</b> de ${plural(sp.visitsThisMonth, 'visita programada', 'visitas programadas')} este mes.` : 'No te quedan visitas por pagar este mes.'}</p>
+      <p class="small muted">${sp.visitsNextMonth ? `En ${esc(monthName(sp.nextMonth))}: ${plural(sp.visitsNextMonth, 'visita', 'visitas')} en tu calendario · ${money(sp.nextMonthCents)}` : `En ${esc(monthName(sp.nextMonth))} aún no hay visitas en tu calendario.`}</p>
+      <p class="xs muted" style="margin-top:4px">Previsión según las visitas que tienes programadas. Si cambian, cambia la previsión. Ver pagos y recibos ›</p></a>
+    <h2 class="h3 section">${o.regular.length > 1 ? 'Las personas que vienen' : 'Tu persona habitual'}</h2>
+    ${o.regular.map(person).join('') || '<p class="small muted" style="margin-top:6px">Cuando alguien venga más de una vez, la verás aquí con su próxima visita.</p>'}
+    <h2 class="h3 section">${o.homes.length > 1 ? 'Tus viviendas' : 'Tu vivienda'}</h2>
+    ${o.homes.map(homeCard).join('') || '<p class="small muted" style="margin-top:6px">Aún no has guardado ninguna vivienda. La añadirás al pedir tu primera visita.</p>'}
+    <div class="row wrap section" style="gap:8px"><a class="btn ghost grow" href="/cuenta/pagos">${icon('euroCircle', 'sm')} Pagos y recibos</a><a class="btn ghost grow" href="/guardados">${icon('heart', 'sm')} Perfiles guardados</a></div>
+  </div>`;
+  return { title: 'Mi hogar', header: header('Mi hogar'), body, tabs: 'client' };
+});
+act('saveMyHome', async (f, data) => {
+  const fd = new FormData(f);
+  try {
+    await api(`/homes/${f.dataset.id}`, { method: 'PUT', body: { alias: data.alias, sizeM2: data.sizeM2, rooms: data.rooms, baths: data.baths, lift: !!data.lift, pets: data.pets, products: data.products, equipment: fd.getAll('equipment'), habitualTasks: fd.getAll('habitualTasks') } });
+    toast('Vivienda guardada'); navigate('/mi-hogar', { replace: true });
+  } catch (e) { const b = document.getElementById('formErr'); if (b) b.innerHTML = `<div class="note bad" role="alert">${icon('alert')}<div>${esc(e.message)}</div></div>`; }
 });
