@@ -77,7 +77,7 @@ test('P2 · otra persona se registra por teléfono como profesional, completa su
     weekly: W([1, 2, 3, 4, 5], 9 * 60, 14 * 60),
   });
   assert.deepEqual(pr.missing.map((m) => m.field), ['payout'], 'solo falta la cuenta de cobro');
-  await ok(S.rosa, 'POST', '/api/pro/verify', { type: 'payout' }); // en pruebas: simulada y señalada
+  await ok(S.rosa, 'POST', '/api/pro/payout-account', { holderName: 'Rosa Prueba', iban: 'ES91 2100 0418 4502 0005 1332', ownAccount: true }); // en pruebas: simulada y señalada
   const pub = await ok(S.rosa, 'POST', '/api/pro/publish');
   assert.equal(pub.profile.status, 'published');
   S.rosaProfile = pub.profile.id;
@@ -88,7 +88,7 @@ test('P3 · la clienta encuentra a la profesional recién publicada desde otro d
   const r = await ok(null, 'POST', '/api/search', { zoneId: 'tetuan', tasks: ['habitual'], spec });
   const rosa = r.exact.find((c) => c.id === S.rosaProfile);
   assert.ok(rosa, 'Rosa aparece como coincidencia exacta');
-  assert.equal(rosa.perVisitCents, 1800);
+  assert.equal(rosa.perVisitCents, 1890);
   assert.equal(rosa.isNew, true, 'aparece como perfil nuevo, sin valoraciones inventadas');
   assert.equal(rosa.stats.reviewCount || 0, 0);
   const prof = await ok(S.clara, 'GET', `/api/profiles/${S.rosaProfile}`);
@@ -108,7 +108,7 @@ test('P4–P5 · chat: la clienta escribe, la profesional lo recibe, responde y 
   S.home = home.id;
   S.pm = (await ok(S.clara, 'POST', '/api/paymethods', { last4: '4242' })).method.id;
   const prop = await ok(S.rosa, 'POST', `/api/conversations/${cv.id}/proposals`, { spec: { type: 'once', date: addDays(monday, 1), start: 600, dur: 60 }, tasks: ['habitual'] });
-  assert.equal(prop.request.version.totalCents, 1800, 'P6 · 1 hora a 18 €/h = 18 € sin gastos');
+  assert.equal(prop.request.version.totalCents, 1890, 'P6 · 1 hora a 18 €/h = 18 € + 0,90 € de gestión');
   S.propId = prop.request.id;
   const msgs = (await ok(S.clara, 'GET', `/api/conversations/${cv.id}`)).messages;
   assert.ok(msgs.some((m) => m.text.includes('el martes a las 10')), 'la clienta ve la respuesta');
@@ -117,7 +117,7 @@ test('P4–P5 · chat: la clienta escribe, la profesional lo recibe, responde y 
 test('P6–P7 · solicitud de 1 h a 18 €/h, la profesional acepta y ambas agendas se actualizan', async () => {
   const date = addDays(monday, 2);
   const req = (await ok(S.clara, 'POST', '/api/requests', { profileId: S.rosaProfile, spec: { type: 'once', date, start: 600, dur: 60 }, tasks: ['habitual'], homeId: S.home, payMethodId: S.pm, idempotencyKey: 'p6' })).request;
-  assert.equal(req.version.totalCents, 1800);
+  assert.equal(req.version.totalCents, 1890);
   assert.equal(req.status, 'enviada');
   const before_ = await ok(S.rosa, 'GET', `/api/requests/${req.id}`);
   assert.equal(before_.home.address, undefined, 'sin dirección exacta antes de aceptar');
@@ -205,13 +205,20 @@ test('P22 · incidencia abierta por la clienta y gestionada por soporte; roles s
   assert.equal(mine.incident.status, 'resuelta');
   const dash = await ok(admin.token, 'GET', '/api/admin/dashboard');
   assert.ok(dash.users.total >= 6 && dash.profiles.published >= 1, 'métricas calculadas de la base');
-  const set = await call(admin.token, 'PUT', '/api/admin/settings', { key: 'money.commissionPct', value: 10, reason: 'prueba' });
-  assert.equal(set.status, 200);
+  // Las comisiones se cambian creando y activando una versión de tarifa (no tocando código).
+  const tl = await ok(admin.token, 'GET', '/api/admin/tariffs');
+  const params = JSON.parse(JSON.stringify(tl.defaults));
+  params.levels.bronce.commissionPct = 10;
+  const tv = (await ok(admin.token, 'POST', '/api/admin/tariffs', { params, name: 'Prueba 10 %', reason: 'prueba' })).tariff;
+  assert.equal((await call(finance.token, 'POST', `/api/admin/tariffs/${tv.id}/activate`, { reason: 'x', confirm: true })).status, 403, 'finanzas no activa tarifas');
+  await ok(admin.token, 'POST', `/api/admin/tariffs/${tv.id}/activate`, { reason: 'prueba', confirm: true });
   const cfg = await ok(null, 'GET', '/api/config');
-  assert.equal(cfg.config.money.commissionPct, 10, 'la app recibe el ajuste vigente');
-  await ok(admin.token, 'PUT', '/api/admin/settings', { key: 'money.commissionPct', value: 0, reason: 'vuelta' });
+  assert.equal(cfg.config.money.commissionPct, 10, 'la app recibe la tarifa vigente');
+  params.levels.bronce.commissionPct = 8;
+  const back = (await ok(admin.token, 'POST', '/api/admin/tariffs', { params, name: 'Vuelta', reason: 'vuelta' })).tariff;
+  await ok(admin.token, 'POST', `/api/admin/tariffs/${back.id}/activate`, { reason: 'vuelta', confirm: true });
   const q = await ok(admin.token, 'GET', '/api/admin/queues');
-  assert.ok(q.audit.some((a) => a.action === 'cambiar_ajuste'), 'queda en el registro de actuaciones');
+  assert.ok(q.audit.some((a) => a.action === 'tarifa_activar'), 'queda en el registro de actuaciones');
   const tk = await ok(null, 'POST', '/api/support/tickets', { topic: 'acceso', replyTo: 'perdi.acceso@correo.es', message: 'Perdí el móvil con el que entraba' });
   assert.match(tk.ticket.ref, /^SOP-/);
 });

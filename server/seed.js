@@ -3,6 +3,7 @@
 import { addDays, localParts, nextMonday, localToMs } from '../public/shared/time.js';
 import { CONFIG } from '../public/shared/config.js';
 import { SCHEMA_VERSION } from './migrations.js';
+import { seedTariffs } from './finance/tariffs.js';
 
 const W = (days, wins) => Object.fromEntries(days.map((d) => [d, wins]));
 const H = (h, m = 0) => h * 60 + m;
@@ -37,6 +38,7 @@ export function emptyDb(nowMs = Date.now()) {
     requests: [], visits: [], changes: [], payMethods: [], payments: [], payouts: [], receipts: [],
     reviews: [], incidents: [], notifications: [], continuity: [], blocks: [], reports: [], audit: [],
     processedEvents: [], idempotency: {}, blockedUsers: [], tickets: [],
+    ledger: [], ledgerKeys: {}, tariffs: [], withdrawals: [], payoutAccounts: [], relationships: {}, promotions: [], simEvents: [], providerLedger: [], metrics: { searchesByDay: {} },
   };
 }
 
@@ -261,7 +263,10 @@ export function buildSeed(nowMs) {
       draftStep: 'done', updatedAt: nowMs,
     });
     genHistory(db, p, nowMs, refMonday);
+    if (p.verif?.payout === 'valida') db.payoutAccounts.push({ id: `pa_${p.id}`, userId: p.userId, providerRef: `acct_sim_${p.id}`, holderName: p.name, country: 'ES', ibanLast4: '1332', status: 'verificada', simulated: true, requirements: [], updatedAt: nowMs, history: [{ at: nowMs, status: 'verificada', note: 'Cuenta simulada de ejemplo' }] });
   }
+  // Escenario de pruebas de comisiones (solo datos de ejemplo; nunca en producción).
+  seedTariffs(db, nowMs);
   return db;
 }
 

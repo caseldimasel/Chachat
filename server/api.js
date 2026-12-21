@@ -2,9 +2,13 @@
 import { CONFIG } from '../public/shared/config.js';
 import { zoneById, taskById, TASKS, distanceKm } from '../public/shared/catalog.js';
 import { expandSpec } from '../public/shared/schedule.js';
-import { visitBreakdown, sumBreakdowns, fmtMoney } from '../public/shared/money.js';
+import { fmtMoney } from '../public/shared/money.js';
+import { quote, requote, sumQuotes, clientView, cancellationQuote, payoutQuote, computeLevel, LEVELS, LEVEL_LABEL, TEST_SCENARIO } from '../public/shared/pricing.js';
+import { activeTariff, snapshot, seedTariffs, createVersion, activate as activateTariff, validateParams, isProduction } from './finance/tariffs.js';
+import { post, balance, proBalances, sumBy, reconcile } from './finance/ledger.js';
+import { simulatedProvider, dueSimEvents, SIM_CARDS } from './finance/provider.js';
 import { localParts, localToMs, addDays, fmtSlot, fmtTime, fmtDayNum, durLabel, weekday, mondayOf, fmtDateLong } from '../public/shared/time.js';
-import { checkSlot, matchProfile, coversZone, rateFor, minFor, priceSlot, changeSentence, busyFor, ACTIVE_VISIT, windowsFor } from './availability.js';
+import { checkSlot, matchProfile, coversZone, rateFor, minFor, priceSlot, changeSentence, busyFor, ACTIVE_VISIT, windowsFor, PRICING } from './availability.js';
 import { buildSeed, demoNow, emptyDb } from './seed.js';
 import { migrate } from './migrations.js';
 import { uid } from './uid.js';
@@ -91,7 +95,7 @@ function card(db, p, ctx, m) {
   const slots = ctx.slots;
   const perVisit = slots.length ? priceSlot(p, ctx.tasks, slots[0].dur) : priceSlot(p, ctx.tasks, Math.max(minFor(p, ctx.tasks), 120));
   const okSlots = m ? m.per.filter((x) => x.ok) : [];
-  const total = slots.length ? sumBreakdowns(slots.map((s) => priceSlot(p, ctx.tasks, s.dur))).total : null;
+  const total = slots.length ? sumQuotes(slots.map((s) => priceSlot(p, ctx.tasks, s.dur))).total : null;
   const why = [];
   if (m) why.push(m.okCount === m.total ? `Puede venir ${m.total === 1 ? 'en la fecha elegida' : `las ${m.total} fechas`}` : `Puede venir ${m.okCount} de ${m.total} fechas`);
   why.push(cov.inZone ? `Trabaja en ${zoneById(ctx.zoneId)?.name}` : `Su zona está a unos ${Math.round(cov.km * 10) / 10} km del centro de tu búsqueda`);
@@ -214,10 +218,17 @@ function roleIn(user, r) {
   return null;
 }
 function versionOf(r, v = r.currentVersion) { return r.versions.find((x) => x.v === v); }
-function makeVersion(profile, tasks, slots, v, by, now, note = '') {
-  const priced = slots.map((s) => ({ date: s.date, start: s.start, dur: s.dur, breakdown: priceSlot(profile, tasks, s.dur) }));
-  const sum = sumBreakdowns(priced.map((s) => s.breakdown));
-  return { v, slots: priced, totalCents: sum.total, proTotalCents: sum.proReceives, minutes: sum.minutes, by, at: now, note };
+// Una versión de propuesta: fechas y precio de cada una con la tarifa guardada en la reserva.
+// La comisión de captación se estima solo en la primera fecha y solo si es una relación nueva.
+function makeVersion(db, now, r, profile, tasks, slots, v, by, note = '', terms = {}) {
+  const first = isFirstWithClient(db, r.clientId, profile.id) && !db.requests.some((x) => x.id !== r.id && x.clientId === r.clientId && x.profileId === profile.id && x.status === 'aceptada' && db.visits.some((vv) => vv.requestId === x.id && ACTIVE_VISIT.has(vv.status)));
+  const overrides = {};
+  if (terms.rateCents) overrides.rateCents = terms.rateCents;
+  if (terms.fixedCents) overrides.fixedCents = terms.fixedCents;
+  if (terms.supplementCents != null) overrides.supplementCents = terms.supplementCents;
+  const priced = slots.map((s, i) => ({ date: s.date, start: s.start, dur: s.dur, breakdown: priceFor(db, now, { r, profile, tasks, dur: s.dur, first: first && i === 0, kind: slots.length > 1 ? 'series' : 'single', overrides: { ...overrides, discount: i === 0 || r.promoEach ? r.promoDiscount || null : null } }) }));
+  const sum = sumQuotes(priced.map((s) => s.breakdown));
+  return { v, slots: priced, totalCents: sum.total, proTotalCents: sum.proReceives, serviceCents: sum.service, feeCents: sum.fee, minutes: sum.minutes, by, at: now, note, terms, acquisitionEstimated: first, expiresAt: null };
 }
 function setStatus(r, status, by, now, note = '') {
   r.status = status;
@@ -237,69 +248,410 @@ function homeView(db, user, homeId, now) {
   return { ...pub, addressVisible: false, addressHint: 'La dirección exacta se muestra 24 h antes de una visita confirmada y hasta 12 h después.' };
 }
 
-// ───────────────────────── pagos simulados ─────────────────────────
-function pmOutcome(pm) {
-  if (!pm) return 'requiere_accion';
-  if (pm.last4 === '0002') return 'fallido';
-  if (pm.last4 === '3155') return 'requiere_accion';
-  if (pm.last4 === '1117') return 'comprobando';
-  return 'autorizado';
+// ───────────────────────── economía: tarifas, preautorizaciones, cobros y saldo ─────────────────────────
+// Todo importe se calcula aquí, en servidor, con la versión de tarifa que guarda cada reserva.
+const prov = (db) => simulatedProvider(db);
+const tariffSnap = (db, now) => snapshot(activeTariff(db, now));
+const reqParams = (db, r, now) => (r?.tariff || tariffSnap(db, now)).params;
+const sched = (db, r, now) => reqParams(db, r, now).schedule;
+
+function relationship(db, clientId, profileId) {
+  db.relationships = db.relationships || {};
+  const k = `${clientId}:${profileId}`;
+  return (db.relationships[k] ||= { key: k, clientId, profileId, acquisitionVisitId: null, acquisitionReleased: [], completedVisits: 0, firstAt: null, lastAt: null });
 }
-function authorizeVisit(db, now, visit, r) {
-  if (visit.paymentId) return db.payments.find((p) => p.id === visit.paymentId);
+// ¿La siguiente visita cobrada con esta persona sería la primera válida?
+const isFirstWithClient = (db, clientId, profileId) => !relationship(db, clientId, profileId).acquisitionVisitId;
+
+// Nivel profesional calculado con la trayectoria real y las reglas de la tarifa vigente.
+function levelInfo(db, p, now) {
+  const t = activeTariff(db, now);
+  const st = stats(db, p.id);
+  const s = {
+    completedVisits: st.completedVisits, avgRating: st.avg == null ? null : Math.round(st.avg * 100) / 100, distinctClients: st.households, repeatClients: st.repeatHouseholds,
+    monthsActive: p.joinedAt ? Math.max(0, Math.floor((now - p.joinedAt) / (30.44 * 86400000))) : 0,
+    confirmedIncidents: db.incidents.filter((i) => i.resolution?.faultPro && i.proUserId === p.userId).length,
+  };
+  const comp = computeLevel(t.params.levelRules, s);
+  const level = p.levelOverride?.level || comp.level;
+  return { ...comp, level, computed: comp.level, override: p.levelOverride || null, stats: s, tariff: t };
+}
+function refreshLevel(db, p, now) {
+  const li = levelInfo(db, p, now);
+  if (p.level !== li.level) {
+    (p.levelHistory = p.levelHistory || []).push({ from: p.level || null, to: li.level, at: now, reason: li.override ? 'Revisión manual' : 'Cálculo automático' });
+    if (p.level) notify(db, now, p.userId, `Tu nivel en Chachat ahora es ${LEVEL_LABEL[li.level]}. Las nuevas reservas usarán sus condiciones.`, '/profesional/nivel', {});
+    p.level = li.level;
+  }
+  return li;
+}
+
+// Precio de una fecha para una reserva concreta, con su tarifa guardada.
+function priceFor(db, now, { r, profile, tasks, dur, first = false, kind, overrides = {} }) {
+  const params = reqParams(db, r, now);
+  return priceSlot(profile, tasks, dur, { params, level: r?.level || profile.level || 'bronce', first, kind: kind || r?.kind || 'single', ...overrides });
+}
+
+// ── Promociones (desactivadas salvo aprobación expresa)
+function promoFor(db, now, code, { clientId, serviceCents }) {
+  if (!code) return null;
+  const t = activeTariff(db, now);
+  const pr = (db.promotions || []).find((x) => x.code.toUpperCase() === String(code).trim().toUpperCase());
+  if (!pr) fail(400, 'Ese código no existe', { field: 'promo' });
+  if (!t.params.promotionsEnabled) fail(409, 'Las promociones no están activas ahora mismo', { field: 'promo' });
+  if (pr.status !== 'activa') fail(409, 'Este código no está activo', { field: 'promo' });
+  if (isProduction() && !pr.approvedAt) fail(409, 'Este código no está disponible', { field: 'promo' });
+  if ((pr.startsAt && now < pr.startsAt) || (pr.endsAt && now > pr.endsAt)) fail(409, 'Este código está fuera de fechas', { field: 'promo' });
+  if (pr.maxUses && pr.uses >= pr.maxUses) fail(409, 'Este código ya se ha agotado', { field: 'promo' });
+  if (pr.budgetCents && pr.usedCents >= pr.budgetCents) fail(409, 'Este código ya se ha agotado', { field: 'promo' });
+  const mine = (pr.usedBy || []).filter((x) => x === clientId).length + db.requests.filter((r) => r.clientId === clientId && r.promo?.id === pr.id && ['enviada', 'contrapropuesta', 'pendiente_pago'].includes(r.status)).length;
+  if (pr.perClient && mine >= pr.perClient) fail(409, 'Ya has usado este código', { field: 'promo' });
+  if (pr.firstBookingOnly && db.requests.some((r) => r.clientId === clientId && r.status === 'aceptada')) fail(409, 'Este código es solo para tu primera reserva', { field: 'promo' });
+  if (pr.minCents && serviceCents < pr.minCents) fail(409, `Este código necesita un importe mínimo de ${fmtMoney(pr.minCents)}`, { field: 'promo' });
+  if (pr.fundedBy !== 'platform' && !(pr.proOptIn || []).length) fail(409, 'Este código no está disponible con esta persona', { field: 'promo' });
+  let cents = pr.type === 'pct' ? Math.round((serviceCents * pr.value) / 100) : pr.value;
+  if (pr.budgetCents) cents = Math.min(cents, pr.budgetCents - pr.usedCents);
+  return { cents, fundedBy: pr.fundedBy, proSharePct: pr.proSharePct ?? 50, code: pr.code, promoId: pr.id };
+}
+
+// ── Pagos: preautorización, autenticación, captura, anulación y devolución
+function newPayment(db, now, { r, visit = null, amount, kind = 'visita' }) {
   const pm = db.payMethods.find((m) => m.id === r.payMethodId);
-  const out = pmOutcome(pm);
   const pay = {
-    id: uid('pay'), ref: ref('PAG'), visitId: visit.id, requestId: r.id, userId: r.clientId, proUserId: r.proUserId,
-    amountCents: visit.breakdown.total, authorizedCents: out === 'autorizado' ? visit.breakdown.total : 0, capturedCents: 0, refundedCents: 0,
-    status: out === 'comprobando' ? 'sin_iniciar' : out, checking: out === 'comprobando', methodId: pm?.id || null, methodMasked: pm ? `${pm.label} •••• ${pm.last4}` : null,
-    events: [{ type: out === 'comprobando' ? 'enviado_al_proveedor' : out, at: now, amount: visit.breakdown.total }], createdAt: now,
+    id: uid('pay'), ref: ref('PAG'), kind, visitId: visit?.id || null, requestId: r.id, userId: r.clientId, proUserId: r.proUserId,
+    amountCents: amount, authorizedCents: 0, capturedCents: 0, refundedCents: 0, status: 'pendiente', providerRef: null, provider: prov(db).name,
+    methodId: pm?.id || null, methodMasked: pm ? `${pm.label} •••• ${pm.last4}` : null, attempt: 0, events: [{ type: 'creado', at: now, amount }], createdAt: now,
   };
   db.payments.push(pay);
-  visit.paymentId = pay.id;
-  if (out === 'requiere_accion' || out === 'fallido') notify(db, now, r.clientId, out === 'fallido' ? 'No se ha podido reservar el importe de tu visita. No se ha hecho ningún cargo.' : 'Necesitamos que revises el pago de tu próxima visita', `/reservas/${r.id}`, { kind: 'action', group: r.id });
+  if (visit) visit.paymentId = pay.id;
   return pay;
 }
-function capture(db, now, visit, by) {
-  const pay = db.payments.find((p) => p.id === visit.paymentId);
-  if (!pay) fail(402, 'Esta visita no tiene un pago preparado');
-  if (pay.status === 'cobrado' || pay.status.startsWith('reembolsado')) return pay;
-  if (pay.status !== 'autorizado') fail(402, pay.status === 'requiere_accion' ? 'Falta completar la comprobación del pago' : pay.status === 'fallido' ? 'El pago falló. No se ha cobrado nada. Cambia de método y vuelve a intentarlo.' : 'Estamos comprobando el pago');
-  pay.amountCents = visit.breakdown.total;
-  pay.capturedCents = visit.breakdown.total;
-  pay.status = 'cobrado';
-  pay.capturedAt = now;
-  pay.events.push({ type: 'cobrado', at: now, amount: pay.capturedCents, by });
-  const p = profileOf(db, visit.profileId);
-  const r = db.requests.find((x) => x.id === visit.requestId);
-  const rc = {
-    id: uid('rc'), ref: `CH-${localParts(now).date.slice(0, 4)}-${String(db.receipts.length + 1).padStart(6, '0')}`, paymentId: pay.id, visitId: visit.id, requestId: visit.requestId,
-    clientId: visit.clientId, clientName: userOf(db, visit.clientId)?.name, proName: proName(p), issuer: CONFIG.brand.issuer, issuedAt: now,
-    service: (r?.tasks || ['habitual']).map((t) => taskById(t)?.name).join(', '), date: visit.date, start: visit.start, dur: visit.dur,
-    rateCents: visit.breakdown.rateCents, extras: visit.extensions?.filter((e) => e.status === 'aceptada').map((e) => ({ label: `Tiempo adicional ${e.minutes} min`, cents: e.priceDelta })) || [],
-    breakdown: visit.breakdown, totalCents: pay.capturedCents, methodMasked: pay.methodMasked, status: 'cobrado', test: true, refunds: [],
-  };
-  db.receipts.push(rc);
-  pay.receiptId = rc.id;
-  db.payouts.push({ id: uid('po'), visitId: visit.id, paymentId: pay.id, proUserId: visit.proUserId, grossCents: visit.breakdown.base + visit.breakdown.supplement, feesCents: visit.breakdown.commission, adjustments: [], amountCents: visit.breakdown.proReceives, status: 'pendiente', availableAt: now + CONFIG.booking.payoutHoldHours * 3600000, history: [{ status: 'pendiente', at: now }] });
-  notify(db, now, visit.clientId, 'Ya puedes descargar tu recibo', `/cuenta/pagos/${rc.id}`, { group: visit.requestId });
+function applyIntent(pay, res, now) {
+  pay.providerRef = res.id;
+  pay.checking = false;
+  if (res.status === 'requires_capture') { pay.status = 'autorizado'; pay.authorizedCents = res.capturable; pay.authorizedAt = now; }
+  else if (res.status === 'requires_action') pay.status = 'requiere_accion';
+  else if (res.status === 'processing') { pay.status = 'sin_iniciar'; pay.checking = true; }
+  else if (res.status === 'failed') { pay.status = 'fallido'; pay.declineCode = res.declineCode; }
+  pay.events.push({ type: { autorizado: 'preautorizado', requiere_accion: 'autenticacion_requerida', sin_iniciar: 'enviado_al_proveedor', fallido: res.declineCode === 'insufficient_funds' ? 'rechazado_fondos' : 'rechazado' }[pay.status] || pay.status, at: now, amount: pay.amountCents });
+}
+function authorizePayment(db, now, pay) {
+  const pm = db.payMethods.find((m) => m.id === pay.methodId);
+  if (!pm) { pay.status = 'requiere_accion'; pay.events.push({ type: 'falta_metodo', at: now }); return pay; }
+  const res = prov(db).authorize(now, { amountCents: pay.amountCents, last4: pm.last4, idemKey: `auth:${pay.id}:${pay.attempt}`, metadata: { paymentId: pay.id } });
+  applyIntent(pay, res, now);
+  return pay;
+}
+function voidPayment(db, now, pay, reason) {
+  if (!pay || ['anulado', 'cobrado', 'reembolsado', 'reembolsado_parcial', 'fallido', 'caducado'].includes(pay.status)) return pay;
+  if (pay.providerRef) prov(db).cancel(now, pay.providerRef);
+  pay.status = 'anulado'; pay.authorizedCents = 0; pay.checking = false;
+  pay.events.push({ type: 'preautorizacion_anulada', at: now, note: reason });
+  return pay;
+}
+// Prepara el pago de una visita confirmada (retención). Idempotente.
+function authorizeVisit(db, now, visit, r) {
+  if (visit.paymentId) {
+    const p0 = db.payments.find((p) => p.id === visit.paymentId);
+    if (p0 && !['anulado', 'caducado'].includes(p0.status)) return p0;
+  }
+  const pay = newPayment(db, now, { r, visit, amount: visit.breakdown.total });
+  authorizePayment(db, now, pay);
+  if (pay.status === 'requiere_accion' || pay.status === 'fallido') notify(db, now, r.clientId, pay.status === 'fallido' ? 'No se ha podido preautorizar el importe de tu visita. No se ha hecho ningún cargo. Revisa tu método de pago.' : 'Tu banco pide que confirmes el pago de tu próxima visita', `/reservas/${r.id}`, { kind: 'action', group: r.id });
   return pay;
 }
 
+const ledgerRefs = (db, pay, v) => ({ paymentId: pay.id, visitId: v?.id || pay.visitId, requestId: pay.requestId, clientId: pay.userId, proUserId: pay.proUserId, zoneId: db.requests.find((r) => r.id === pay.requestId)?.zoneId || null });
+function captureLines(b, proUserId) {
+  return [
+    { account: 'cash:provider', cents: b.total }, { account: 'exp:promotions', cents: b.discountPlatformCents || 0 },
+    { account: `pro:${proUserId}:pending`, cents: -b.proReceives }, { account: 'rev:client_fee', cents: -b.fee }, { account: 'rev:commission', cents: -b.commission },
+    { account: 'rev:acquisition', cents: -b.acquisition }, { account: 'tax:payable', cents: -((b.feeTax || 0) + (b.commissionTax || 0)) },
+  ];
+}
+// Quita dinero de la profesional: primero de lo pendiente/retenido de esa visita, luego de su
+// saldo disponible y, si no alcanza, queda como saldo negativo (a compensar con futuros cobros).
+function debitProLines(db, proUserId, cents, earning) {
+  const lines = [];
+  let left = cents;
+  const take = (acct, max) => { const t = Math.max(0, Math.min(left, max)); if (t) { lines.push({ account: `pro:${proUserId}:${acct}`, cents: t }); left -= t; } return t; };
+  if (earning) {
+    const bucket = earning.status === 'retenido' ? 'held' : earning.status === 'disponible' ? 'available' : earning.status === 'pendiente' ? 'pending' : null;
+    if (bucket) { const t = take(bucket, Math.min(earning.amountCents, balance(db, `pro:${proUserId}:${bucket}`))); earning.amountCents -= t; }
+  }
+  take('available', balance(db, `pro:${proUserId}:available`));
+  if (left) lines.push({ account: `pro:${proUserId}:receivable`, cents: left });
+  return lines;
+}
+
+function earningFor(db, v, pay) { return db.payouts.find((x) => x.paymentId === pay.id) || db.payouts.find((x) => x.visitId === v?.id && x.kind !== 'compensacion'); }
+
+// Cobro definitivo de una visita: aquí se decide la comisión de captación.
+function settleVisit(db, now, v, by) {
+  const pay = db.payments.find((p) => p.id === v.paymentId);
+  if (!pay) fail(402, 'Esta visita no tiene un pago preparado');
+  if (pay.status === 'cobrado' || pay.status.startsWith('reembolsado')) return pay;
+  if (pay.status !== 'autorizado') fail(402, pay.status === 'requiere_accion' ? 'Falta completar la autenticación del pago' : pay.status === 'fallido' ? 'El pago falló. No se ha cobrado nada. Cambia de método y vuelve a intentarlo.' : 'Estamos comprobando el pago');
+  const r = db.requests.find((x) => x.id === v.requestId);
+  const params = reqParams(db, r, now);
+  const rel = relationship(db, v.clientId, v.profileId);
+  const first = !rel.acquisitionVisitId || rel.acquisitionVisitId === v.id;
+  const b = requote(params, v.breakdown, { durMin: v.dur, first });
+  if (b.total > pay.authorizedCents) {
+    const inc = prov(db).increment(now, pay.providerRef, b.total);
+    if (!inc.ok) fail(402, 'El importe supera lo preautorizado. Hay que volver a autorizar el pago.');
+    pay.authorizedCents = b.total;
+  }
+  const res = prov(db).capture(now, pay.providerRef, b.total, `cap:${pay.id}`);
+  if (res.error) fail(402, 'El proveedor de pagos no ha podido completar el cobro. No se ha cobrado nada.');
+  if (first) { rel.acquisitionVisitId = v.id; rel.firstAt = rel.firstAt || now; }
+  rel.completedVisits += 1; rel.lastAt = now;
+  v.breakdown = b;
+  pay.amountCents = b.total; pay.capturedCents = b.total; pay.status = 'cobrado'; pay.capturedAt = now;
+  pay.events.push({ type: 'cobrado', at: now, amount: b.total, by });
+  post(db, { key: `capture:${pay.id}`, at: now, kind: 'cobro', memo: `Cobro visita ${v.date}`, refs: ledgerRefs(db, pay, v), lines: captureLines(b, v.proUserId) });
+  const hold = params.schedule.holdHours * 3600000;
+  db.payouts.push({ id: uid('po'), kind: 'visita', visitId: v.id, paymentId: pay.id, proUserId: v.proUserId, grossCents: b.service, feesCents: b.commissionTotal, commissionCents: b.commission, acquisitionCents: b.acquisition, adjustments: [], amountCents: b.proReceives, status: 'pendiente', availableAt: v.finishedAt ? v.finishedAt + hold : null, history: [{ status: 'pendiente', at: now }] });
+  if (b.inputs?.discount?.promoId) { const pr = (db.promotions || []).find((x) => x.id === b.inputs.discount.promoId); if (pr) { pr.usedCents += b.discount; pr.uses += 1; (pr.usedBy = pr.usedBy || []).push(v.clientId); } }
+  makeReceipt(db, now, v, pay, r);
+  const p = profileOf(db, v.profileId);
+  if (p) refreshLevel(db, p, now);
+  return pay;
+}
+function makeReceipt(db, now, v, pay, r, { kind = 'servicio', cancel = null } = {}) {
+  const p = profileOf(db, v.profileId);
+  const rc = {
+    id: uid('rc'), ref: `CH-${localParts(now).date.slice(0, 4)}-${String(db.receipts.length + 1).padStart(6, '0')}`, kind, paymentId: pay.id, visitId: v.id, requestId: v.requestId,
+    clientId: v.clientId, clientName: userOf(db, v.clientId)?.name, proName: proName(p), issuer: CONFIG.brand.issuer, issuedAt: now,
+    service: (r?.tasks || ['habitual']).map((t) => taskById(t)?.name).join(', '), date: v.date, start: v.start, dur: v.dur,
+    rateCents: v.breakdown.rateCents, extras: v.extensions?.filter((e) => e.status === 'aceptada').map((e) => ({ label: `Tiempo adicional ${e.minutes} min`, cents: e.priceDelta })) || [],
+    breakdown: clientView(v.breakdown), cancel, totalCents: pay.capturedCents, methodMasked: pay.methodMasked, status: 'cobrado', test: prov(db).name === 'simulado', refunds: [],
+    tariff: r?.tariff ? { version: r.tariff.version, name: r.tariff.name } : null,
+    notice: 'Justificante de pago. No es una factura. El servicio lo presta la profesional; Chachat actúa como intermediario y cobra los gastos de gestión indicados.',
+  };
+  db.receipts.push(rc);
+  pay.receiptId = rc.id;
+  notify(db, now, v.clientId, kind === 'cancelacion' ? 'Tienes disponible el justificante de la cancelación' : 'Ya puedes descargar tu justificante de pago', `/cuenta/pagos/${rc.id}`, { group: v.requestId });
+  return rc;
+}
+
+// Devolución de un pago cobrado. Reparte la devolución entre la profesional y Chachat en la
+// misma proporción del cobro, salvo que se indique otro reparto.
+function refundPayment(db, now, pay, amount, { reason = '', by = 'sistema', key } = {}) {
+  amount = Math.round(amount);
+  const max = pay.capturedCents - pay.refundedCents;
+  if (!(amount > 0) || amount > max) fail(400, `El importe debe estar entre 0,01 € y ${fmtMoney(max)}`);
+  const lkey = key || `refund:${pay.id}:${pay.refundedCents}:${amount}`;
+  if (db.ledgerKeys?.[lkey]) return pay;
+  const res = prov(db).refund(now, pay.providerRef, amount, lkey);
+  if (res.error) fail(409, 'El proveedor no permite esta devolución');
+  const v = db.visits.find((x) => x.id === pay.visitId);
+  const earning = earningFor(db, v, pay);
+  const BASE = ['cobro', 'anulacion_cobro', 'cobro_cancelacion'];
+  const mine = (db.ledger || []).filter((e) => e.refs.paymentId === pay.id && BASE.includes(e.kind));
+  const net = {};
+  for (const e of mine) net[e.account] = (net[e.account] || 0) + e.cents;
+  const recognized = net['cash:provider'] || pay.capturedCents;
+  const f = amount / recognized;
+  const lines = [{ account: 'cash:provider', cents: -amount }];
+  for (const [acct, cents] of Object.entries(net)) {
+    if (acct === 'cash:provider' || acct.startsWith('pro:') || !cents) continue;
+    lines.push({ account: acct, cents: -Math.round(cents * f) });
+  }
+  const rest = -lines.reduce((a, l) => a + l.cents, 0);
+  lines.push(...debitProLines(db, pay.proUserId, rest, earning));
+  post(db, { key: lkey, at: now, kind: 'devolucion', memo: reason, refs: ledgerRefs(db, pay, v), lines });
+  pay.refundedCents += amount;
+  pay.status = pay.refundedCents >= pay.capturedCents ? 'reembolsado' : 'reembolsado_parcial';
+  pay.events.push({ type: 'devolucion_solicitada', at: now, amount, by, reason });
+  if (earning) earning.adjustments.push({ amountCents: -rest, reason: 'Devolución al cliente', at: now });
+  const rc = db.receipts.find((x) => x.paymentId === pay.id);
+  if (rc) rc.refunds.push({ ref: ref('DEV'), amountCents: amount, at: now, reason, status: 'solicitada al proveedor', estimate: '3 a 8 días hábiles según tu banco' });
+  // Si la visita reembolsada era la que llevaba la captación, la captación se devuelve con ella.
+  if (v && pay.refundedCents >= pay.capturedCents) {
+    const rel = relationship(db, v.clientId, v.profileId);
+    if (rel.acquisitionVisitId === v.id) rel.acquisitionRefunded = true;
+  }
+  return pay;
+}
+
+// Cobra la compensación por cancelación a partir de la retención existente.
+function chargeCancellation(db, now, v, pay, cq) {
+  const r = db.requests.find((x) => x.id === v.requestId);
+  if (!cq.chargeCents) {
+    if (pay.status === 'cobrado') {
+      refundPayment(db, now, pay, pay.capturedCents - pay.refundedCents, { reason: cq.rule, key: `refund-cancel:${pay.id}` });
+      const rel = relationship(db, v.clientId, v.profileId);
+      if (rel.acquisitionVisitId === v.id) { rel.acquisitionVisitId = null; rel.acquisitionReleased.push(v.id); rel.completedVisits = Math.max(0, rel.completedVisits - 1); }
+      const e = earningFor(db, v, pay); if (e) { e.status = 'anulado'; e.history.push({ status: 'anulado', at: now }); }
+    } else voidPayment(db, now, pay, 'cancelación sin coste');
+    return { charged: 0 };
+  }
+  if (pay.status === 'autorizado') {
+    const res = prov(db).capture(now, pay.providerRef, cq.chargeCents, `cap:${pay.id}`);
+    if (res.error) fail(402, 'No se ha podido cobrar la compensación');
+  } else if (pay.status === 'cobrado') {
+    // Ya estaba cobrado (cobro al aceptar): se devuelve todo y se reconoce solo la compensación.
+    const full = pay.capturedCents;
+    const back = full - cq.chargeCents;
+    const earning = earningFor(db, v, pay);
+    const rev = (db.ledger || []).filter((e) => e.refs.paymentId === pay.id && e.kind === 'cobro');
+    const lines = rev.filter((e) => !e.account.startsWith('pro:')).map((e) => ({ account: e.account, cents: -e.cents }));
+    lines.push(...debitProLines(db, v.proUserId, rev.filter((e) => e.account.startsWith('pro:')).reduce((a, e) => a - e.cents, 0), earning));
+    post(db, { key: `cancel-reverse:${pay.id}`, at: now, kind: 'anulacion_cobro', memo: 'Cancelación tras el cobro', refs: ledgerRefs(db, pay, v), lines });
+    if (back > 0) prov(db).refund(now, pay.providerRef, back, `refund-cancel:${pay.id}`);
+    pay.refundedCents = back;
+    if (earning) { earning.status = 'anulado'; earning.history.push({ status: 'anulado', at: now }); }
+    const rel = relationship(db, v.clientId, v.profileId);
+    if (rel.acquisitionVisitId === v.id) { rel.acquisitionVisitId = null; rel.acquisitionReleased.push(v.id); rel.completedVisits = Math.max(0, rel.completedVisits - 1); }
+  } else {
+    // Sin retención vigente: se intenta cobrar la compensación con el método guardado.
+    pay.amountCents = cq.chargeCents; pay.attempt += 1;
+    authorizePayment(db, now, pay);
+    if (pay.status !== 'autorizado') { pay.events.push({ type: 'compensacion_pendiente', at: now, amount: cq.chargeCents }); return { charged: 0, pending: true }; }
+    prov(db).capture(now, pay.providerRef, cq.chargeCents, `cap:${pay.id}`);
+  }
+  if (pay.status !== 'cobrado') pay.refundedCents = 0;
+  pay.capturedCents = cq.chargeCents + pay.refundedCents; pay.kind = 'cancelacion';
+  pay.status = pay.refundedCents ? 'reembolsado_parcial' : 'cobrado'; pay.capturedAt = now;
+  pay.events.push({ type: 'cobro_cancelacion', at: now, amount: cq.chargeCents });
+  post(db, { key: `cancel-fee:${pay.id}`, at: now, kind: 'cobro_cancelacion', memo: cq.rule, refs: ledgerRefs(db, pay, v), lines: [{ account: 'cash:provider', cents: cq.chargeCents }, { account: `pro:${v.proUserId}:pending`, cents: -cq.proCompensationCents }, { account: 'rev:cancellation', cents: -cq.platformCents }] });
+  const params = reqParams(db, r, now);
+  db.payouts.push({ id: uid('po'), kind: 'compensacion', visitId: v.id, paymentId: pay.id, proUserId: v.proUserId, grossCents: cq.feeCents, feesCents: cq.feeCents - cq.proCompensationCents, adjustments: [], amountCents: cq.proCompensationCents, status: 'pendiente', availableAt: now + params.schedule.holdHours * 3600000, history: [{ status: 'pendiente', at: now }] });
+  makeReceipt(db, now, v, pay, r, { kind: 'cancelacion', cancel: { rule: cq.rule, feeCents: cq.feeCents, refundCents: cq.refundCents } });
+  return { charged: cq.chargeCents };
+}
+
+// Retiene el dinero de una visita mientras se revisa una incidencia.
+function holdForIncident(db, now, v) {
+  for (const po of db.payouts.filter((x) => x.visitId === v.id && x.status === 'pendiente')) {
+    post(db, { key: `hold:${po.id}`, at: now, kind: 'retencion', memo: 'Incidencia abierta', refs: { visitId: v.id, proUserId: po.proUserId, paymentId: po.paymentId }, lines: [{ account: `pro:${po.proUserId}:pending`, cents: po.amountCents }, { account: `pro:${po.proUserId}:held`, cents: -po.amountCents }] });
+    po.status = 'retenido'; po.history.push({ status: 'retenido', at: now });
+  }
+}
+function releaseHold(db, now, v) {
+  for (const po of db.payouts.filter((x) => x.visitId === v.id && x.status === 'retenido')) {
+    post(db, { key: `unhold:${po.id}:${now}`, at: now, kind: 'liberacion_retencion', memo: 'Incidencia resuelta', refs: { visitId: v.id, proUserId: po.proUserId, paymentId: po.paymentId }, lines: [{ account: `pro:${po.proUserId}:held`, cents: po.amountCents }, { account: `pro:${po.proUserId}:pending`, cents: -po.amountCents }] });
+    po.status = 'pendiente'; po.history.push({ status: 'pendiente', at: now });
+  }
+}
+const openIncidentOn = (db, visitId) => db.incidents.some((i) => i.visitId === visitId && i.status !== 'resuelta' && i.blocksMoney !== false);
+
+// Pasa a disponible lo que ha superado el periodo de seguridad (y compensa saldo negativo).
+function releaseEarning(db, now, po) {
+  const rec = balance(db, `pro:${po.proUserId}:receivable`);
+  const toRec = Math.min(rec, po.amountCents);
+  post(db, { key: `release:${po.id}`, at: now, kind: 'liberacion', memo: 'Fin del periodo de seguridad', refs: { visitId: po.visitId, proUserId: po.proUserId, paymentId: po.paymentId }, lines: [{ account: `pro:${po.proUserId}:pending`, cents: po.amountCents }, { account: `pro:${po.proUserId}:receivable`, cents: -toRec }, { account: `pro:${po.proUserId}:available`, cents: -(po.amountCents - toRec) }] });
+  po.status = 'disponible'; po.history.push({ status: 'disponible', at: now });
+}
+
+// Eventos del proveedor (simulado o real). Idempotentes por id y tolerantes al desorden:
+// un evento que haría retroceder el estado se registra y se ignora.
+const PAY_RANK = { pendiente: 0, sin_iniciar: 1, requiere_accion: 1, fallido: 1, autorizado: 2, anulado: 3, caducado: 3, cobrado: 4, reembolsado_parcial: 5, reembolsado: 6, disputado: 7 };
+function applyProviderEvent(db, now, ev) {
+  const id = ev.id || ev.eventId;
+  if (!id) fail(400, 'Falta el identificador del evento');
+  db.processedEvents = db.processedEvents || [];
+  if (db.processedEvents.includes(id)) return { duplicate: true };
+  db.processedEvents.push(id);
+  const type = ev.type;
+  const data = ev.data || {};
+  const pay = db.payments.find((x) => x.providerRef === data.id || x.id === ev.paymentId || x.id === data.metadata?.paymentId);
+  const log = (p, note) => p && p.events.push({ type: `evento:${type}`, at: now, eventId: id, note });
+  if (type === 'payment_intent.amount_capturable_updated' || type === 'payment.authorized') {
+    if (pay && PAY_RANK[pay.status] < 2) { pay.status = 'autorizado'; pay.authorizedCents = data.amount || pay.amountCents; pay.authorizedAt = now; pay.checking = false; log(pay); afterAuthorized(db, now, pay); }
+    else log(pay, 'ignorado: estado posterior');
+  } else if (type === 'payment_intent.payment_failed' || type === 'payment.failed') {
+    if (pay && PAY_RANK[pay.status] < 2) { pay.status = 'fallido'; pay.checking = false; log(pay); }
+    else log(pay, 'ignorado: estado posterior');
+  } else if (type === 'payment_intent.succeeded' || type === 'payment.captured') {
+    // La captura la inicia Chachat; el evento solo la confirma. Si llega antes de que
+    // terminemos (desorden), dejamos constancia y el cobro se completa por su camino.
+    if (pay) { pay.providerConfirmed = true; log(pay); }
+    if (pay && type === 'payment.captured' && pay.status === 'autorizado') {
+      const v = db.visits.find((x) => x.id === pay.visitId);
+      if (v && v.status === 'pendiente_cierre') { settleVisit(db, now, v, 'proveedor'); v.status = 'completada'; v.completedAt = now; }
+    }
+  } else if (type === 'payment_intent.canceled') { if (pay) log(pay); }
+  else if (type === 'charge.refunded') {
+    if (pay) { (pay.refundsConfirmed = pay.refundsConfirmed || []).push(data.refund); log(pay); const rc = db.receipts.find((x) => x.paymentId === pay.id); const rf = rc?.refunds.find((x) => x.status !== 'completada'); if (rf) rf.status = 'completada'; }
+  } else if (type === 'charge.dispute.created') {
+    if (pay) { pay.disputed = true; pay.events.push({ type: 'contracargo', at: now, amount: data.amount }); const v = db.visits.find((x) => x.id === pay.visitId); if (v) holdForIncident(db, now, v); db.incidents.push(newIncident(db, now, { reporterId: 'sistema', visitId: pay.visitId, requestId: pay.requestId, proUserId: pay.proUserId, reason: 'contracargo', description: 'El banco del cliente ha abierto un contracargo.', auto: true, status: 'en_revision', amountCents: data.amount })); }
+  } else if (type === 'payout.paid' || type === 'payout.failed') {
+    const w = (db.withdrawals || []).find((x) => x.providerRef === data.id);
+    if (w && type === 'payout.paid' && ['enviada', 'procesando', 'solicitada'].includes(w.status)) { w.status = 'confirmada'; w.history.push({ status: 'confirmada', at: now }); notify(db, now, w.proUserId, `Tu transferencia de ${fmtMoney(w.netCents)} ha llegado al banco`, '/profesional/saldo', {}); }
+    if (w && type === 'payout.failed' && !['fallida', 'devuelta'].includes(w.status)) failWithdrawal(db, now, w);
+  } else if (type === 'account.updated') {
+    const a = (db.payoutAccounts || []).find((x) => x.providerRef === data.id);
+    if (a) { a.status = data.payouts_enabled ? 'verificada' : data.requirements?.disabled_reason ? 'restringida' : 'pendiente'; a.requirements = data.requirements?.currently_due || []; syncPayoutVerification(db, a); }
+  }
+  return { duplicate: false, payment: pay ? payView(pay) : null };
+}
+// Cuando una retención se confirma de forma asíncrona, la solicitud sigue su curso.
+function afterAuthorized(db, now, pay) {
+  const r = db.requests.find((x) => x.id === pay.requestId);
+  if (r && r.status === 'pendiente_pago' && r.preauthPaymentId === pay.id) deliverRequest(db, now, r);
+}
+function failWithdrawal(db, now, w) {
+  w.status = 'fallida'; w.history.push({ status: 'fallida', at: now });
+  prov(db).payoutReturned(now, w.providerRef);
+  post(db, { key: `withdraw-fail:${w.id}`, at: now, kind: 'retirada_devuelta', memo: 'Transferencia rechazada por el banco', refs: { proUserId: w.proUserId, withdrawalId: w.id }, lines: [{ account: 'cash:provider', cents: w.netCents }, { account: 'rev:payout_fee', cents: w.feeCents }, { account: `pro:${w.proUserId}:available`, cents: -w.amountCents }] });
+  w.status = 'devuelta'; w.history.push({ status: 'devuelta', at: now, note: 'El importe vuelve a tu saldo disponible' });
+  notify(db, now, w.proUserId, `Tu banco ha rechazado la transferencia de ${fmtMoney(w.netCents)}. El dinero vuelve a tu saldo disponible. Revisa tu cuenta bancaria.`, '/profesional/saldo', { kind: 'action' });
+}
+function syncPayoutVerification(db, a) {
+  const p = db.profiles.find((x) => x.userId === a.userId);
+  if (p) p.verifications.payout = a.status === 'verificada' ? 'valida' : a.status === 'restringida' ? 'rechazada' : 'pendiente';
+}
+const payoutAccountOf = (db, userId) => (db.payoutAccounts || []).find((a) => a.userId === userId) || null;
+
 // ───────────────────────── reloj y tareas periódicas ─────────────────────────
+// Textos y plazos de la configuración pública derivados de la tarifa vigente.
+function syncConfigFromTariff(t) {
+  const P = t.params;
+  CONFIG.money.commissionPct = P.levels.bronce.commissionPct;
+  CONFIG.money.acquisitionPct = P.levels.bronce.acquisitionPct;
+  CONFIG.money.clientFeePct = P.clientFee.pct;
+  CONFIG.money.clientFeeCents = 0;
+  CONFIG.booking.requestExpiryHours = P.schedule.requestExpiryHours;
+  CONFIG.booking.authorizeBeforeHours = P.schedule.recurringAuthorizeBeforeHours;
+  CONFIG.booking.payoutHoldHours = P.schedule.holdHours;
+  CONFIG.booking.captureAfterEndHours = P.schedule.captureAfterEndHours;
+  const tiers = [...P.cancellation.tiers].sort((a, b) => b.fromHours - a.fromHours);
+  CONFIG.cancellation.freeUntilHours = tiers.find((x) => x.pct === 0)?.fromHours ?? 0;
+  CONFIG.cancellation.tiers = tiers;
+  CONFIG.cancellation.text = tiers.every((x) => !x.pct) ? 'Cancelación sin coste.' : `Sin coste hasta ${CONFIG.cancellation.freeUntilHours} h antes. Después: ${tiers.filter((x) => x.pct).map((x, i, arr) => `${x.pct} % del servicio ${x.fromHours ? `entre ${x.fromHours} y ${tiers[tiers.indexOf(x) - 1].fromHours} h antes` : `con menos de ${tiers[tiers.indexOf(x) - 1].fromHours} h`}`).join(', ')}. Los gastos de gestión se devuelven. Si cancela la profesional, recuperas todo.`;
+  CONFIG.tariff = { version: t.version, name: t.name, scenario: t.scenario, clientFeePct: P.clientFee.pct, levels: P.levels, cancellation: P.cancellation, schedule: P.schedule, payouts: P.payouts, tax: P.tax, promotionsEnabled: P.promotionsEnabled };
+}
 export function tick(db, now) {
+  const tNow = activeTariff(db, now);
+  PRICING.params = tNow.params;
+  syncConfigFromTariff(tNow);
+  // Eventos del proveedor simulado cuya hora ha llegado (llegan como webhooks).
+  for (const e of dueSimEvents(db, now)) { e.delivered = true; try { applyProviderEvent(db, now, e); } catch {} }
   for (const r of db.requests) {
-    if ((r.status === 'enviada' || r.status === 'contrapropuesta') && r.expiresAt < now) {
+    if ((r.status === 'enviada' || r.status === 'contrapropuesta' || r.status === 'pendiente_pago') && r.expiresAt < now) {
       setStatus(r, 'caducada', 'sistema', now);
-      notify(db, now, r.clientId, `Tu solicitud a ${proName(profileOf(db, r.profileId))} ha caducado. Te mostramos otros perfiles compatibles.`, `/solicitudes/${r.id}`, { kind: 'action', group: r.id });
+      r.pendingWith = null;
+      voidPayment(db, now, db.payments.find((p) => p.id === r.preauthPaymentId), 'solicitud caducada');
+      notify(db, now, r.clientId, `Tu solicitud a ${proName(profileOf(db, r.profileId))} ha caducado. Hemos anulado la preautorización: no se ha cobrado nada.`, `/solicitudes/${r.id}`, { kind: 'action', group: r.id });
     }
   }
   for (const v of db.visits) {
     if (v.historical) continue;
     for (const e of v.extensions || []) if (e.status === 'pendiente' && e.expiresAt < now) { e.status = 'caducada'; v.events.push({ type: 'ampliacion_caducada', at: now, by: 'sistema' }); }
+    const r = db.requests.find((x) => x.id === v.requestId);
+    const S2 = sched(db, r, now);
     const startMs = localToMs(v.date, v.start);
-    if (v.status === 'confirmada' && !v.paymentId && startMs - now <= CONFIG.booking.authorizeBeforeHours * 3600000) {
-      const r = db.requests.find((x) => x.id === v.requestId);
+    const pay = v.paymentId ? db.payments.find((p) => p.id === v.paymentId) : null;
+    // Preautorización previa a cada visita (por defecto 48 h antes).
+    if (v.status === 'confirmada' && (!pay || ['anulado', 'caducado'].includes(pay.status)) && startMs - now <= S2.recurringAuthorizeBeforeHours * 3600000 && r) {
+      const np = authorizeVisit(db, now, v, r);
+      if (np.status === 'autorizado' && S2.captureMode === 'on_accept') settleVisit(db, now, v, 'sistema');
+    }
+    // Una retención no dura para siempre: si caduca antes de la visita, se renueva.
+    if (pay && pay.status === 'autorizado' && pay.authorizedAt && now - pay.authorizedAt > S2.maxAuthorizationDays * 86400000 && ACTIVE_VISIT.has(v.status)) {
+      voidPayment(db, now, pay, 'retención caducada'); pay.status = 'caducado';
       if (r) authorizeVisit(db, now, v, r);
     }
     if (v.status === 'confirmada' && startMs - now > 0 && startMs - now <= 30 * 3600000) {
@@ -307,13 +659,20 @@ export function tick(db, now) {
       notify(db, now, v.clientId, txt, `/visitas/${v.id}`, { group: v.requestId, dedupe: `rem:${v.id}` });
       notify(db, now, v.proUserId, txt, `/visitas/${v.id}`, { group: v.requestId, dedupe: `rem:${v.id}` });
     }
-    if (v.status === 'pendiente_cierre' && v.finishedAt && now - v.finishedAt > CONFIG.booking.closeReviewHours * 3600000 && !db.incidents.some((i) => i.visitId === v.id && i.auto)) {
-      db.incidents.push(newIncident(db, now, { reporterId: 'sistema', visitId: v.id, requestId: v.requestId, reason: 'sin_confirmacion', description: 'El cliente no ha confirmado la visita en el plazo configurado. Pasa a revisión manual.', auto: true, status: 'en_revision' }));
+    // Cobro definitivo automático unas horas después de terminar, salvo incidencia abierta.
+    if (v.status === 'pendiente_cierre' && v.finishedAt && now - v.finishedAt >= S2.captureAfterEndHours * 3600000 && !openIncidentOn(db, v.id)) {
+      const p2 = v.paymentId && db.payments.find((p) => p.id === v.paymentId);
+      if (p2 && (p2.status === 'autorizado' || p2.status === 'cobrado')) {
+        try { settleVisit(db, now, v, 'sistema'); v.status = 'completada'; v.completedAt = now; v.events.push({ type: 'completada', at: now, by: 'sistema' });
+          notify(db, now, v.proUserId, `Cobro confirmado de la visita del ${fmtDayNum(v.date).toLowerCase()} · ${fmtMoney(v.breakdown.proReceives)} pendiente del periodo de seguridad`, '/profesional/saldo', { group: v.requestId });
+        } catch {}
+      } else if (!db.incidents.some((i) => i.visitId === v.id && i.auto)) {
+        db.incidents.push(newIncident(db, now, { reporterId: 'sistema', visitId: v.id, requestId: v.requestId, proUserId: v.proUserId, reason: 'cobro_pendiente', description: 'No se ha podido cobrar la visita automáticamente (falta autenticación o el pago falló). Pasa a revisión.', auto: true, status: 'en_revision' }));
+      }
     }
   }
   for (const po of db.payouts) {
-    if (po.status === 'pendiente' && now >= po.availableAt) { po.status = 'disponible'; po.history.push({ status: 'disponible', at: now }); }
-    if (po.status === 'enviada' && now - po.sentAt > 3600000) { po.status = 'confirmada'; po.history.push({ status: 'confirmada', at: now }); }
+    if (po.status === 'pendiente' && po.availableAt && now >= po.availableAt && !openIncidentOn(db, po.visitId)) releaseEarning(db, now, po);
   }
 }
 
@@ -512,7 +871,12 @@ route('GET', '/api/me/public-data', (c) => {
 });
 
 // ── Zonas
-route('POST', '/api/search', (c) => _runSearch(c.db, c.body, c.now));
+route('POST', '/api/search', (c) => {
+  const d = localParts(c.now).date;
+  c.db.metrics = c.db.metrics || { searchesByDay: {} };
+  c.db.metrics.searchesByDay[d] = (c.db.metrics.searchesByDay[d] || 0) + 1;
+  return _runSearch(c.db, c.body, c.now);
+});
 
 // Portada: profesionales publicadas, primero las de la zona elegida y las que tienen foto.
 route('GET', '/api/featured', (c) => {
@@ -723,6 +1087,17 @@ route('POST', '/api/conversations/:id/report', (c) => {
   return { ok: true, message: 'Hemos recibido tu denuncia. Soporte la revisará.' };
 });
 // Propuesta desde el chat
+// Propuesta desde el chat. La profesional puede fijar precio por hora (o cerrado, si la
+// tarifa lo permite), suplemento y notas; el cliente recibe una tarjeta con su total.
+function proposalTerms(c, p) {
+  const b = c.body;
+  const t = {};
+  if (b.rateCents != null && b.rateCents !== '') { const rc = Math.round(Number(b.rateCents)); if (!(rc >= 500 && rc <= 10000)) fail(400, 'El precio por hora debe estar entre 5 y 100 €'); t.rateCents = rc; }
+  if (b.fixedCents != null && b.fixedCents !== '') { const fc = Math.round(Number(b.fixedCents)); if (!(fc >= 1000 && fc <= 100000)) fail(400, 'El precio cerrado debe estar entre 10 y 1.000 €'); t.fixedCents = fc; }
+  if (b.supplementCents != null && b.supplementCents !== '') { const sc = Math.round(Number(b.supplementCents)); if (!(sc >= 0 && sc <= 5000)) fail(400, 'El suplemento debe estar entre 0 y 50 €'); t.supplementCents = sc; }
+  if (b.products) t.products = String(b.products).slice(0, 60);
+  return t;
+}
 route('POST', '/api/conversations/:id/proposals', (c) => {
   const cv = convFor(c);
   const p = profileOf(c.db, cv.profileId);
@@ -731,31 +1106,77 @@ route('POST', '/api/conversations/:id/proposals', (c) => {
   if (!slots.length) fail(400, 'Indica al menos una fecha');
   const tasks = c.body.tasks?.length ? c.body.tasks : ['habitual'];
   for (const s of slots) {
-    const chk = checkSlot(c.db, p, s, { now: c.now, tasks });
+    const chk = checkSlot(c.db, p, s, { now: c.now, tasks, ignoreNotice: byPro });
     if (!chk.ok) fail(409, `${fmtSlot(s)}: ${chk.reasons.map((r) => r.text).join('. ')}`);
   }
+  const terms = byPro ? proposalTerms(c, p) : {};
   const home = c.db.homes.find((h) => h.userId === cv.clientId);
-  const r = createRequestRecord(c, { client: userOf(c.db, cv.clientId), profile: p, slots, tasks, spec: c.body.spec, priorities: c.body.priorities || [], homeId: home?.id || null, zoneId: home?.zoneId || p.areas[0], payMethodId: byPro ? null : c.db.payMethods.find((m) => m.userId === cv.clientId)?.id || null, by: byPro ? 'pro' : 'client', conv: cv, note: c.body.note || '' });
+  const r = createRequestRecord(c, { client: userOf(c.db, cv.clientId), profile: p, slots, tasks, spec: c.body.spec, priorities: c.body.priorities || [], homeId: home?.id || null, zoneId: home?.zoneId || p.areas[0], payMethodId: byPro ? null : c.db.payMethods.find((m) => m.userId === cv.clientId)?.id || null, by: byPro ? 'pro' : 'client', conv: cv, note: c.body.note || '', terms, preview: !!c.body.preview });
+  if (c.body.preview) return { preview: requestSummary(c.db, c.user, r) };
+  if (!byPro) { preauthorize(c.db, c.now, r); }
   return { request: requestSummary(c.db, c.user, r) };
 });
 
 // ── Solicitudes
-function createRequestRecord(c, { client, profile, slots, tasks, spec, priorities, homeId, zoneId, payMethodId, by, conv, details = {}, note = '' }) {
+function createRequestRecord(c, { client, profile, slots, tasks, spec, priorities, homeId, zoneId, payMethodId, by, conv, details = {}, note = '', terms = {}, promoDiscount = null, preview = false }) {
+  const t = activeTariff(c.db, c.now);
+  refreshLevel(c.db, profile, c.now);
+  const S2 = t.params.schedule;
   const r = {
     id: uid('req'), ref: ref('SOL'), clientId: client.id, profileId: profile.id, proUserId: profile.userId, kind: slots.length > 1 ? 'series' : 'single',
-    spec, tasks, priorities, details, homeId, zoneId, payMethodId, versions: [makeVersion(profile, tasks, slots, 1, by, c.now, note)], currentVersion: 1,
-    status: by === 'pro' ? 'contrapropuesta' : 'enviada', pendingWith: by === 'pro' ? 'client' : 'pro', createdAt: c.now, deliveredAt: c.now,
-    expiresAt: c.now + CONFIG.booking.requestExpiryHours * 3600000, history: [{ status: by === 'pro' ? 'contrapropuesta' : 'enviada', at: c.now, by }], conversationId: conv.id,
+    spec, tasks, priorities, details, homeId, zoneId, payMethodId, versions: [], currentVersion: 1, promoDiscount, promo: promoDiscount ? { id: promoDiscount.promoId, code: promoDiscount.code } : null,
+    tariff: snapshot(t), level: profile.level || 'bronce',
+    status: by === 'pro' ? 'contrapropuesta' : 'pendiente_pago', pendingWith: by === 'pro' ? 'client' : 'pro', createdAt: c.now, deliveredAt: null,
+    expiresAt: c.now + (by === 'pro' ? S2.proposalExpiryHours : S2.requestExpiryHours) * 3600000, history: [{ status: by === 'pro' ? 'contrapropuesta' : 'pendiente_pago', at: c.now, by }], conversationId: conv.id,
   };
+  r.versions.push(makeVersion(c.db, c.now, r, profile, tasks, slots, 1, by, note, terms));
+  r.versions[0].expiresAt = r.expiresAt;
+  if (preview) return r;
   c.db.requests.push(r);
-  const v = versionOf(r);
-  const txt = `${slots.length === 1 ? fmtSlot(slots[0]) : `${slots.length} visitas`} · ${fmtMoney(v.totalCents)}`;
-  c.db.messages.push({ id: uid('msg'), convId: conv.id, senderId: by === 'pro' ? profile.userId : client.id, kind: 'proposal', requestId: r.id, text: txt, at: c.now });
-  if (by === 'pro') notify(c.db, c.now, client.id, `${profile.firstName} te propone ${txt}`, `/solicitudes/${r.id}`, { kind: 'action', group: r.id });
-  else notify(c.db, c.now, profile.userId, `Nueva solicitud de ${client.name.split(' ')[0]} · ${zoneById(zoneId)?.name || ''} · ${txt}`, `/profesional/solicitudes/${r.id}`, { kind: 'action', group: r.id });
+  if (by === 'pro') {
+    const v = versionOf(r);
+    const txt = `${slots.length === 1 ? fmtSlot(slots[0]) : `${slots.length} visitas`} · ${fmtMoney(v.totalCents)}`;
+    c.db.messages.push({ id: uid('msg'), convId: conv.id, senderId: profile.userId, kind: 'proposal', requestId: r.id, text: txt, at: c.now });
+    notify(c.db, c.now, client.id, `${profile.firstName} te propone ${txt}`, `/solicitudes/${r.id}`, { kind: 'action', group: r.id });
+    r.deliveredAt = c.now;
+  }
   return r;
 }
+// Preautoriza la primera visita antes de enviar la solicitud a la profesional (si la fecha
+// está dentro de la validez de una retención; si no, la tarjeta queda guardada y se retiene
+// 48 h antes). Si el banco pide autenticación, la solicitud espera a que se complete.
+function preauthorize(db, now, r) {
+  const v = versionOf(r);
+  const first = v.slots[0];
+  const S2 = sched(db, r, now);
+  if (localToMs(first.date, first.start) - now > S2.maxAuthorizationDays * 86400000) {
+    r.paymentPlan = 'retener_mas_tarde';
+    deliverRequest(db, now, r);
+    return null;
+  }
+  const pay = newPayment(db, now, { r, amount: first.breakdown.total });
+  r.preauthPaymentId = pay.id;
+  authorizePayment(db, now, pay);
+  if (pay.status === 'autorizado') deliverRequest(db, now, r);
+  else if (pay.status === 'fallido') { setStatus(r, 'pago_fallido', 'sistema', now, pay.declineCode || ''); }
+  return pay;
+}
+function deliverRequest(db, now, r) {
+  if (r.deliveredAt) return;
+  const profile = profileOf(db, r.profileId);
+  const v = versionOf(r);
+  setStatus(r, 'enviada', 'client', now);
+  r.deliveredAt = now;
+  r.expiresAt = now + sched(db, r, now).requestExpiryHours * 3600000;
+  const txt = `${v.slots.length === 1 ? fmtSlot(v.slots[0]) : `${v.slots.length} visitas`} · ${fmtMoney(v.totalCents)}`;
+  db.messages.push({ id: uid('msg'), convId: r.conversationId, senderId: r.clientId, kind: 'proposal', requestId: r.id, text: txt, at: now });
+  notify(db, now, profile.userId, `Tienes una nueva solicitud de limpieza en ${zoneById(r.zoneId)?.name || 'tu zona'} · ${txt}`, `/profesional/solicitudes/${r.id}`, { kind: 'action', group: r.id });
+}
 
+function versionForRole(v, role) {
+  if (!v || role === 'pro' || role === 'support') return v;
+  return { ...v, proTotalCents: undefined, slots: v.slots.map((s) => ({ ...s, breakdown: clientView(s.breakdown) })) };
+}
 function requestSummary(db, user, r) {
   if (!r) return null;
   const p = profileOf(db, r.profileId);
@@ -763,18 +1184,72 @@ function requestSummary(db, user, r) {
   const prev = r.currentVersion > 1 ? versionOf(r, r.currentVersion - 1) : null;
   const role = roleIn(user, r) || (user.roles.includes('support') ? 'support' : null);
   const visits = db.visits.filter((x) => x.requestId === r.id).sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
+  const pre = r.preauthPaymentId ? db.payments.find((x) => x.id === r.preauthPaymentId) : null;
   return {
     id: r.id, ref: r.ref, kind: r.kind, status: r.status, pendingWith: r.pendingWith, role, createdAt: r.createdAt, expiresAt: r.expiresAt, deliveredAt: r.deliveredAt,
     profile: { id: p.id, displayName: proName(p), firstName: p.firstName, hue: p.hue, photo: p.photo || null },
     clientName: firstName(db, r.clientId), zone: zoneById(r.zoneId)?.name, tasks: r.tasks, priorities: r.priorities, details: r.details,
-    version: v, previous: prev, versions: r.versions.map((x) => ({ v: x.v, by: x.by, at: x.at, totalCents: x.totalCents, count: x.slots.length, note: x.note })), history: r.history,
-    visits: visits.map((x) => visitLite(db, x)), conversationId: r.conversationId, hasPayMethod: !!r.payMethodId, homeId: role === 'client' ? r.homeId : undefined,
+    version: versionForRole(v, role), previous: versionForRole(prev, role), versions: r.versions.map((x) => ({ v: x.v, by: x.by, at: x.at, totalCents: x.totalCents, count: x.slots.length, note: x.note })), history: r.history,
+    visits: visits.map((x) => visitLite(db, x, role)), conversationId: r.conversationId, hasPayMethod: !!r.payMethodId, homeId: role === 'client' ? r.homeId : undefined,
+    preauth: pre ? payView(pre) : null, paymentPlan: r.paymentPlan || 'retener_ahora', promo: r.promo,
+    tariff: { version: r.tariff?.version, name: r.tariff?.name, scenario: r.tariff?.scenario }, level: role === 'pro' || role === 'support' ? r.level : undefined,
+    economics: role === 'pro' || role === 'support' ? proEconomics(db, r, v) : undefined,
   };
 }
-function visitLite(db, v) {
-  const pay = v.paymentId ? db.payments.find((p) => p.id === v.paymentId) : null;
-  return { id: v.id, date: v.date, start: v.start, dur: v.dur, status: v.status, totalCents: v.breakdown.total, proCents: v.breakdown.proReceives, payment: pay ? { id: pay.id, status: pay.status, checking: pay.checking, receiptId: pay.receiptId || null } : null, pendingChange: db.changes.find((ch) => ch.visitIds.includes(v.id) && ch.status === 'pendiente')?.id || null };
+// Explicación para la profesional de cada comisión aplicada.
+function proEconomics(db, r, v) {
+  const params = r.tariff?.params;
+  const lv = params?.levels?.[r.level] || {};
+  const first = v.slots[0]?.breakdown;
+  return {
+    level: r.level, levelLabel: LEVEL_LABEL[r.level], commissionPct: lv.commissionPct, acquisitionPct: lv.acquisitionPct, acquisitionEstimated: !!v.acquisitionEstimated,
+    why: [
+      `Comisión ordinaria del ${lv.commissionPct ?? 0} % por tu nivel ${LEVEL_LABEL[r.level]}, según la tarifa v${r.tariff?.version} vigente cuando se hizo la solicitud.`,
+      v.acquisitionEstimated ? `Comisión de captación del ${lv.acquisitionPct ?? 0} %: es la primera vez que este cliente te contrata. Solo se aplica a la primera visita que se cobre; si se cancela o no se hace, pasa a la siguiente visita cobrada y nunca se cobra dos veces.` : 'Sin comisión de captación: ya has trabajado antes con este cliente a través de Chachat.',
+      params?.tax?.mode === 'added' ? `Impuestos: se añade un ${params.tax.vatPct} % sobre las comisiones de Chachat.` : params?.tax?.mode === 'included' ? `Las comisiones incluyen el ${params.tax.vatPct} % de impuestos.` : 'Tratamiento fiscal pendiente de definir: estos importes no incluyen impuestos.',
+    ],
+    firstVisit: first ? { service: first.service, commission: first.commission, acquisition: first.acquisition, commissionTax: first.commissionTax, proReceives: first.proReceives } : null,
+  };
 }
+function visitLite(db, v, role) {
+  const pay = v.paymentId ? db.payments.find((p) => p.id === v.paymentId) : null;
+  return { id: v.id, date: v.date, start: v.start, dur: v.dur, status: v.status, totalCents: v.breakdown.total, serviceCents: v.breakdown.service, proCents: role === 'client' ? undefined : v.breakdown.proReceives, payment: pay ? { id: pay.id, status: pay.status, checking: pay.checking, receiptId: pay.receiptId || null, authorizedCents: pay.authorizedCents, capturedCents: pay.capturedCents, refundedCents: pay.refundedCents } : null, pendingChange: db.changes.find((ch) => ch.visitIds.includes(v.id) && ch.status === 'pendiente')?.id || null, cancel: v.cancel || null };
+}
+
+function validateBooking(c, u, b) {
+  const p = profileOf(c.db, b.profileId) || fail(404, 'Perfil no encontrado');
+  if (p.status !== 'published') fail(409, `${p.firstName} ha pausado su perfil y no acepta nuevas reservas`);
+  if (p.userId === u.id) fail(400, 'No puedes reservarte a ti misma');
+  const tasks = b.tasks?.length ? b.tasks : ['habitual'];
+  const slots = expandSpec(b.spec);
+  if (!slots.length) fail(400, 'Elige al menos una fecha');
+  if (slots.length > CONFIG.booking.maxWeeks * 7) fail(400, 'Demasiadas fechas para una sola solicitud');
+  return { p, tasks, slots };
+}
+// Resumen económico antes de pagar: lo calcula el servidor con la tarifa vigente.
+route('POST', '/api/quote', (c) => {
+  const u = c.user;
+  const { p, tasks, slots } = validateBooking(c, u || { id: '_' }, c.body);
+  const t = activeTariff(c.db, c.now);
+  const fake = { id: '_quote', clientId: u?.id || '_anon', profileId: p.id, kind: slots.length > 1 ? 'series' : 'single', tariff: snapshot(t), level: p.level || 'bronce' };
+  const first0 = slots.map((s) => priceFor(c.db, c.now, { r: fake, profile: p, tasks, dur: s.dur, kind: fake.kind })).reduce((a, x) => a + x.service, 0);
+  fake.promoDiscount = c.body.promoCode ? promoFor(c.db, c.now, c.body.promoCode, { clientId: u?.id, serviceCents: first0 / slots.length }) : null;
+  const v = makeVersion(c.db, c.now, fake, p, tasks, slots, 1, 'client');
+  const S2 = t.params.schedule;
+  const firstMs = localToMs(slots[0].date, slots[0].start);
+  const authorizeNow = firstMs - c.now <= S2.maxAuthorizationDays * 86400000;
+  const weekly = slots.length > 1 ? sumQuotes(v.slots.filter((s) => s.date < addDays(mondayOf(slots[0].date), 7)).map((s) => s.breakdown)) : null;
+  return {
+    slots: v.slots.map((s) => ({ date: s.date, start: s.start, dur: s.dur, breakdown: clientView(s.breakdown) })), totals: clientView(sumQuotes(v.slots.map((s) => s.breakdown))),
+    perVisit: clientView(v.slots[0].breakdown), weekly: weekly ? { total: weekly.total, service: weekly.service, count: weekly.count } : null, fourWeeks: slots.length > 1 ? sumQuotes(v.slots.filter((s) => s.date < addDays(mondayOf(slots[0].date), 28)).map((s) => s.breakdown)).total : null,
+    authorize: authorizeNow ? { cents: v.slots[0].breakdown.total, when: 'ahora', text: `Al enviar la solicitud se preautorizan ${fmtMoney(v.slots[0].breakdown.total)}. No es un cobro: se anula si no te aceptan.` } : { cents: 0, when: 'despues', text: `Hoy no se retiene nada. Guardamos tu tarjeta y retendremos el importe ${S2.recurringAuthorizeBeforeHours} h antes de la visita.` },
+    captureText: S2.captureMode === 'on_accept' ? 'El cobro se confirma cuando la profesional acepta.' : `El cobro definitivo de cada visita se hace ${S2.captureAfterEndHours} h después de terminar, salvo que abras una incidencia.`,
+    recurringText: slots.length > 1 ? `Cada visita tiene su propio pago: se retiene ${S2.recurringAuthorizeBeforeHours} h antes y se cobra al terminar. Nunca cobramos varias semanas por adelantado.` : null,
+    cancellation: t.params.cancellation.tiers.map((x, i, arr) => ({ fromHours: x.fromHours, pct: x.pct, label: cancellationQuote(t.params, v.slots[0].breakdown, { hoursBefore: x.fromHours, by: 'client' }).rule })),
+    tariff: { version: t.version, name: t.name, scenario: t.scenario }, promo: fake.promoDiscount ? { code: fake.promoDiscount.code, cents: fake.promoDiscount.cents } : null,
+    feeExplain: t.params.clientFee.pct ? `Gastos de gestión de Chachat: ${String(t.params.clientFee.pct).replace('.', ',')} % del servicio. Cubren la gestión del pago, la atención en incidencias y las garantías de la reserva dentro de Chachat.` : 'Ahora mismo Chachat no cobra gastos de gestión.',
+  };
+});
 
 route('POST', '/api/requests', (c) => {
   const u = needUser(c);
@@ -784,31 +1259,36 @@ route('POST', '/api/requests', (c) => {
     const prev = c.db.requests.find((r) => r.id === c.db.idempotency[key]);
     if (prev) return { request: requestSummary(c.db, u, prev), duplicate: true };
   }
-  const p = profileOf(c.db, b.profileId) || fail(404, 'Perfil no encontrado');
-  if (p.status !== 'published') fail(409, `${p.firstName} ha pausado su perfil y no acepta nuevas reservas`);
-  if (p.userId === u.id) fail(400, 'No puedes reservarte a ti misma');
-  const tasks = b.tasks?.length ? b.tasks : ['habitual'];
-  const slots = expandSpec(b.spec);
-  if (!slots.length) fail(400, 'Elige al menos una fecha');
-  if (slots.length > CONFIG.booking.maxWeeks * 7) fail(400, 'Demasiadas fechas para una sola solicitud');
+  const { p, tasks, slots } = validateBooking(c, u, b);
   const home = c.db.homes.find((h) => h.id === b.homeId && h.userId === u.id);
   if (!home) fail(400, 'Indica dónde será la visita', { step: 'hogar' });
   const cov = coversZone(p, home.zoneId, p.radiusKm || 2);
   if (!cov.ok) fail(409, `${p.firstName} no trabaja en ${zoneById(home.zoneId)?.name}`, { step: 'hogar' });
   const pm = c.db.payMethods.find((m) => m.id === b.payMethodId && m.userId === u.id);
-  if (!pm) fail(400, 'Guarda un método de prueba antes de enviar la solicitud', { step: 'pago' });
+  if (!pm) fail(400, 'Añade un método de pago antes de enviar la solicitud', { step: 'pago' });
   const per = slots.map((s) => ({ ...s, check: checkSlot(c.db, p, s, { now: c.now, tasks }) }));
   const bad = per.filter((x) => !x.check.ok);
   if (bad.length) fail(409, bad.length === 1 ? `Ha cambiado una fecha: ${fmtSlot(bad[0])}. ${bad[0].check.reasons.map((r) => r.text).join('. ')}` : `Han cambiado ${bad.length} fechas`, { conflicts: bad.map((x) => ({ date: x.date, start: x.start, dur: x.dur, reasons: x.check.reasons.map((r) => r.text) })) });
+  // El cliente confirma el total que ha visto; si el servidor calcula otro, se le avisa.
   const conv = ensureConversation(c.db, c.now, u.id, p);
-  const r = createRequestRecord(c, { client: u, profile: p, slots, tasks, spec: b.spec, priorities: b.priorities || [], homeId: home.id, zoneId: home.zoneId, payMethodId: pm.id, by: 'client', conv, details: b.details || {}, note: b.note || '' });
+  const serviceGuess = priceSlot(p, tasks, slots[0].dur).service;
+  const promoDiscount = b.promoCode ? promoFor(c.db, c.now, b.promoCode, { clientId: u.id, serviceCents: serviceGuess }) : null;
+  const r = createRequestRecord(c, { client: u, profile: p, slots, tasks, spec: b.spec, priorities: b.priorities || [], homeId: home.id, zoneId: home.zoneId, payMethodId: pm.id, by: 'client', conv, details: b.details || {}, note: b.note || '', promoDiscount });
+  if (b.expectedTotal != null && Number(b.expectedTotal) !== versionOf(r).totalCents) {
+    c.db.requests = c.db.requests.filter((x) => x.id !== r.id);
+    fail(409, `El importe ha cambiado a ${fmtMoney(versionOf(r).totalCents)}. Revísalo antes de continuar.`, { code: 'price_changed', totalCents: versionOf(r).totalCents });
+  }
   if (key) c.db.idempotency[key] = r.id;
+  const pay = preauthorize(c.db, c.now, r);
+  if (pay && pay.status === 'fallido') return { request: requestSummary(c.db, u, r), paymentFailed: true, message: pay.declineCode === 'insufficient_funds' ? 'Tu banco ha rechazado la preautorización por fondos insuficientes. No se ha cobrado nada. Prueba con otra tarjeta.' : 'Tu banco ha rechazado la preautorización. No se ha cobrado nada. Prueba con otra tarjeta.' };
+  if (pay && pay.status === 'requiere_accion') return { request: requestSummary(c.db, u, r), needsAction: true, message: 'Tu banco pide que confirmes la operación. La solicitud se enviará en cuanto la confirmes.' };
   return { request: requestSummary(c.db, u, r) };
 });
 route('GET', '/api/requests/:id', (c) => {
   const u = needUser(c);
   const r = c.db.requests.find((x) => x.id === c.params.id) || fail(404, 'Solicitud no encontrada');
   if (!canSeeRequest(c.db, u, r)) fail(403, 'No tienes acceso a esta reserva');
+  if (roleIn(u, r) === 'pro' && ['pendiente_pago', 'pago_fallido'].includes(r.status)) fail(404, 'Solicitud no encontrada');
   const s = requestSummary(c.db, u, r);
   const p = profileOf(c.db, r.profileId);
   const v = versionOf(r);
@@ -820,15 +1300,23 @@ route('GET', '/api/requests/:id', (c) => {
   const reviewed = reviewKey ? c.db.reviews.find((x) => x.unitKey === reviewKey) : null;
   const captured = payments.some((x) => x.status === 'cobrado' || x.status.startsWith('reembolsado'));
   const alternatives = r.status === 'caducada' || r.status === 'rechazada' ? runSearch(c.db, { zoneId: r.zoneId, tasks: r.tasks, spec: r.spec }, c.now).exact.filter((x) => x.id !== r.profileId).slice(0, 3) : [];
+  const S2 = sched(c.db, r, c.now);
+  const upcoming = c.db.visits.filter((x) => x.requestId === r.id && ACTIVE_VISIT.has(x.status)).sort((a, b) => localToMs(a.date, a.start) - localToMs(b.date, b.start));
+  const nextUnpaid = upcoming.find((x) => !x.paymentId || ['pendiente', 'anulado'].includes(c.db.payments.find((pp) => pp.id === x.paymentId)?.status));
   return {
     request: s, conflicts: s.role === 'pro' ? conflicts.map((x) => ({ date: x.date, start: x.start, dur: x.dur, ok: x.ok, reasons: x.reasons.map((y) => y.text) })) : undefined,
     home: r.homeId ? homeView(c.db, u, r.homeId, c.now) : null, payments: payments.map(payView), changes, alternatives,
     review: { eligible: !!reviewKey && !reviewed && s.role === 'client' && (r.kind === 'series' || captured), done: !!reviewed, reviewId: reviewed?.id, rule: 'Una opinión por visita puntual y una por bloque recurrente con al menos una visita completada.' },
     profile: publicProfile(c.db, p), payMethod: s.role === 'client' ? c.db.payMethods.find((m) => m.id === r.payMethodId) || null : undefined,
+    billing: {
+      perVisitCents: v.slots[0]?.breakdown.total, count: upcoming.length, upcomingCents: upcoming.reduce((a, x) => a + x.breakdown.total, 0),
+      nextCharge: nextUnpaid ? { date: nextUnpaid.date, start: nextUnpaid.start, cents: nextUnpaid.breakdown.total, authorizeAt: localToMs(nextUnpaid.date, nextUnpaid.start) - S2.recurringAuthorizeBeforeHours * 3600000 } : null,
+      paidCents: payments.reduce((a, x) => a + x.capturedCents - x.refundedCents, 0), rules: { authorizeBeforeHours: S2.recurringAuthorizeBeforeHours, captureAfterEndHours: S2.captureAfterEndHours, captureMode: S2.captureMode, holdHours: S2.holdHours },
+    },
   };
 });
 function payView(p) {
-  return { id: p.id, ref: p.ref, visitId: p.visitId, status: p.status, checking: !!p.checking, amountCents: p.amountCents, authorizedCents: p.authorizedCents, capturedCents: p.capturedCents, refundedCents: p.refundedCents, pendingCents: Math.max(0, p.amountCents - p.capturedCents), methodMasked: p.methodMasked, receiptId: p.receiptId || null, events: p.events };
+  return { id: p.id, ref: p.ref, kind: p.kind || 'visita', visitId: p.visitId, status: p.status, checking: !!p.checking, amountCents: p.amountCents, authorizedCents: p.authorizedCents, capturedCents: p.capturedCents, refundedCents: p.refundedCents, pendingCents: Math.max(0, p.amountCents - p.capturedCents), methodMasked: p.methodMasked, receiptId: p.receiptId || null, events: p.events, declineCode: p.declineCode || null, provider: p.provider || 'simulado', disputed: !!p.disputed };
 }
 const reqFor = (c) => {
   const u = needUser(c);
@@ -843,14 +1331,19 @@ route('POST', '/api/requests/:id/accept', (c) => {
   if (!['enviada', 'contrapropuesta'].includes(r.status)) fail(409, `Esta solicitud está ${r.status.replace('_', ' ')}`);
   if (r.pendingWith !== role) fail(409, role === 'pro' ? 'Estás esperando la respuesta del cliente' : 'Estás esperando la respuesta del profesional');
   if (c.body.version && Number(c.body.version) !== r.currentVersion) fail(409, 'La propuesta ha cambiado. Revisa la nueva versión antes de aceptar.', { code: 'version' });
+  const v = versionOf(r);
+  if (v.expiresAt && c.now > v.expiresAt) fail(409, 'Esta propuesta ha caducado. Pide una nueva por el chat.', { code: 'expired' });
   if (role === 'client') {
     if (c.body.homeId) { const h = c.db.homes.find((x) => x.id === c.body.homeId && x.userId === c.user.id); if (h) { r.homeId = h.id; r.zoneId = h.zoneId; } }
     if (c.body.payMethodId) { const pm = c.db.payMethods.find((x) => x.id === c.body.payMethodId && x.userId === c.user.id); if (pm) r.payMethodId = pm.id; }
     if (!r.homeId) fail(400, 'Falta indicar dónde será la visita', { step: 'hogar' });
-    if (!r.payMethodId) fail(400, 'Falta un método de pago de prueba', { step: 'pago' });
+    if (!r.payMethodId) fail(400, 'Falta un método de pago', { step: 'pago' });
+    if (c.body.expectedTotal != null && Number(c.body.expectedTotal) !== v.totalCents) fail(409, `El importe ha cambiado a ${fmtMoney(v.totalCents)}. Revísalo antes de aceptar.`, { code: 'price_changed' });
   }
   const p = profileOf(c.db, r.profileId);
-  const v = versionOf(r);
+  // No se aceptan reservas cuyo dinero luego no se pueda entregar a la profesional.
+  const acct = payoutAccountOf(c.db, r.proUserId);
+  if (!acct || acct.status !== 'verificada') fail(409, role === 'pro' ? 'Antes de aceptar reservas, configura tu cuenta de cobro para poder recibir el dinero.' : `${p.firstName} todavía no puede recibir pagos. Te avisaremos cuando pueda.`, { code: 'payout_account', link: '/profesional/cobros' });
   // Validación atómica de todas las fechas: o todas o ninguna.
   const per = v.slots.map((s) => ({ ...s, check: checkSlot(c.db, p, s, { now: c.now, tasks: r.tasks, ignoreNotice: true }) }));
   const bad = per.filter((x) => !x.check.ok);
@@ -860,11 +1353,21 @@ route('POST', '/api/requests/:id/accept', (c) => {
   setStatus(r, 'aceptada', role, c.now);
   r.acceptedAt = c.now;
   r.pendingWith = null;
-  authorizeVisit(c.db, c.now, created[0], r);
-  for (const vis of created.slice(1)) if (localToMs(vis.date, vis.start) - c.now <= CONFIG.booking.authorizeBeforeHours * 3600000) authorizeVisit(c.db, c.now, vis, r);
+  const S2 = sched(c.db, r, c.now);
+  // La preautorización hecha al solicitar pasa a la primera visita si el importe coincide.
+  const pre = r.preauthPaymentId && c.db.payments.find((x) => x.id === r.preauthPaymentId);
+  if (pre && pre.status === 'autorizado' && pre.amountCents === created[0].breakdown.total) { pre.visitId = created[0].id; created[0].paymentId = pre.id; }
+  else if (pre) voidPayment(c.db, c.now, pre, 'importe distinto tras la propuesta aceptada');
+  for (const vis of created) {
+    const within = localToMs(vis.date, vis.start) - c.now <= (vis === created[0] ? S2.maxAuthorizationDays * 24 : S2.recurringAuthorizeBeforeHours) * 3600000;
+    if (within) {
+      const pay = authorizeVisit(c.db, c.now, vis, r);
+      if (pay.status === 'autorizado' && S2.captureMode === 'on_accept') settleVisit(c.db, c.now, vis, 'sistema');
+    }
+  }
   const txt = `${created.length === 1 ? fmtSlot(created[0]) : `${created.length} visitas`} · ${fmtMoney(v.totalCents)}`;
   sysMessage(c.db, c.now, r.conversationId, `Reserva confirmada: ${txt}`);
-  notify(c.db, c.now, r.clientId, `${p.firstName} ha aceptado: ${txt}`, `/reservas/${r.id}`, { group: r.id });
+  notify(c.db, c.now, r.clientId, `${p.firstName} ha aceptado: tu limpieza está confirmada · ${txt}`, `/reservas/${r.id}`, { group: r.id });
   notify(c.db, c.now, r.proUserId, `Reserva confirmada con ${firstName(c.db, r.clientId)}: ${txt}`, `/profesional/solicitudes/${r.id}`, { group: r.id });
   return { request: requestSummary(c.db, c.user, r) };
 });
@@ -880,11 +1383,13 @@ route('POST', '/api/requests/:id/counter', (c) => {
     const chk = checkSlot(c.db, p, s, { now: c.now, tasks: r.tasks, ignoreNotice: true });
     if (!chk.ok) fail(409, `${fmtSlot(s)}: ${chk.reasons.map((x) => x.text).join('. ')}`);
   }
-  const nv = makeVersion(p, r.tasks, slots, r.currentVersion + 1, role, c.now, String(c.body.note || '').slice(0, 300));
+  const terms = role === 'pro' ? { ...versionOf(r).terms, ...proposalTerms(c, p) } : versionOf(r).terms;
+  const nv = makeVersion(c.db, c.now, r, p, r.tasks, slots, r.currentVersion + 1, role, String(c.body.note || '').slice(0, 300), terms);
   r.versions.push(nv);
   r.currentVersion = nv.v;
   r.pendingWith = role === 'pro' ? 'client' : 'pro';
-  r.expiresAt = c.now + CONFIG.booking.requestExpiryHours * 3600000;
+  r.expiresAt = c.now + (role === 'pro' ? sched(c.db, r, c.now).proposalExpiryHours : sched(c.db, r, c.now).requestExpiryHours) * 3600000;
+  nv.expiresAt = r.expiresAt;
   setStatus(r, 'contrapropuesta', role, c.now, nv.note);
   const prev = versionOf(r, nv.v - 1);
   const changed = nv.slots.filter((s) => !prev.slots.some((o) => o.date === s.date && o.start === s.start && o.dur === s.dur));
@@ -901,49 +1406,94 @@ route('POST', '/api/requests/:id/reject', (c) => {
   if (!['enviada', 'contrapropuesta'].includes(r.status)) fail(409, 'Esta solicitud ya no está pendiente');
   setStatus(r, 'rechazada', role, c.now, String(c.body.reason || ''));
   r.pendingWith = null;
+  voidPayment(c.db, c.now, c.db.payments.find((p) => p.id === r.preauthPaymentId), 'solicitud rechazada');
   sysMessage(c.db, c.now, r.conversationId, 'Propuesta rechazada');
-  notify(c.db, c.now, role === 'pro' ? r.clientId : r.proUserId, role === 'pro' ? `${profileOf(c.db, r.profileId).firstName} no puede aceptar tu solicitud` : `${firstName(c.db, r.clientId)} ha rechazado la propuesta`, role === 'pro' ? `/solicitudes/${r.id}` : `/profesional/solicitudes/${r.id}`, { group: r.id });
+  notify(c.db, c.now, role === 'pro' ? r.clientId : r.proUserId, role === 'pro' ? `${profileOf(c.db, r.profileId).firstName} no puede aceptar tu solicitud. Hemos anulado la preautorización: no se ha cobrado nada.` : `${firstName(c.db, r.clientId)} ha rechazado la propuesta`, role === 'pro' ? `/solicitudes/${r.id}` : `/profesional/solicitudes/${r.id}`, { group: r.id });
   return { request: requestSummary(c.db, c.user, r) };
 });
 route('POST', '/api/requests/:id/withdraw', (c) => {
   const r = reqFor(c);
   if (roleIn(c.user, r) !== 'client') fail(403, 'Solo quien envía la solicitud puede retirarla');
-  if (!['enviada', 'contrapropuesta'].includes(r.status)) fail(409, 'Esta solicitud ya no está pendiente');
+  if (!['enviada', 'contrapropuesta', 'pendiente_pago', 'pago_fallido'].includes(r.status)) fail(409, 'Esta solicitud ya no está pendiente');
+  const wasDelivered = !!r.deliveredAt;
   setStatus(r, 'retirada', 'client', c.now);
   r.pendingWith = null;
-  notify(c.db, c.now, r.proUserId, `${firstName(c.db, r.clientId)} ha retirado su solicitud`, `/profesional/solicitudes/${r.id}`, { group: r.id });
+  voidPayment(c.db, c.now, c.db.payments.find((p) => p.id === r.preauthPaymentId), 'solicitud retirada');
+  if (wasDelivered) notify(c.db, c.now, r.proUserId, `${firstName(c.db, r.clientId)} ha retirado su solicitud`, `/profesional/solicitudes/${r.id}`, { group: r.id });
   return { request: requestSummary(c.db, c.user, r) };
 });
-// Cancelar o pausar fechas concretas de una reserva confirmada
+// Reintento de la preautorización de una solicitud con otro método (fondos insuficientes, etc.).
+route('POST', '/api/requests/:id/payment', (c) => {
+  const r = reqFor(c);
+  if (roleIn(c.user, r) !== 'client') fail(403, 'Solo el cliente gestiona el pago');
+  if (!['pago_fallido', 'pendiente_pago'].includes(r.status)) fail(409, 'Esta solicitud no tiene un pago pendiente');
+  const pm = c.db.payMethods.find((m) => m.id === c.body.payMethodId && m.userId === c.user.id) || fail(400, 'Elige un método de pago');
+  r.payMethodId = pm.id;
+  const old = c.db.payments.find((p) => p.id === r.preauthPaymentId);
+  if (old && old.status === 'requiere_accion' && old.methodId === pm.id && c.body.complete) {
+    applyIntent(old, prov(c.db).confirmAction(c.now, old.providerRef), c.now);
+    if (old.status === 'autorizado') deliverRequest(c.db, c.now, r);
+    return { request: requestSummary(c.db, c.user, r), payment: payView(old) };
+  }
+  if (old) voidPayment(c.db, c.now, old, 'cambio de método');
+  if (r.status === 'pago_fallido') setStatus(r, 'pendiente_pago', 'client', c.now);
+  const pay = preauthorize(c.db, c.now, r);
+  return { request: requestSummary(c.db, c.user, r), payment: pay ? payView(pay) : null, paymentFailed: pay?.status === 'fallido', needsAction: pay?.status === 'requiere_accion' };
+});
+
+// Cancelar fechas concretas de una reserva confirmada. Antes de confirmar se muestra el
+// desglose exacto: qué se retuvo, qué se cobra, qué recibe la profesional y qué recuperas.
+function cancelPreview(c, r, role, vis, { justified = false, noShow = false } = {}) {
+  const params = reqParams(c.db, r, c.now);
+  return vis.map((v) => {
+    const hours = (localToMs(v.date, v.start) - c.now) / 3600000;
+    const pay = v.paymentId ? c.db.payments.find((p) => p.id === v.paymentId) : null;
+    const cq = cancellationQuote(params, v.breakdown, { hoursBefore: hours, by: role, accepted: true, justified: false, noShow });
+    const held = pay && pay.status === 'autorizado' ? pay.authorizedCents : 0;
+    const charged = pay && pay.status === 'cobrado' ? pay.capturedCents - pay.refundedCents : 0;
+    return {
+      visitId: v.id, date: v.date, start: v.start, dur: v.dur, hoursBefore: Math.round(hours * 10) / 10, totalCents: v.breakdown.total, serviceCents: v.breakdown.service,
+      heldCents: held, chargedCents: charged, feeCents: cq.feeCents, chargeCents: cq.chargeCents, proCompensationCents: cq.proCompensationCents, refundCents: charged ? charged - cq.chargeCents : 0,
+      releaseCents: held ? held - cq.chargeCents : 0, rule: cq.rule, pct: cq.pct, method: pay?.methodMasked || null, justifiedReview: justified,
+      returnText: held ? (cq.chargeCents ? `Se cobran ${fmtMoney(cq.chargeCents)} de la retención y se libera el resto (${fmtMoney(held - cq.chargeCents)}).` : `Se anula la retención de ${fmtMoney(held)}. Tu banco la libera, normalmente en pocos días.`) : charged ? `Te devolvemos ${fmtMoney(charged - cq.chargeCents)} a ${pay.methodMasked}. Suele tardar de 3 a 8 días hábiles según tu banco.` : cq.chargeCents ? `Se cobrarán ${fmtMoney(cq.chargeCents)} con tu método guardado.` : 'Todavía no se había retenido nada: no hay ningún movimiento.',
+    };
+  });
+}
 route('POST', '/api/requests/:id/cancel-dates', (c) => {
   const r = reqFor(c);
   const role = roleIn(c.user, r);
   const ids = c.body.visitIds || [];
   const vis = c.db.visits.filter((v) => v.requestId === r.id && ids.includes(v.id) && v.status === 'confirmada');
   if (!vis.length) fail(400, 'Elige al menos una visita confirmada');
-  const lines = vis.map((v) => {
-    const hours = (localToMs(v.date, v.start) - c.now) / 3600000;
-    const late = role === 'client' && hours < CONFIG.cancellation.freeUntilHours;
-    const fee = late ? Math.round((v.breakdown.total * CONFIG.cancellation.lateFeePct) / 100) : 0;
-    return { visitId: v.id, date: v.date, start: v.start, dur: v.dur, totalCents: v.breakdown.total, feeCents: fee, refundCents: 0 };
-  });
+  const justified = !!c.body.justifiedReview && role === 'client';
+  const lines = cancelPreview(c, r, role, vis, { justified });
   const remaining = c.db.visits.filter((v) => v.requestId === r.id && v.status === 'confirmada' && !ids.includes(v.id));
-  const preview = { lines, feeCents: lines.reduce((a, l) => a + l.feeCents, 0), remainingCount: remaining.length, remainingCents: remaining.reduce((a, v) => a + v.breakdown.total, 0) };
+  const preview = { lines, feeCents: lines.reduce((a, l) => a + l.chargeCents, 0), compensationCents: lines.reduce((a, l) => a + l.proCompensationCents, 0), refundCents: lines.reduce((a, l) => a + l.refundCents + l.releaseCents, 0), remainingCount: remaining.length, remainingCents: remaining.reduce((a, v) => a + v.breakdown.total, 0), justified };
   if (c.body.preview) return { preview };
+  if (c.body.expectedFee != null && Number(c.body.expectedFee) !== preview.feeCents) fail(409, `El coste de cancelación ha cambiado a ${fmtMoney(preview.feeCents)}. Revísalo antes de confirmar.`, { preview });
+  const params = reqParams(c.db, r, c.now);
   for (const v of vis) {
     const l = lines.find((x) => x.visitId === v.id);
     v.status = 'cancelada';
-    v.cancel = { by: role, at: c.now, reason: c.body.reason || (c.body.pause ? 'pausa' : 'cancelación'), feeCents: l.feeCents };
+    v.cancel = { by: role, at: c.now, reason: c.body.reason || (c.body.pause ? 'pausa' : 'cancelación'), feeCents: l.chargeCents, rule: l.rule, justifiedReview: justified };
     v.events.push({ type: 'cancelada', at: c.now, by: role, note: v.cancel.reason });
-    const pay = v.paymentId && c.db.payments.find((p) => p.id === v.paymentId);
-    if (pay && pay.status === 'autorizado') {
-      if (l.feeCents) { pay.capturedCents = l.feeCents; pay.status = 'cobrado'; pay.events.push({ type: 'cobro_cancelacion', at: c.now, amount: l.feeCents }); }
-      else { pay.status = 'anulado'; pay.events.push({ type: 'anulado', at: c.now }); }
+    let pay = v.paymentId && c.db.payments.find((p) => p.id === v.paymentId);
+    if (!pay && l.chargeCents) pay = newPayment(c.db, c.now, { r, visit: v, amount: l.chargeCents, kind: 'cancelacion' });
+    if (pay) {
+      const cq = cancellationQuote(params, v.breakdown, { hoursBefore: l.hoursBefore, by: role });
+      chargeCancellation(c.db, c.now, v, pay, cq);
+      if (justified && l.chargeCents) {
+        // Revisión solicitada: la compensación queda retenida hasta que soporte decida.
+        const inc = newIncident(c.db, c.now, { reporterId: c.user.id, visitId: v.id, requestId: r.id, proUserId: r.proUserId, reason: 'cancelacion_justificada', description: String(c.body.justification || 'Solicito revisar el coste de cancelación por causa justificada').slice(0, 2000), status: 'en_revision', amountCents: l.chargeCents });
+        c.db.incidents.push(inc);
+        holdForIncident(c.db, c.now, v);
+        v.cancel.incidentId = inc.id;
+      }
     }
   }
   const other = role === 'client' ? r.proUserId : r.clientId;
   const desc = vis.length === 1 ? `la visita del ${fmtDayNum(vis[0].date).toLowerCase()}` : `${vis.length} visitas`;
-  notify(c.db, c.now, other, `${role === 'client' ? firstName(c.db, r.clientId) : profileOf(c.db, r.profileId).firstName} ha cancelado ${desc}`, role === 'client' ? `/profesional/solicitudes/${r.id}` : `/reservas/${r.id}`, { kind: role === 'pro' ? 'action' : 'info', group: r.id });
+  notify(c.db, c.now, other, `${role === 'client' ? firstName(c.db, r.clientId) : profileOf(c.db, r.profileId).firstName} ha cancelado ${desc}${role === 'client' && preview.compensationCents ? ` · recibirás ${fmtMoney(preview.compensationCents)} de compensación` : ''}${role === 'pro' ? '. Recuperas el importe íntegro.' : ''}`, role === 'client' ? `/profesional/solicitudes/${r.id}` : `/reservas/${r.id}`, { kind: role === 'pro' ? 'action' : 'info', group: r.id });
   sysMessage(c.db, c.now, r.conversationId, `Cancelada ${desc}`);
   return { preview, request: requestSummary(c.db, c.user, r), replacement: role === 'pro' ? { zoneId: r.zoneId, tasks: r.tasks, slots: vis.map((v) => ({ date: v.date, start: v.start, dur: v.dur })) } : null };
 });
@@ -958,7 +1508,7 @@ route('GET', '/api/bookings', (c) => {
     const payIssue = s.visits.some((v) => v.payment && ['requiere_accion', 'fallido'].includes(v.payment.status));
     const toClose = s.visits.some((v) => v.status === 'pendiente_cierre');
     let tab = 'historial';
-    if (['enviada', 'contrapropuesta'].includes(r.status) || payIssue || toClose) tab = 'pendientes';
+    if (['enviada', 'contrapropuesta', 'pendiente_pago', 'pago_fallido'].includes(r.status) || payIssue || toClose) tab = 'pendientes';
     else if (r.status === 'aceptada' && next) tab = 'proximas';
     return { ...s, next, tab, payIssue, toClose, receipts: s.visits.filter((v) => v.payment?.receiptId).map((v) => v.payment.receiptId) };
   });
@@ -997,10 +1547,11 @@ route('GET', '/api/visits/:id', (c) => {
   const role = v.clientId === u.id ? 'client' : v.proUserId === u.id ? 'pro' : 'support';
   const pay = v.paymentId ? c.db.payments.find((x) => x.id === v.paymentId) : null;
   const ext = canExtend(c.db, v, 30);
+  const extQ = priceFor(c.db, c.now, { r, profile: p, tasks: r.tasks, dur: v.dur + 30, overrides: { rateCents: v.breakdown.rateCents, supplementCents: v.breakdown.supplement } });
   return {
-    visit: { ...v, historical: undefined }, role, request: requestSummary(c.db, u, r), profile: publicProfile(c.db, p), clientName: firstName(c.db, v.clientId),
+    visit: { ...v, historical: undefined, breakdown: role === 'client' ? clientView(v.breakdown) : v.breakdown }, role, request: requestSummary(c.db, u, r), profile: publicProfile(c.db, p), clientName: firstName(c.db, v.clientId),
     home: v.homeId ? homeView(c.db, u, v.homeId, c.now) : null, payment: pay ? payView(pay) : null,
-    extendCheck: { ...ext, minutes: 30, priceDelta: visitBreakdown({ rateCents: v.breakdown.rateCents, durMin: 30 }).base },
+    extendCheck: { ...ext, minutes: 30, priceDelta: requote(reqParams(c.db, r, c.now), v.breakdown, { durMin: v.dur + 30 }).total - v.breakdown.total },
     change: c.db.changes.find((ch) => ch.visitIds.includes(v.id) && ch.status === 'pendiente') || null,
     incidents: c.db.incidents.filter((i) => i.visitId === v.id && (i.reporterId === u.id || role === 'support')).map((i) => ({ id: i.id, ref: i.ref, status: i.status, reason: i.reason })),
     startMs: localToMs(v.date, v.start), endMs: localToMs(v.date, v.start + v.dur),
@@ -1010,7 +1561,7 @@ route('POST', '/api/visits/:id/event', (c) => {
   const v = visitFor(c);
   const role = v.clientId === c.user.id ? 'client' : 'pro';
   const type = c.body.type;
-  const proTypes = ['de_camino', 'he_llegado', 'empezar', 'terminar', 'no_consigo_entrar', 'retraso'];
+  const proTypes = ['de_camino', 'he_llegado', 'empezar', 'terminar', 'no_consigo_entrar', 'retraso', 'cliente_ausente'];
   const clientTypes = ['retraso', 'no_consigo_entrar', 'aviso'];
   if (!(role === 'pro' ? proTypes : clientTypes).includes(type)) fail(400, 'Acción no disponible');
   const startMs = localToMs(v.date, v.start);
@@ -1019,6 +1570,14 @@ route('POST', '/api/visits/:id/event', (c) => {
     if (c.now < startMs - 3 * 3600000) fail(409, 'Podrás usar esta acción el mismo día de la visita');
   }
   if (type === 'empezar') { v.status = 'en_curso'; v.startedAt = c.now; }
+  if (type === 'cliente_ausente') {
+    // Ausencia del cliente: no se cobra nada automáticamente; soporte revisa las pruebas.
+    if (v.status !== 'confirmada') fail(409, 'Solo se puede comunicar con una visita confirmada que no ha empezado');
+    if (c.now < startMs + 30 * 60000) fail(409, 'Espera al menos 30 minutos desde la hora de inicio y escribe al cliente por el chat antes de comunicar la ausencia');
+    v.status = 'incidencia';
+    const inc = newIncident(c.db, c.now, { reporterId: c.user.id, visitId: v.id, requestId: v.requestId, proUserId: v.proUserId, reason: 'cliente_ausente', description: String(c.body.note || 'He llegado y no había nadie en el domicilio').slice(0, 2000), status: 'en_revision' });
+    c.db.incidents.push(inc);
+  }
   if (type === 'terminar') {
     if (v.status !== 'en_curso') fail(409, 'Primero empieza la visita');
     v.status = 'pendiente_cierre'; v.finishedAt = c.now; v.tasksDone = c.body.tasksDone || []; v.tasksPending = c.body.tasksPending || [];
@@ -1029,14 +1588,16 @@ route('POST', '/api/visits/:id/event', (c) => {
       const real = Math.max(Math.ceil(worked / 30) * 30, p.minDurationMin || 60);
       if (real < v.dur) {
         v.bookedDur = v.bookedDur || v.dur; v.dur = real;
-        v.breakdown = visitBreakdown({ rateCents: v.breakdown.rateCents, durMin: real, supplementCents: v.breakdown.supplement, discountCents: v.breakdown.discount, feeCents: v.breakdown.fee });
+        v.breakdown = requote(reqParams(c.db, c.db.requests.find((x) => x.id === v.requestId), c.now), v.breakdown, { durMin: real });
         v.events.push({ type: 'tiempo_real', at: c.now, by: 'pro', note: `${durLabel(real)} en lugar de ${durLabel(v.bookedDur)}` });
       }
     }
     for (const e of v.extensions) if (e.status === 'pendiente') e.status = 'caducada';
+    const hold = sched(c.db, c.db.requests.find((x) => x.id === v.requestId), c.now).holdHours * 3600000;
+    for (const po of c.db.payouts.filter((x) => x.visitId === v.id && !x.availableAt)) po.availableAt = c.now + hold;
     notify(c.db, c.now, v.clientId, `¿Todo bien con la visita? Confirma y paga ${fmtMoney(v.breakdown.total)}`, `/visitas/${v.id}/cierre`, { kind: 'action', group: v.requestId });
   }
-  const labels = { de_camino: 'va de camino', he_llegado: 'ha llegado', empezar: 'ha empezado la visita', terminar: 'ha terminado la visita', no_consigo_entrar: 'no consigue entrar', retraso: 'avisa de un retraso', aviso: 'ha dejado un aviso' };
+  const labels = { cliente_ausente: 'dice que no había nadie en casa. Soporte revisará lo ocurrido', de_camino: 'va de camino', he_llegado: 'ha llegado', empezar: 'ha empezado la visita', terminar: 'ha terminado la visita', no_consigo_entrar: 'no consigue entrar', retraso: 'avisa de un retraso', aviso: 'ha dejado un aviso' };
   v.events.push({ type, at: c.now, by: role, note: String(c.body.note || '').slice(0, 300) });
   const other = role === 'pro' ? v.clientId : v.proUserId;
   const who = role === 'pro' ? profileOf(c.db, v.profileId).firstName : firstName(c.db, v.clientId);
@@ -1051,8 +1612,10 @@ route('POST', '/api/visits/:id/extension', (c) => {
   const minutes = Number(c.body.minutes) || 30;
   const fit = canExtend(c.db, v, minutes);
   if (!fit.ok) fail(409, fit.reason);
-  const priceDelta = visitBreakdown({ rateCents: v.breakdown.rateCents, durMin: minutes }).base;
-  const e = { id: uid('ext'), minutes, priceDelta, newEnd: v.start + v.dur + minutes, newTotal: v.breakdown.total + priceDelta, previousTotal: v.breakdown.total, status: 'pendiente', at: c.now, expiresAt: c.now + CONFIG.booking.extensionExpiryMin * 60000 };
+  const params = reqParams(c.db, c.db.requests.find((x) => x.id === v.requestId), c.now);
+  const nb = requote(params, v.breakdown, { durMin: v.dur + minutes });
+  const priceDelta = nb.total - v.breakdown.total;
+  const e = { id: uid('ext'), minutes, priceDelta, serviceDelta: nb.service - v.breakdown.service, feeDelta: nb.fee - v.breakdown.fee, proDelta: nb.proReceives - v.breakdown.proReceives, newEnd: v.start + v.dur + minutes, newTotal: nb.total, previousTotal: v.breakdown.total, reason: String(c.body.reason || '').slice(0, 200), status: 'pendiente', at: c.now, expiresAt: c.now + CONFIG.booking.extensionExpiryMin * 60000 };
   v.extensions.push(e);
   v.events.push({ type: 'ampliacion_propuesta', at: c.now, by: 'pro', note: `+${minutes} min · ${fmtMoney(priceDelta)}` });
   notify(c.db, c.now, v.clientId, `${profileOf(c.db, v.profileId).firstName} propone añadir ${minutes} min · ${fmtMoney(priceDelta)}`, `/visitas/${v.id}`, { kind: 'action', group: v.requestId });
@@ -1067,10 +1630,15 @@ route('POST', '/api/visits/:id/extension/respond', (c) => {
     if (!fit.ok) { e.status = 'no_cabe'; fail(409, fit.reason); }
     if (c.body.expectedTotal && Number(c.body.expectedTotal) !== e.newTotal) fail(409, 'El importe ha cambiado. Revísalo de nuevo.');
     e.status = 'aceptada'; e.respondedAt = c.now;
-    v.dur += e.minutes;
-    v.breakdown = visitBreakdown({ rateCents: v.breakdown.rateCents, durMin: v.dur, supplementCents: v.breakdown.supplement });
     const pay = v.paymentId && c.db.payments.find((p) => p.id === v.paymentId);
-    if (pay && pay.status === 'autorizado') { pay.amountCents = v.breakdown.total; pay.authorizedCents = v.breakdown.total; pay.events.push({ type: 'autorizacion_ampliada', at: c.now, amount: v.breakdown.total }); }
+    // Antes de cambiar nada, se amplía la retención; si el banco no lo permite, no se amplía.
+    if (pay && pay.status === 'autorizado') {
+      const inc = prov(c.db).increment(c.now, pay.providerRef, e.newTotal);
+      if (!inc.ok) { e.status = 'pago_no_ampliado'; fail(402, 'Tu banco no ha permitido ampliar la retención. Se mantiene la hora de fin acordada.'); }
+      pay.amountCents = e.newTotal; pay.authorizedCents = e.newTotal; pay.events.push({ type: 'autorizacion_ampliada', at: c.now, amount: e.newTotal });
+    }
+    v.dur += e.minutes;
+    v.breakdown = requote(reqParams(c.db, c.db.requests.find((x) => x.id === v.requestId), c.now), v.breakdown, { durMin: v.dur });
     v.events.push({ type: 'ampliacion_aceptada', at: c.now, by: 'client', note: `Nuevo total ${fmtMoney(v.breakdown.total)}` });
   } else {
     e.status = 'rechazada'; e.respondedAt = c.now;
@@ -1086,17 +1654,19 @@ route('POST', '/api/visits/:id/confirm', (c) => {
   if (v.status === 'completada') { const pay = c.db.payments.find((p) => p.id === v.paymentId); return { ok: true, already: true, payment: pay && payView(pay) }; }
   if (v.status !== 'pendiente_cierre') fail(409, 'La visita todavía no ha terminado');
   if (c.body.expectedTotal && Number(c.body.expectedTotal) !== v.breakdown.total) fail(409, `El importe ha cambiado a ${fmtMoney(v.breakdown.total)}. Revísalo antes de confirmar.`);
-  const pay = capture(c.db, c.now, v, 'client');
+  if (openIncidentOn(c.db, v.id)) fail(409, 'Hay una incidencia abierta: el cobro espera a que soporte la resuelva');
+  const pay = settleVisit(c.db, c.now, v, 'client');
   v.status = 'completada'; v.completedAt = c.now;
   v.events.push({ type: 'completada', at: c.now, by: 'client' });
   if (key) c.db.idempotency[key] = v.id;
-  notify(c.db, c.now, v.proUserId, `${firstName(c.db, v.clientId)} ha confirmado la visita · ${fmtMoney(v.breakdown.proReceives)} pendiente de transferencia`, `/profesional/ingresos`, { group: v.requestId });
+  notify(c.db, c.now, v.proUserId, `${firstName(c.db, v.clientId)} ha confirmado la visita · ${fmtMoney(v.breakdown.proReceives)} pendiente del periodo de seguridad`, `/profesional/saldo`, { group: v.requestId });
   return { ok: true, payment: payView(pay) };
 });
 route('POST', '/api/visits/:id/help', (c) => {
   const v = visitFor(c);
-  const inc = newIncident(c.db, c.now, { reporterId: c.user.id, visitId: v.id, requestId: v.requestId, reason: c.body.reason || 'desacuerdo', description: String(c.body.description || 'Necesito ayuda con esta visita').slice(0, 2000), status: 'en_revision' });
+  const inc = newIncident(c.db, c.now, { reporterId: c.user.id, visitId: v.id, requestId: v.requestId, proUserId: v.proUserId, reason: c.body.reason || 'desacuerdo', description: String(c.body.description || 'Necesito ayuda con esta visita').slice(0, 2000), status: 'en_revision', amountCents: v.breakdown.total });
   c.db.incidents.push(inc);
+  holdForIncident(c.db, c.now, v);
   v.events.push({ type: 'ayuda_solicitada', at: c.now, by: c.user.id === v.clientId ? 'client' : 'pro' });
   notify(c.db, c.now, c.user.id, `Hemos abierto la incidencia ${inc.ref}. No se cobrará la visita hasta revisarla.`, `/ayuda/${inc.id}`, { group: v.requestId });
   return { incident: { id: inc.id, ref: inc.ref } };
@@ -1117,7 +1687,7 @@ route('POST', '/api/changes', (c) => {
   const checks = to.map((t) => ({ ...t, check: checkSlot(c.db, p, t, { now: c.now, tasks: r.tasks, excludeVisitIds: ids, ignoreNotice: true }) }));
   const bad = checks.filter((x) => !x.check.ok);
   const before = vis.reduce((a, v) => a + v.breakdown.total, 0);
-  const after = to.reduce((a, t) => a + priceSlot(p, r.tasks, t.dur).total, 0);
+  const after = to.reduce((a, t) => { const v0 = vis.find((x) => x.id === t.visitId); return a + requote(reqParams(c.db, r, c.now), v0.breakdown, { durMin: t.dur }).total; }, 0);
   const preview = { items: vis.map((v, i) => ({ visitId: v.id, from: { date: v.date, start: v.start, dur: v.dur }, to: to[i], ok: checks[i].check.ok, reasons: checks[i].check.reasons.map((x) => x.text) })), beforeCents: before, afterCents: after };
   if (c.body.preview) return { preview };
   if (bad.length) fail(409, `No está disponible: ${bad.map((b) => fmtSlot(b)).join('; ')}`, { preview });
@@ -1148,10 +1718,15 @@ route('POST', '/api/changes/:id/respond', (c) => {
     for (const it of ch.items) {
       const v = c.db.visits.find((x) => x.id === it.visitId);
       v.date = it.to.date; v.start = it.to.start; v.dur = it.to.dur;
-      v.breakdown = priceSlot(p, r.tasks, v.dur);
-      v.events.push({ type: 'reprogramada', at: c.now, by: role, note: `${fmtSlot(it.from)} → ${fmtSlot(it.to)}` });
+      const nb = requote(reqParams(c.db, r, c.now), v.breakdown, { durMin: v.dur });
       const pay = v.paymentId && c.db.payments.find((x) => x.id === v.paymentId);
-      if (pay && pay.status === 'autorizado') { pay.amountCents = v.breakdown.total; pay.authorizedCents = v.breakdown.total; }
+      if (pay && pay.status === 'autorizado' && nb.total !== pay.authorizedCents) {
+        // Nuevo importe: se rehace la retención con el importe aceptado.
+        voidPayment(c.db, c.now, pay, 'cambio de horario aceptado'); v.paymentId = null;
+      }
+      v.breakdown = nb;
+      v.events.push({ type: 'reprogramada', at: c.now, by: role, note: `${fmtSlot(it.from)} → ${fmtSlot(it.to)}` });
+      if (!v.paymentId && localToMs(v.date, v.start) - c.now <= sched(c.db, r, c.now).recurringAuthorizeBeforeHours * 3600000) authorizeVisit(c.db, c.now, v, r);
     }
     ch.status = 'aceptado';
   } else ch.status = 'rechazado';
@@ -1169,43 +1744,30 @@ const payFor = (c) => {
   return p;
 };
 route('GET', '/api/payments/:id', (c) => ({ payment: payView(payFor(c)) }));
+// Autenticación bancaria completada (3-D Secure en el proveedor). El estado lo confirma el
+// proveedor, no la redirección del navegador.
 route('POST', '/api/payments/:id/complete-check', (c) => {
   const p = payFor(c);
   if (p.status !== 'requiere_accion') return { payment: payView(p) };
-  const pm = c.db.payMethods.find((m) => m.id === p.methodId);
-  if (!pm) fail(400, 'Elige un método de pago de prueba');
-  p.status = 'autorizado'; p.authorizedCents = p.amountCents;
-  p.events.push({ type: 'comprobacion_completada', at: c.now });
+  if (!p.providerRef) fail(400, 'Elige un método de pago');
+  applyIntent(p, prov(c.db).confirmAction(c.now, p.providerRef), c.now);
+  if (p.status === 'autorizado') afterAuthorized(c.db, c.now, p);
   return { payment: payView(p) };
 });
 route('POST', '/api/payments/:id/retry', (c) => {
   const p = payFor(c);
-  if (!['fallido', 'requiere_accion'].includes(p.status)) return { payment: payView(p) };
+  if (!['fallido', 'requiere_accion', 'caducado'].includes(p.status)) return { payment: payView(p) };
   const pm = c.db.payMethods.find((m) => m.id === c.body.methodId && m.userId === p.userId) || fail(400, 'Elige un método de pago');
-  const out = pmOutcome(pm);
-  p.methodId = pm.id; p.methodMasked = `${pm.label} •••• ${pm.last4}`;
-  p.status = out === 'comprobando' ? 'sin_iniciar' : out; p.checking = out === 'comprobando';
-  if (out === 'autorizado') p.authorizedCents = p.amountCents;
-  p.events.push({ type: `reintento_${out}`, at: c.now });
+  if (p.providerRef && p.status === 'requiere_accion') prov(c.db).cancel(c.now, p.providerRef);
+  p.methodId = pm.id; p.methodMasked = `${pm.label} •••• ${pm.last4}`; p.attempt += 1;
+  authorizePayment(c.db, c.now, p);
   const r = c.db.requests.find((x) => x.id === p.requestId);
   if (r) r.payMethodId = pm.id;
+  if (p.status === 'autorizado') afterAuthorized(c.db, c.now, p);
   return { payment: payView(p) };
 });
-// Evento del proveedor (simulado). Idempotente por eventId.
-function applyProviderEvent(db, now, ev) {
-  if (!ev.eventId) fail(400, 'Falta eventId');
-  if (db.processedEvents.includes(ev.eventId)) return { duplicate: true };
-  const p = db.payments.find((x) => x.id === ev.paymentId) || fail(404, 'Pago no encontrado');
-  db.processedEvents.push(ev.eventId);
-  if (ev.type === 'payment.authorized' && ['sin_iniciar', 'requiere_accion'].includes(p.status)) { p.status = 'autorizado'; p.authorizedCents = p.amountCents; p.checking = false; }
-  if (ev.type === 'payment.failed' && ['sin_iniciar', 'requiere_accion'].includes(p.status)) { p.status = 'fallido'; p.checking = false; }
-  if (ev.type === 'payment.captured' && p.status === 'autorizado') {
-    const v = db.visits.find((x) => x.id === p.visitId);
-    if (v && v.status === 'pendiente_cierre') { capture(db, now, v, 'proveedor'); v.status = 'completada'; v.completedAt = now; }
-  }
-  p.events.push({ type: `evento:${ev.type}`, at: now, eventId: ev.eventId });
-  return { duplicate: false, payment: payView(p) };
-}
+// Webhook del proveedor. En desarrollo acepta eventos del proveedor simulado; en producción
+// solo se aceptan eventos firmados (ver /api/payments/stripe-webhook en server/index.js).
 route('POST', '/api/payments/webhook', (c) => {
   if (!demoAllowed()) fail(404, 'No disponible');
   return applyProviderEvent(c.db, c.now, c.body);
@@ -1264,8 +1826,10 @@ route('POST', '/api/incidents', (c) => {
   if (b.visitId) { const v = c.db.visits.find((x) => x.id === b.visitId); if (!v || (v.clientId !== u.id && v.proUserId !== u.id)) fail(403, 'No tienes acceso a esa visita'); }
   if (!b.reason) fail(400, 'Elige un motivo');
   const files = (b.files || []).slice(0, 4).map(parseFile);
-  const inc = newIncident(c.db, c.now, { reporterId: u.id, visitId: b.visitId || null, requestId: b.visitId ? c.db.visits.find((x) => x.id === b.visitId).requestId : null, reason: b.reason, description: String(b.description || '').slice(0, 2000), unsafe: !!b.unsafe, files });
+  const iv = b.visitId ? c.db.visits.find((x) => x.id === b.visitId) : null;
+  const inc = newIncident(c.db, c.now, { reporterId: u.id, visitId: b.visitId || null, requestId: iv?.requestId || null, proUserId: iv?.proUserId || null, reason: b.reason, description: String(b.description || '').slice(0, 2000), unsafe: !!b.unsafe, files, amountCents: b.amountCents ? Math.round(Number(b.amountCents)) : iv?.breakdown.total || null, refundRequested: !!b.refundRequested, blocksMoney: !!iv });
   c.db.incidents.push(inc);
+  if (iv) holdForIncident(c.db, c.now, iv);
   if (b.unsafe && b.visitId) {
     const v = c.db.visits.find((x) => x.id === b.visitId);
     v.events.push({ type: 'situacion_insegura', at: c.now, by: v.clientId === u.id ? 'client' : 'pro' });
@@ -1330,7 +1894,7 @@ function missingForPublish(p) {
   if (!p.areas.length) m.push({ field: 'areas', label: 'Área de trabajo', link: '/profesional/zonas' });
   if (!Object.values(p.weekly || {}).some((w) => w.length)) m.push({ field: 'weekly', label: 'Disponibilidad semanal', link: '/profesional/disponibilidad' });
   if (p.verifications.contact !== 'valida') m.push({ field: 'contact', label: 'Confirmar contacto', link: '/profesional/publicar' });
-  if (p.verifications.payout !== 'valida') m.push({ field: 'payout', label: 'Método de cobro', link: '/profesional/publicar' });
+  if (p.verifications.payout !== 'valida') m.push({ field: 'payout', label: 'Cuenta de cobro', link: '/profesional/cobros' });
   return m;
 }
 route('PUT', '/api/pro/profile', (c) => {
@@ -1397,13 +1961,7 @@ route('POST', '/api/pro/verify', (c) => {
     if (!c.user.contactVerifiedAt && !c.user.demoLabel) fail(400, 'Confirma tu correo o teléfono entrando con un código');
     p.verifications.contact = 'valida';
   } else if (type === 'identity') p.verifications.identity = 'en_revision';
-  else {
-    // Cuenta de cobro: la verifica el proveedor de pagos. Sin proveedor solo existe en pruebas, señalada como simulada.
-    if (CONFIG.payments.realCharges) fail(409, 'Completa el alta de cobros con el proveedor de pagos', { code: 'payout_onboarding' });
-    if (!demoAllowed()) fail(503, 'El alta de cuentas de cobro está pendiente de activar con el proveedor de pagos. Te avisaremos en cuanto puedas completarla.');
-    p.verifications.payout = 'valida';
-    p.verifications.simulated = true;
-  }
+  else fail(409, 'La cuenta de cobro se configura en «Cobros»: titular e IBAN, verificados por el proveedor de pagos.', { code: 'payout_onboarding', link: '/profesional/cobros' });
   return { profile: p, missing: missingForPublish(p) };
 });
 route('POST', '/api/pro/references', (c) => {
@@ -1478,23 +2036,35 @@ route('DELETE', '/api/pro/blocks/:id', (c) => {
   c.db.blocks = c.db.blocks.filter((b) => !(b.id === c.params.id && b.profileId === p.id));
   return { ok: true };
 });
+// ── Dinero de la profesional: lo que muestra sale del libro contable conciliado.
+const EARN_STATE = { pendiente: 'pendiente', retenido: 'en_revision', disponible: 'disponible', anulado: 'anulado' };
 function earnings(db, proUserId, now) {
-  const vis = db.visits.filter((v) => v.proUserId === proUserId && !v.historical);
   const rows = [];
-  const totals = { previsto: 0, pendiente: 0, disponible: 0, transferido: 0 };
-  for (const v of vis) {
-    const po = db.payouts.find((x) => x.visitId === v.id);
-    let state;
-    if (po) state = po.status === 'disponible' ? 'disponible' : ['enviada', 'confirmada'].includes(po.status) ? 'transferido' : po.status === 'fallida' ? 'fallida' : 'pendiente';
-    else if (v.status === 'confirmada' || v.status === 'en_curso') state = 'previsto';
-    else if (v.status === 'pendiente_cierre') state = 'pendiente';
-    else continue;
-    const amount = po ? po.amountCents : v.breakdown.proReceives;
-    if (totals[state] != null) totals[state] += amount;
-    rows.push({ visitId: v.id, requestId: v.requestId, date: v.date, start: v.start, dur: v.dur, clientName: firstName(db, v.clientId), gross: v.breakdown.base + v.breakdown.supplement, fees: v.breakdown.commission, adjustments: po?.adjustments || [], amount, state, payout: po ? { id: po.id, status: po.status, availableAt: po.availableAt } : null });
+  const totals = { previsto: 0, pendiente: 0, disponible: 0, transferido: 0, en_revision: 0 };
+  for (const v of db.visits.filter((x) => x.proUserId === proUserId && !x.historical)) {
+    const list = db.payouts.filter((x) => x.visitId === v.id);
+    const r = db.requests.find((x) => x.id === v.requestId);
+    const base = { visitId: v.id, requestId: v.requestId, date: v.date, start: v.start, dur: v.dur, clientName: firstName(db, v.clientId), zone: zoneById(r?.zoneId)?.name };
+    if (!list.length) {
+      let state = null;
+      if (v.status === 'confirmada' || v.status === 'en_curso') state = 'previsto';
+      else if (v.status === 'pendiente_cierre' || v.status === 'incidencia') state = 'pendiente_cobro';
+      if (!state) continue;
+      if (state === 'previsto') totals.previsto += v.breakdown.proReceives;
+      rows.push({ ...base, kind: 'visita', gross: v.breakdown.service, commission: v.breakdown.commission, acquisition: v.breakdown.acquisition, fees: v.breakdown.commissionTotal, adjustments: [], amount: v.breakdown.proReceives, state, estimated: true });
+      continue;
+    }
+    for (const po of list) {
+      const state = EARN_STATE[po.status] || po.status;
+      if (totals[state] != null) totals[state] += po.amountCents;
+      rows.push({ ...base, kind: po.kind || 'visita', gross: po.grossCents, commission: po.commissionCents ?? po.feesCents, acquisition: po.acquisitionCents || 0, fees: po.feesCents, adjustments: po.adjustments || [], amount: po.amountCents, state, availableAt: po.availableAt, payout: { id: po.id, status: po.status, availableAt: po.availableAt } });
+    }
   }
+  const bal = proBalances(db, proUserId);
+  totals.pendiente = bal.pending; totals.disponible = bal.withdrawable; totals.en_revision = bal.held;
+  totals.transferido = (db.withdrawals || []).filter((w) => w.proUserId === proUserId && ['enviada', 'confirmada'].includes(w.status)).reduce((a, w) => a + w.netCents, 0);
   rows.sort((a, b) => b.date.localeCompare(a.date) || b.start - a.start);
-  return { rows, totals };
+  return { rows, totals, balances: bal };
 }
 route('GET', '/api/pro/earnings', (c) => {
   needPro(c);
@@ -1503,13 +2073,156 @@ route('GET', '/api/pro/earnings', (c) => {
   if (from || to) e.rows = e.rows.filter((r) => (!from || r.date >= from) && (!to || r.date <= to));
   return e;
 });
-route('POST', '/api/pro/payouts/transfer', (c) => {
+const MOVE_LABEL = { cobro: 'Servicio cobrado', liberacion: 'Pasa a disponible', retencion: 'Retenido por incidencia', liberacion_retencion: 'Incidencia resuelta', devolucion: 'Devolución al cliente', cobro_cancelacion: 'Compensación por cancelación', anulacion_cobro: 'Cobro anulado por cancelación', retirada: 'Retirada a tu banco', retirada_devuelta: 'Transferencia devuelta', compensacion: 'Compensación de Chachat', ajuste: 'Ajuste' };
+route('GET', '/api/pro/balance', (c) => {
   needPro(c);
-  if (!demoAllowed()) fail(404, 'No disponible');
-  const list = c.db.payouts.filter((po) => po.proUserId === c.user.id && po.status === 'disponible');
-  for (const po of list) { po.status = 'enviada'; po.sentAt = c.now; po.history.push({ status: 'enviada', at: c.now }); }
-  return { sent: list.length, amountCents: list.reduce((a, p) => a + p.amountCents, 0) };
+  const e = earnings(c.db, c.user.id, c.now);
+  const t = activeTariff(c.db, c.now);
+  const mine = (c.db.ledger || []).filter((x) => x.account.startsWith(`pro:${c.user.id}:`));
+  const byTx = {};
+  for (const x of mine) { const k = x.txId; (byTx[k] ||= { txId: k, at: x.at, kind: x.kind, label: MOVE_LABEL[x.kind] || x.kind, memo: x.memo, refs: x.refs, lines: [] }).lines.push({ account: x.account.split(':')[2], cents: -x.cents }); }
+  const movements = Object.values(byTx).sort((a, b) => b.at - a.at).slice(0, 200);
+  const acct = payoutAccountOf(c.db, c.user.id);
+  return {
+    balances: e.balances, totals: e.totals, upcomingCents: e.totals.previsto, movements, rows: e.rows.slice(0, 100),
+    withdrawals: (c.db.withdrawals || []).filter((w) => w.proUserId === c.user.id).sort((a, b) => b.createdAt - a.createdAt),
+    account: acct ? publicAccount(acct) : null, payouts: t.params.payouts, provider: prov(c.db).name,
+    explain: { pending: `Servicios hechos y cobrados que esperan el periodo de seguridad (${t.params.schedule.holdHours} h desde que terminas) o la resolución de una incidencia.`, available: 'Dinero que puedes transferir ya a tu banco.', upcoming: 'Lo que recibirás por visitas futuras ya confirmadas (estimado).' },
+  };
 });
+// Cuenta de cobro. Con el proveedor simulado solo se guarda el IBAN enmascarado y se marca
+// como verificación simulada. Con un proveedor real, el alta (identidad, IBAN) la hace el
+// proveedor en su propio formulario y Chachat solo guarda su estado.
+const ibanValid = (iban) => {
+  const s = String(iban || '').replace(/\s+/g, '').toUpperCase();
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(s)) return null;
+  const re = (s.slice(4) + s.slice(0, 4)).replace(/[A-Z]/g, (ch) => String(ch.charCodeAt(0) - 55));
+  let m = 0;
+  for (const d of re) m = (m * 10 + Number(d)) % 97;
+  return m === 1 ? s : null;
+};
+const publicAccount = (a) => ({ status: a.status, holderName: a.holderName, ibanMasked: a.ibanLast4 ? `${a.country} •••• ${a.ibanLast4}` : null, simulated: !!a.simulated, requirements: a.requirements || [], updatedAt: a.updatedAt, history: a.history || [] });
+route('GET', '/api/pro/payout-account', (c) => {
+  needPro(c);
+  const a = payoutAccountOf(c.db, c.user.id);
+  return { account: a ? publicAccount(a) : null, provider: prov(c.db).name, needs: ['Nombre y apellidos del titular (debe ser tu nombre: no se puede cobrar en cuentas de terceros)', 'IBAN de una cuenta a tu nombre', 'Con el proveedor real: documento de identidad, fecha de nacimiento, dirección y datos fiscales, que se envían directamente al proveedor'] };
+});
+route('POST', '/api/pro/payout-account', (c) => {
+  const p = needPro(c);
+  if (prov(c.db).name !== 'simulado') fail(409, 'El alta de cobros se completa en el formulario seguro del proveedor de pagos', { code: 'provider_onboarding' });
+  if (!demoAllowed()) fail(503, 'El alta de cuentas de cobro está pendiente de activar con el proveedor de pagos.');
+  const holder = String(c.body.holderName || '').trim();
+  if (holder.length < 4) fail(400, 'Escribe el nombre completo del titular', { field: 'holderName' });
+  const iban = ibanValid(c.body.iban) || fail(400, 'El IBAN no es válido. Revisa que esté completo', { field: 'iban' });
+  if (!c.body.ownAccount) fail(400, 'Confirma que la cuenta está a tu nombre', { field: 'ownAccount' });
+  c.db.payoutAccounts = c.db.payoutAccounts || [];
+  let a = payoutAccountOf(c.db, c.user.id);
+  if (!a) { a = { id: uid('pa'), userId: c.user.id, providerRef: uid('acct_sim'), history: [] }; c.db.payoutAccounts.push(a); }
+  Object.assign(a, { holderName: holder, country: iban.slice(0, 2), ibanLast4: iban.slice(-4), status: 'verificada', simulated: true, requirements: [], updatedAt: c.now });
+  a.history.push({ at: c.now, status: 'verificada', note: 'Verificación simulada (sin proveedor real)' });
+  syncPayoutVerification(c.db, a);
+  p.verifications.simulated = true;
+  return { account: publicAccount(a), missing: missingForPublish(p) };
+});
+// Retirada de saldo: idempotente, nunca por encima de lo disponible ni dos veces el mismo dinero.
+route('POST', '/api/pro/withdrawals', (c) => {
+  needPro(c);
+  const u = c.user;
+  const key = c.body.idempotencyKey ? `${u.id}:wd:${c.body.idempotencyKey}` : null;
+  if (key && c.db.idempotency[key]) { const w0 = c.db.withdrawals.find((w) => w.id === c.db.idempotency[key]); if (w0) return { withdrawal: w0, duplicate: true }; }
+  const acct = payoutAccountOf(c.db, u.id);
+  if (!acct || acct.status !== 'verificada') fail(409, 'Configura y verifica tu cuenta bancaria antes de retirar', { code: 'payout_account' });
+  const t = activeTariff(c.db, c.now);
+  const method = c.body.method === 'instant' ? 'instant' : 'standard';
+  if (method === 'instant' && !t.params.payouts.instantEnabled) fail(409, 'La transferencia instantánea no está disponible');
+  const bal = proBalances(c.db, u.id);
+  const amount = Math.round(Number(c.body.amountCents));
+  if (!(amount > 0)) fail(400, 'Indica cuánto quieres retirar');
+  if (amount > bal.withdrawable) fail(409, `Solo puedes retirar hasta ${fmtMoney(bal.withdrawable)}`, { code: 'insufficient' });
+  if (amount < t.params.payouts.minWithdrawalCents) fail(400, `La retirada mínima es de ${fmtMoney(t.params.payouts.minWithdrawalCents)}`);
+  const q = payoutQuote(t.params, amount, method);
+  if (q.netCents <= 0) fail(400, 'El importe no cubre el coste de la transferencia');
+  if (c.body.preview) return { quote: { ...q, account: publicAccount(acct) } };
+  if (!c.body.confirm) fail(400, 'Confirma la retirada');
+  const w = { id: uid('wd'), ref: ref('RET'), proUserId: u.id, amountCents: amount, feeCents: q.feeCents, netCents: q.netCents, method, ibanMasked: `${acct.country} •••• ${acct.ibanLast4}`, status: 'solicitada', idemKey: key, createdAt: c.now, history: [{ status: 'solicitada', at: c.now }], estimate: q.label };
+  c.db.withdrawals = c.db.withdrawals || [];
+  c.db.withdrawals.push(w);
+  if (key) c.db.idempotency[key] = w.id;
+  post(c.db, { key: `withdraw:${w.id}`, at: c.now, kind: 'retirada', memo: `Retirada ${w.ref}`, refs: { proUserId: u.id, withdrawalId: w.id }, lines: [{ account: `pro:${u.id}:available`, cents: amount }, { account: 'cash:provider', cents: -q.netCents }, { account: 'rev:payout_fee', cents: -q.feeCents }] });
+  const res = prov(c.db).payout(c.now, { amountCents: q.netCents, ibanLast4: acct.ibanLast4, method, idemKey: `payout:${w.id}` });
+  w.providerRef = res.id; w.status = 'enviada'; w.history.push({ status: 'procesando', at: c.now }, { status: 'enviada', at: c.now });
+  return { withdrawal: w, balances: proBalances(c.db, u.id) };
+});
+route('GET', '/api/pro/withdrawals/:id', (c) => {
+  needPro(c);
+  const w = (c.db.withdrawals || []).find((x) => x.id === c.params.id && x.proUserId === c.user.id) || fail(404, 'Retirada no encontrada');
+  return { withdrawal: w };
+});
+
+// ── Mi nivel en Chachat
+route('GET', '/api/pro/level', (c) => {
+  const p = needPro(c);
+  const li = refreshLevel(c.db, p, c.now);
+  const params = li.tariff.params;
+  const cur = params.levels[li.level];
+  const nxt = li.next ? params.levels[li.next] : null;
+  const avgVisit = (() => {
+    const mine = c.db.visits.filter((v) => v.profileId === p.id && v.status === 'completada' && !v.historical);
+    return mine.length ? Math.round(mine.reduce((a, v) => a + (v.breakdown.service || v.breakdown.base), 0) / mine.length) : Math.round((p.rateCents * Math.max(p.minDurationMin, 120)) / 60);
+  })();
+  const monthVisits = Math.max(4, c.db.visits.filter((v) => v.profileId === p.id && v.status === 'completada' && !v.historical && c.now - (v.completedAt || 0) < 30 * 86400000).length);
+  const saving = nxt ? Math.round((avgVisit * (cur.commissionPct - nxt.commissionPct)) / 100) : 0;
+  return {
+    level: li.level, label: LEVEL_LABEL[li.level], computed: li.computed, override: li.override, next: li.next, nextLabel: li.next ? LEVEL_LABEL[li.next] : null,
+    commissionPct: cur.commissionPct, acquisitionPct: cur.acquisitionPct, nextCommissionPct: nxt?.commissionPct ?? null, nextAcquisitionPct: nxt?.acquisitionPct ?? null,
+    stats: li.stats, pending: li.pending, history: p.levelHistory || [], tariff: { version: li.tariff.version, name: li.tariff.name, scenario: li.tariff.scenario },
+    levels: LEVELS.map((l) => ({ id: l, label: LEVEL_LABEL[l], commissionPct: params.levels[l].commissionPct, acquisitionPct: params.levels[l].acquisitionPct, rules: params.levelRules[l] || null })),
+    savings: { avgVisitCents: avgVisit, perVisitCents: saving, perMonthCents: saving * monthVisits, monthVisits, acquisitionSavingPerNewClientCents: nxt ? Math.round((avgVisit * (cur.acquisitionPct - nxt.acquisitionPct)) / 100) : 0 },
+    benefits: ['Cuanto más repites con tus clientes, menos comisión pagas: la de captación solo se cobra una vez por cliente.', 'Las nuevas reservas usan siempre tu nivel del momento de la solicitud.', 'Las incidencias solo cuentan si soporte las confirma tras escuchar a las dos partes. Nunca te obligamos a aceptar encargos.'],
+    appeal: (c.db.tickets || []).filter((t) => t.userId === c.user.id && t.topic === 'nivel').map((t) => ({ ref: t.ref, status: t.status, at: t.createdAt })),
+  };
+});
+route('POST', '/api/pro/level/appeal', (c) => {
+  needPro(c);
+  const text = String(c.body.text || '').trim();
+  if (text.length < 10) fail(400, 'Cuéntanos qué quieres que revisemos (mínimo 10 caracteres)');
+  const t = { id: uid('tk'), ref: ref('SOP'), topic: 'nivel', message: text.slice(0, 2000), replyTo: c.user.contact, userId: c.user.id, status: 'abierta', createdAt: c.now, history: [{ status: 'abierta', at: c.now }], notes: [] };
+  c.db.tickets.push(t);
+  return { ticket: { ref: t.ref, status: t.status } };
+});
+// Calculadora transparente: cuánto recibe la profesional con una tarifa antes de publicarla.
+route('POST', '/api/pro/calculator', (c) => {
+  const p = needPro(c);
+  const t = activeTariff(c.db, c.now);
+  const rate = Math.round(Number(c.body.rateCents) || p.rateCents);
+  const dur = Math.round(Number(c.body.durMin) || Math.max(p.minDurationMin, 120));
+  const level = p.level || 'bronce';
+  const mk = (first) => quote(t.params, { rateCents: rate, durMin: dur, level, first, minBookingCents: Number(c.body.minBookingCents) || p.minBookingCents || 0 });
+  const a = mk(true), b = mk(false);
+  return { rateCents: rate, durMin: dur, level, levelLabel: LEVEL_LABEL[level], firstVisit: a, repeatVisit: b, tariff: { version: t.version, name: t.name, scenario: t.scenario } };
+});
+// Resúmenes y documentos (justificantes: no son facturas fiscales).
+route('GET', '/api/pro/statement', (c) => {
+  needPro(c);
+  const period = String(c.query.period || localParts(c.now).date.slice(0, 7));
+  const inP = (ms) => localParts(ms).date.startsWith(period);
+  const mine = (c.db.ledger || []).filter((x) => x.refs.proUserId === c.user.id && inP(x.at));
+  const services = c.db.payouts.filter((po) => po.proUserId === c.user.id && c.db.ledger.some((x) => x.refs.paymentId === po.paymentId && (x.kind === 'cobro' || x.kind === 'cobro_cancelacion') && inP(x.at)));
+  const gross = services.reduce((a, po) => a + po.grossCents, 0);
+  const commission = services.reduce((a, po) => a + (po.commissionCents ?? po.feesCents), 0);
+  const acquisition = services.reduce((a, po) => a + (po.acquisitionCents || 0), 0);
+  const refunds = mine.filter((x) => x.kind === 'devolucion' && x.account.startsWith(`pro:${c.user.id}`)).reduce((a, x) => a + x.cents, 0);
+  const withdrawals = (c.db.withdrawals || []).filter((w) => w.proUserId === c.user.id && inP(w.createdAt));
+  const out = {
+    period, issuer: CONFIG.brand.issuer, proName: c.user.name, services: services.map((po) => { const v = c.db.visits.find((x) => x.id === po.visitId); return { date: v?.date, kind: po.kind, gross: po.grossCents, commission: po.commissionCents ?? po.feesCents, acquisition: po.acquisitionCents || 0, net: po.amountCents }; }),
+    totals: { gross, commission, acquisition, commissionTotal: services.reduce((a, po) => a + po.feesCents, 0), refunds, net: services.reduce((a, po) => a + po.amountCents, 0), withdrawn: withdrawals.filter((w) => ['enviada', 'confirmada'].includes(w.status)).reduce((a, w) => a + w.netCents, 0), withdrawalFees: withdrawals.reduce((a, w) => a + w.feeCents, 0) },
+    withdrawals, notice: 'Resumen informativo. No es una factura. Las facturas de las comisiones de Chachat se emitirán cuando estén definidos el emisor y el tratamiento fiscal aplicable.',
+  };
+  if (c.query.format === 'csv') return { __raw: utf8(toCsv([['Fecha', 'Tipo', 'Servicio', 'Comisión', 'Captación', 'Recibes'], ...out.services.map((s) => [s.date, s.kind, cents(s.gross), cents(s.commission), cents(s.acquisition), cents(s.net)]), [], ['Total', '', cents(gross), cents(commission), cents(acquisition), cents(out.totals.net)]])), type: 'text/csv; charset=utf-8', filename: `resumen-${period}.csv` };
+  return { statement: out };
+}, { allowQueryToken: true });
+const cents = (n) => (Math.round(n || 0) / 100).toFixed(2).replace('.', ',');
+const toCsv = (rows) => '\ufeff' + rows.map((r) => r.map((x) => { const v = String(x ?? ''); return /[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; }).join(';')).join('\r\n');
 route('GET', '/api/pro/reputation', (c) => {
   const p = needPro(c);
   const st = stats(c.db, p.id);
@@ -1677,23 +2390,263 @@ route('POST', '/api/admin/incidents/:id/update', (c) => {
 route('POST', '/api/admin/payments/:id/refund', (c) => {
   needStaff(c, 'refunds');
   const p = c.db.payments.find((x) => x.id === c.params.id) || fail(404, 'Pago no encontrado');
-  const amount = Math.round(Number(c.body.amountCents));
   const reason = String(c.body.reason || '').trim();
   if (!c.body.confirm) fail(400, 'Confirma la devolución');
   if (!reason) fail(400, 'Indica el motivo');
   if (!['cobrado', 'reembolsado_parcial'].includes(p.status)) fail(409, 'Solo se puede devolver un pago cobrado');
-  if (!(amount > 0) || amount > p.capturedCents - p.refundedCents) fail(400, `El importe debe estar entre 0,01 € y ${fmtMoney(p.capturedCents - p.refundedCents)}`);
-  p.refundedCents += amount;
-  p.status = p.refundedCents >= p.capturedCents ? 'reembolsado' : 'reembolsado_parcial';
-  p.events.push({ type: 'reembolso', at: c.now, amount, by: c.user.id, reason });
-  const rc = c.db.receipts.find((x) => x.paymentId === p.id);
-  if (rc) rc.refunds.push({ ref: ref('DEV'), amountCents: amount, at: c.now, reason });
-  const po = c.db.payouts.find((x) => x.paymentId === p.id);
-  if (po) { po.adjustments.push({ amountCents: -amount, reason: 'Devolución al cliente', at: c.now }); po.amountCents -= amount; }
+  const amount = Math.round(Number(c.body.amountCents));
+  refundPayment(c.db, c.now, p, amount, { reason, by: c.user.id });
   audit(c, 'reembolso', p.ref, reason, `${fmtMoney(amount)} · estado ${p.status}`);
-  notify(c.db, c.now, p.userId, `Te hemos devuelto ${fmtMoney(amount)} (${p.ref})`, rc ? `/cuenta/pagos/${rc.id}` : '/cuenta', { group: p.requestId });
+  const rc = c.db.receipts.find((x) => x.paymentId === p.id);
+  notify(c.db, c.now, p.userId, `Hemos solicitado la devolución de ${fmtMoney(amount)} (${p.ref}). Suele tardar de 3 a 8 días hábiles en verse en tu banco.`, rc ? `/cuenta/pagos/${rc.id}` : '/cuenta', { group: p.requestId });
   return { payment: payView(p) };
 });
+
+// Resolución económica de una incidencia. Cada decisión queda auditada y contabilizada.
+route('POST', '/api/admin/incidents/:id/resolve', (c) => {
+  needStaff(c, 'incidents');
+  const i = c.db.incidents.find((x) => x.id === c.params.id) || fail(404, 'No encontrada');
+  if (i.status === 'resuelta') fail(409, 'Esta incidencia ya está resuelta');
+  const reason = String(c.body.reason || '').trim();
+  if (!reason) fail(400, 'Indica el motivo de la decisión');
+  if (!c.body.confirm) fail(400, 'Confirma la decisión');
+  const outcome = c.body.outcome;
+  const v = i.visitId && c.db.visits.find((x) => x.id === i.visitId);
+  const r = v && c.db.requests.find((x) => x.id === v.requestId);
+  const pay = v?.paymentId && c.db.payments.find((x) => x.id === v.paymentId);
+  const money = ['refund_full', 'refund_partial', 'pay_pro_full', 'no_show', 'justified_cancel', 'compensation'].includes(outcome);
+  if (money && !staffCan(c.user, 'refunds') && outcome !== 'pay_pro_full') fail(403, 'Tu rol no permite decisiones con devolución');
+  const amount = Math.round(Number(c.body.amountCents) || 0);
+  let summary = '';
+  if (v) releaseHold(c.db, c.now, v);
+  if (outcome === 'refund_full' || outcome === 'refund_partial') {
+    if (!pay) fail(409, 'Esta visita no tiene pago');
+    if (pay.status === 'autorizado') {
+      if (outcome === 'refund_full') { voidPayment(c.db, c.now, pay, 'incidencia: devolución completa'); v.status = 'cancelada'; summary = 'Retención anulada: no se cobra nada'; }
+      else {
+        // Se cobra solo la parte no devuelta, y se reparte con la misma tarifa.
+        const keep = v.breakdown.total - amount;
+        if (!(amount > 0 && keep > 0)) fail(400, `El importe debe estar entre 0,01 € y ${fmtMoney(v.breakdown.total - 1)}`);
+        const ratio = keep / v.breakdown.total;
+        v.breakdown = requote(reqParams(c.db, r, c.now), v.breakdown, { fixedCents: Math.round((v.breakdown.service * ratio)), supplementCents: 0, minBookingCents: 0 });
+        settleVisit(c.db, c.now, v, c.user.id); v.status = 'completada'; v.completedAt = c.now;
+        summary = `Se cobra ${fmtMoney(v.breakdown.total)} en lugar del total`;
+      }
+    } else if (pay.status === 'cobrado' || pay.status === 'reembolsado_parcial') {
+      const amt = outcome === 'refund_full' ? pay.capturedCents - pay.refundedCents : amount;
+      refundPayment(c.db, c.now, pay, amt, { reason, by: c.user.id });
+      summary = `Devolución de ${fmtMoney(amt)}`;
+    } else fail(409, 'El pago no está en un estado que permita devolver');
+  } else if (outcome === 'pay_pro_full') {
+    if (pay && pay.status === 'autorizado' && v && ['pendiente_cierre', 'incidencia'].includes(v.status)) { settleVisit(c.db, c.now, v, c.user.id); v.status = 'completada'; v.completedAt = c.now; }
+    summary = 'Pago completo a la profesional';
+  } else if (outcome === 'no_show') {
+    if (!pay || pay.status !== 'autorizado') fail(409, 'No hay una retención vigente para esta visita');
+    const params = reqParams(c.db, r, c.now);
+    const cq = cancellationQuote(params, v.breakdown, { hoursBefore: 0, by: 'client', noShow: true });
+    const pct = c.body.pct != null ? Math.max(0, Math.min(params.cancellation.noShowPct, Number(c.body.pct))) : params.cancellation.noShowPct;
+    const feeCents = Math.round((v.breakdown.service * pct) / 100);
+    v.status = 'cancelada'; v.cancel = { by: 'client', at: c.now, reason: 'ausencia del cliente', feeCents };
+    chargeCancellation(c.db, c.now, v, pay, { ...cq, pct, feeCents, chargeCents: feeCents, proCompensationCents: feeCents, platformCents: 0, rule: `Ausencia del cliente confirmada: ${pct} % del servicio` });
+    summary = `Ausencia confirmada: ${fmtMoney(feeCents)} para la profesional`;
+  } else if (outcome === 'justified_cancel') {
+    if (!pay || !['cobrado', 'reembolsado_parcial'].includes(pay.status)) fail(409, 'No hay compensación cobrada que devolver');
+    refundPayment(c.db, c.now, pay, pay.capturedCents - pay.refundedCents, { reason: 'cancelación justificada', by: c.user.id });
+    summary = 'Cancelación justificada: se devuelve la compensación';
+  } else if (outcome === 'compensation') {
+    if (!(amount > 0 && amount <= 50000)) fail(400, 'Indica un importe entre 0,01 € y 500 €');
+    const to = c.body.to === 'client' ? 'client' : 'pro';
+    if (to === 'pro') {
+      const who = i.proUserId || v?.proUserId || fail(400, 'No hay profesional asociada');
+      post(c.db, { key: `comp:${i.id}:${c.now}`, at: c.now, kind: 'compensacion', memo: reason, refs: { proUserId: who, incidentId: i.id, visitId: v?.id }, lines: [{ account: 'exp:compensations', cents: amount }, { account: `pro:${who}:available`, cents: -amount }] });
+      notify(c.db, c.now, who, `Chachat te ha abonado una compensación de ${fmtMoney(amount)}`, '/profesional/saldo', {});
+    } else {
+      fail(409, 'Las compensaciones al cliente se tramitan como devolución del pago o crédito promocional');
+    }
+    summary = `Compensación de ${fmtMoney(amount)} a la profesional`;
+  } else if (outcome === 'request_info') {
+    i.status = 'pendiente_info'; i.history.push({ status: 'pendiente_info', at: c.now, by: c.user.id, note: reason });
+    if (c.body.message) i.messages.push({ by: 'soporte', text: String(c.body.message).slice(0, 1000), at: c.now });
+    if (v) holdForIncident(c.db, c.now, v);
+    audit(c, 'pedir_informacion', i.ref, reason, 'pendiente_info');
+    return { incident: incidentView(i, c.user) };
+  } else fail(400, 'Decisión no válida');
+  i.resolution = { outcome, amountCents: amount || null, reason, by: c.user.id, at: c.now, faultPro: !!c.body.faultPro, summary };
+  i.status = 'resuelta'; i.history.push({ status: 'resuelta', at: c.now, by: c.user.id, note: `${summary}. ${reason}` });
+  if (c.body.message) i.messages.push({ by: 'soporte', text: String(c.body.message).slice(0, 1000), at: c.now });
+  audit(c, `resolver_${outcome}`, i.ref, reason, summary);
+  for (const who of new Set([i.reporterId, v?.clientId, v?.proUserId].filter((x) => x && x !== 'sistema'))) notify(c.db, c.now, who, `Incidencia ${i.ref} resuelta: ${summary}`, `/ayuda/${i.id}`, { group: i.id });
+  if (i.proUserId) { const pp = c.db.profiles.find((x) => x.userId === i.proUserId); if (pp) refreshLevel(c.db, pp, c.now); }
+  return { incident: incidentView(i, c.user), payment: pay ? payView(pay) : null };
+});
+
+// Revisión manual del nivel (con motivo, auditada y recurrible).
+route('POST', '/api/admin/profiles/:id/level', (c) => {
+  needStaff(c, 'verify');
+  const p = profileOf(c.db, c.params.id) || fail(404, 'Perfil no encontrado');
+  const reason = String(c.body.reason || '').trim() || fail(400, 'Indica el motivo');
+  const level = c.body.level === 'auto' ? null : LEVELS.includes(c.body.level) ? c.body.level : fail(400, 'Nivel no válido');
+  const before = p.level;
+  p.levelOverride = level ? { level, reason, by: c.user.id, at: c.now } : null;
+  refreshLevel(c.db, p, c.now);
+  audit(c, 'nivel_profesional', p.id, reason, `${before} → ${p.level}`);
+  return { level: p.level };
+});
+
+// ── Tarifas versionadas
+route('GET', '/api/admin/tariffs', (c) => {
+  needStaff(c, 'payments');
+  const act = activeTariff(c.db, c.now);
+  return { tariffs: [...(c.db.tariffs || [])].sort((a, b) => b.version - a.version), activeId: act.id, production: isProduction(), defaults: TEST_SCENARIO };
+});
+route('POST', '/api/admin/tariffs', (c) => {
+  needStaff(c, '*');
+  const reason = String(c.body.reason || '').trim() || fail(400, 'Indica el motivo del cambio');
+  let t;
+  try { t = createVersion(c.db, c.now, c.user.id, { params: c.body.params || {}, name: c.body.name, note: c.body.note || reason, effectiveFrom: c.body.effectiveFrom, scenario: c.body.scenario }); }
+  catch (e) { fail(e.status || 400, e.message); }
+  audit(c, 'tarifa_borrador', `v${t.version}`, reason, 'borrador');
+  return { tariff: t };
+});
+route('POST', '/api/admin/tariffs/:id/approve', (c) => {
+  needStaff(c, '*');
+  const t = (c.db.tariffs || []).find((x) => x.id === c.params.id) || fail(404, 'Tarifa no encontrada');
+  const kind = c.body.kind === 'legal' ? 'legal' : 'commercial';
+  const reason = String(c.body.reason || '').trim() || fail(400, 'Indica quién aprueba y con qué documento');
+  t.approvals[kind] = { by: c.user.id, name: c.user.name, at: c.now, reason };
+  audit(c, `tarifa_aprobacion_${kind}`, `v${t.version}`, reason, 'aprobada');
+  return { tariff: t };
+});
+route('POST', '/api/admin/tariffs/:id/activate', (c) => {
+  needStaff(c, '*');
+  const t = (c.db.tariffs || []).find((x) => x.id === c.params.id) || fail(404, 'Tarifa no encontrada');
+  const reason = String(c.body.reason || '').trim() || fail(400, 'Indica el motivo');
+  if (!c.body.confirm) fail(400, 'Confirma la activación: las nuevas reservas usarán esta tarifa. Las ya hechas conservan la suya.');
+  try { activateTariff(c.db, c.now, t); } catch (e) { fail(e.status || 400, e.message); }
+  PRICING.params = activeTariff(c.db, c.now).params;
+  audit(c, 'tarifa_activar', `v${t.version}`, reason, t.status);
+  return { tariff: t };
+});
+
+// ── Promociones (desactivadas por defecto)
+route('GET', '/api/admin/promotions', (c) => { needStaff(c, 'payments'); return { promotions: c.db.promotions || [], enabled: activeTariff(c.db, c.now).params.promotionsEnabled }; });
+route('POST', '/api/admin/promotions', (c) => {
+  needStaff(c, '*');
+  const b = c.body;
+  const code = String(b.code || '').trim().toUpperCase();
+  if (!/^[A-Z0-9-]{3,20}$/.test(code)) fail(400, 'Código de 3 a 20 letras, números o guiones');
+  c.db.promotions = c.db.promotions || [];
+  if (c.db.promotions.some((x) => x.code === code && x.id !== b.id)) fail(409, 'Ya existe un código igual');
+  const type = b.type === 'fixed' ? 'fixed' : 'pct';
+  const value = Math.round(Number(b.value));
+  if (type === 'pct' ? !(value > 0 && value <= 50) : !(value > 0 && value <= 10000)) fail(400, type === 'pct' ? 'Porcentaje entre 1 y 50' : 'Importe entre 0,01 € y 100 €');
+  const fundedBy = ['platform', 'pro', 'shared'].includes(b.fundedBy) ? b.fundedBy : 'platform';
+  const reason = String(b.reason || '').trim() || fail(400, 'Indica el motivo');
+  const pr = { id: uid('promo'), code, name: String(b.name || code).slice(0, 60), kind: b.kind || 'codigo', type, value, startsAt: b.startsAt ? Number(b.startsAt) : null, endsAt: b.endsAt ? Number(b.endsAt) : null, budgetCents: Math.round(Number(b.budgetCents) || 0), maxUses: Math.round(Number(b.maxUses) || 0), perClient: Math.round(Number(b.perClient) || 1), minCents: Math.round(Number(b.minCents) || 0), firstBookingOnly: !!b.firstBookingOnly, zones: b.zones || [], conditions: String(b.conditions || '').slice(0, 300), fundedBy, proSharePct: Number(b.proSharePct) || 50, proOptIn: [], status: 'borrador', approvedAt: null, uses: 0, usedCents: 0, usedBy: [], createdAt: c.now, createdBy: c.user.id };
+  c.db.promotions.push(pr);
+  audit(c, 'promocion_crear', code, reason, 'borrador');
+  return { promotion: pr };
+});
+route('POST', '/api/admin/promotions/:id/status', (c) => {
+  needStaff(c, '*');
+  const pr = (c.db.promotions || []).find((x) => x.id === c.params.id) || fail(404, 'Promoción no encontrada');
+  const reason = String(c.body.reason || '').trim() || fail(400, 'Indica el motivo');
+  if (c.body.approve) pr.approvedAt = c.now;
+  if (c.body.status) {
+    if (c.body.status === 'activa' && isProduction() && !pr.approvedAt) fail(409, 'En producción una promoción necesita aprobación antes de activarse');
+    pr.status = ['borrador', 'activa', 'pausada', 'finalizada'].includes(c.body.status) ? c.body.status : pr.status;
+  }
+  audit(c, 'promocion_estado', pr.code, reason, pr.status);
+  return { promotion: pr };
+});
+
+// ── Panel financiero: cifras calculadas con los movimientos reales del libro contable.
+function financeReport(db, now, q) {
+  const DAY = 86400000;
+  const to = q.to ? localToMs(q.to, 24 * 60) : now + 1;
+  const from = q.from ? localToMs(q.from, 0) : to - 30 * DAY;
+  const keep = (e) => (!q.zoneId || e.refs.zoneId === q.zoneId) && (!q.proUserId || e.refs.proUserId === q.proUserId) && (!q.clientId || e.refs.clientId === q.clientId);
+  const L = (db.ledger || []).filter((e) => e.at >= from && e.at < to && keep(e));
+  const sum = (pred) => L.filter(pred).reduce((a, e) => a + e.cents, 0);
+  const acct = (a, kinds) => -sum((e) => e.account === a && (!kinds || kinds.includes(e.kind)));
+  const capturedPays = db.payments.filter((p) => p.capturedAt >= from && p.capturedAt < to && (!q.proUserId || p.proUserId === q.proUserId) && (!q.clientId || p.userId === q.clientId) && (!q.zoneId || db.requests.find((r) => r.id === p.requestId)?.zoneId === q.zoneId));
+  const visitsSettled = capturedPays.filter((p) => p.kind !== 'cancelacion').map((p) => db.visits.find((v) => v.id === p.visitId)).filter(Boolean).filter((v) => !q.kind || db.requests.find((r) => r.id === v.requestId)?.kind === q.kind);
+  const gmv = visitsSettled.reduce((a, v) => a + v.breakdown.service, 0);
+  const processed = sum((e) => e.account === 'cash:provider' && ['cobro', 'cobro_cancelacion'].includes(e.kind));
+  const refunds = -sum((e) => e.account === 'cash:provider' && ['devolucion', 'anulacion_cobro'].includes(e.kind));
+  const feeRev = acct('rev:client_fee');
+  const commRev = acct('rev:commission');
+  const acqRev = acct('rev:acquisition');
+  const cancelRev = acct('rev:cancellation');
+  const payoutFeeRev = acct('rev:payout_fee');
+  const promo = sum((e) => e.account === 'exp:promotions');
+  const comp = sum((e) => e.account === 'exp:compensations');
+  const tax = acct('tax:payable');
+  const gross = feeRev + commRev + acqRev + cancelRev + payoutFeeRev;
+  const visitsFor = (pays) => pays.reduce((a, p) => { const r = db.requests.find((x) => x.id === p.requestId); const P = r?.tariff?.params || activeTariff(db, now).params; return a + (p.capturedCents ? Math.round((p.capturedCents * (P.processing?.pct || 0)) / 100) + (P.processing?.fixedCents || 0) : 0); }, 0);
+  const processingCost = visitsFor(capturedPays);
+  const includedTax = visitsSettled.reduce((a, v) => a + (v.breakdown.includedTax || 0), 0);
+  const net = gross - promo - comp - includedTax;
+  const contribution = net - processingCost;
+  const compensations = sum((e) => e.kind === 'cobro_cancelacion' && e.account.startsWith('pro:')) * -1;
+  const proPending = db.users.reduce((a, u) => a + (u.roles.includes('pro') ? proBalances(db, u.id).pending + proBalances(db, u.id).held : 0), 0);
+  const proAvailable = db.users.reduce((a, u) => a + (u.roles.includes('pro') ? proBalances(db, u.id).available : 0), 0);
+  const wds = (db.withdrawals || []).filter((w) => w.createdAt >= from && w.createdAt < to && (!q.proUserId || w.proUserId === q.proUserId));
+  const reqs = db.requests.filter((r) => r.createdAt >= from && r.createdAt < to && (!q.zoneId || r.zoneId === q.zoneId) && (!q.proUserId || r.proUserId === q.proUserId) && (!q.kind || r.kind === q.kind));
+  const accepted = reqs.filter((r) => r.status === 'aceptada');
+  const clients = [...new Set(visitsSettled.map((v) => v.clientId))];
+  const firstAt = {};
+  for (const v of db.visits.filter((x) => x.status === 'completada' && !x.historical)) firstAt[v.clientId] = Math.min(firstAt[v.clientId] ?? Infinity, v.completedAt || 0);
+  const newClients = clients.filter((cid) => firstAt[cid] >= from);
+  const repeatClients = clients.filter((cid) => visitsSettled.filter((v) => v.clientId === cid).length > 1 || firstAt[cid] < from);
+  const visitsInRange = db.visits.filter((v) => !v.historical && localToMs(v.date, v.start) >= from && localToMs(v.date, v.start) < to);
+  const searches = Object.entries(db.metrics?.searchesByDay || {}).filter(([d]) => localToMs(d, 0) >= from && localToMs(d, 0) < to).reduce((a, [, n]) => a + n, 0);
+  const activePros = new Set(visitsSettled.map((v) => v.proUserId)).size;
+  return {
+    range: { from, to, fromDate: localParts(from).date, toDate: localParts(to - 1).date }, filters: q,
+    volume: { gmvCents: gmv, processedCents: processed, refundsCents: refunds, netProcessedCents: processed - refunds, visits: visitsSettled.length, avgBookingCents: visitsSettled.length ? Math.round(gmv / visitsSettled.length) : 0 },
+    revenue: { clientFeeCents: feeRev, commissionCents: commRev, acquisitionCents: acqRev, cancellationCents: cancelRev, payoutFeeCents: payoutFeeRev, grossCents: gross, promotionsCents: promo, compensationsCents: comp, taxCents: tax + includedTax, processingCostCents: processingCost, processingIsEstimate: true, netCents: net, contributionCents: contribution },
+    pros: { pendingCents: proPending, availableCents: proAvailable, cancellationCompensationsCents: compensations, active: activePros },
+    payouts: { count: wds.length, sentCents: wds.filter((w) => ['enviada', 'confirmada'].includes(w.status)).reduce((a, w) => a + w.netCents, 0), failed: wds.filter((w) => ['fallida', 'devuelta'].includes(w.status)).length },
+    risk: { failedPayments: db.payments.filter((p) => p.status === 'fallido' && p.createdAt >= from && p.createdAt < to).length, inReview: db.incidents.filter((i) => i.status !== 'resuelta' && i.visitId).length, disputes: db.payments.filter((p) => p.disputed).length },
+    customers: { active: clients.length, new: newClients.length, repeat: repeatClients.length, repeatPct: clients.length ? Math.round((repeatClients.length / clients.length) * 100) : null, revenuePerClientCents: clients.length ? Math.round(gross / clients.length) : 0, revenuePerProCents: activePros ? Math.round(gross / activePros) : 0, visitsPerClient: clients.length ? Math.round((visitsSettled.length / clients.length) * 10) / 10 : 0, activeRecurring: db.requests.filter((r) => r.kind === 'series' && r.status === 'aceptada' && db.visits.some((v) => v.requestId === r.id && ACTIVE_VISIT.has(v.status))).length },
+    funnel: { searches, requests: reqs.length, accepted: accepted.length, conversionPct: searches ? Math.round((accepted.length / searches) * 1000) / 10 : null, acceptancePct: reqs.length ? Math.round((accepted.length / reqs.length) * 100) : null, cancelRatePct: visitsInRange.length ? Math.round((visitsInRange.filter((v) => v.status === 'cancelada').length / visitsInRange.length) * 100) : null },
+    reconciliation: reconcile(db), provider: prov(db).name, tariff: (() => { const t = activeTariff(db, now); return { version: t.version, name: t.name, scenario: t.scenario }; })(),
+    notice: 'El dinero procesado no son ingresos de Chachat: los ingresos son gastos de gestión y comisiones. El coste de procesamiento es una estimación con la tarifa de cada reserva hasta conectar los informes del proveedor.',
+  };
+}
+route('GET', '/api/admin/finance', (c) => {
+  needStaff(c, 'payments');
+  const q = { from: c.query.from, to: c.query.to, zoneId: c.query.zoneId || null, proUserId: c.query.proUserId || null, clientId: c.query.clientId || null, kind: c.query.kind || null };
+  const rep = financeReport(c.db, c.now, q);
+  if (c.query.format === 'csv' || c.query.format === 'xls') {
+    audit(c, 'exportar_finanzas', c.query.format, `${rep.range.fromDate} → ${rep.range.toDate}`, 'ok');
+    const rows = [['Concepto', 'Importe (€)'], ['Desde', rep.range.fromDate], ['Hasta', rep.range.toDate],
+      ['Volumen de servicios (GMV)', cents(rep.volume.gmvCents)], ['Dinero procesado', cents(rep.volume.processedCents)], ['Devoluciones', cents(rep.volume.refundsCents)],
+      ['Gastos de gestión', cents(rep.revenue.clientFeeCents)], ['Comisiones', cents(rep.revenue.commissionCents)], ['Captación', cents(rep.revenue.acquisitionCents)], ['Cancelaciones (Chachat)', cents(rep.revenue.cancellationCents)], ['Comisiones de retirada', cents(rep.revenue.payoutFeeCents)],
+      ['Ingresos brutos', cents(rep.revenue.grossCents)], ['Promociones', cents(rep.revenue.promotionsCents)], ['Compensaciones', cents(rep.revenue.compensationsCents)], ['Impuestos', cents(rep.revenue.taxCents)], ['Coste de procesamiento (estimado)', cents(rep.revenue.processingCostCents)], ['Ingresos netos', cents(rep.revenue.netCents)], ['Margen de contribución', cents(rep.revenue.contributionCents)],
+      ['Saldo pendiente de profesionales', cents(rep.pros.pendingCents)], ['Saldo disponible de profesionales', cents(rep.pros.availableCents)], ['Transferencias enviadas', cents(rep.payouts.sentCents)],
+      [], ['Movimientos del libro contable'], ['Fecha', 'Tipo', 'Cuenta', 'Importe (€)', 'Pago', 'Visita'],
+      ...(c.db.ledger || []).filter((e) => e.at >= rep.range.from && e.at < rep.range.to).map((e) => [fmtStampIso(e.at), e.kind, e.account.replace(/^pro:([^:]+):/, 'pro:…:'), cents(e.cents), e.refs.paymentId || '', e.refs.visitId || ''])];
+    if (c.query.format === 'csv') return { __raw: utf8(toCsv(rows)), type: 'text/csv; charset=utf-8', filename: `finanzas-${rep.range.fromDate}-${rep.range.toDate}.csv` };
+    return { __raw: utf8(toXls(rows)), type: 'application/vnd.ms-excel', filename: `finanzas-${rep.range.fromDate}-${rep.range.toDate}.xls` };
+  }
+  return { report: rep };
+}, { allowQueryToken: true });
+const fmtStampIso = (ms) => { const p = localParts(ms); return `${p.date} ${String(Math.floor(p.min / 60)).padStart(2, '0')}:${String(p.min % 60).padStart(2, '0')}`; };
+// Hoja de cálculo XML (SpreadsheetML), se abre con Excel sin dependencias.
+const xesc = (s) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+const toXls = (rows) => `<?xml version="1.0" encoding="UTF-8"?>\n<?mso-application progid="Excel.Sheet"?>\n<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="Finanzas"><Table>${rows.map((r) => `<Row>${r.map((x) => { const n = /^-?\d+,\d{2}$/.test(String(x)); return `<Cell><Data ss:Type="${n ? 'Number' : 'String'}">${xesc(n ? String(x).replace(',', '.') : x)}</Data></Cell>`; }).join('')}</Row>`).join('')}</Table></Worksheet></Workbook>`;
+route('GET', '/api/admin/reconcile', (c) => { needStaff(c, 'payments'); return reconcile(c.db); });
+route('GET', '/api/admin/operations/:ref', (c) => {
+  needStaff(c, 'payments');
+  const key = c.params.ref;
+  const r = c.db.requests.find((x) => x.id === key || x.ref === key);
+  if (!r) fail(404, 'Operación no encontrada');
+  const pays = c.db.payments.filter((p) => p.requestId === r.id);
+  return { request: requestSummary(c.db, c.user, r), visits: c.db.visits.filter((v) => v.requestId === r.id), payments: pays.map(payView), ledger: (c.db.ledger || []).filter((e) => e.refs.requestId === r.id), earnings: c.db.payouts.filter((po) => pays.some((p) => p.id === po.paymentId)), receipts: c.db.receipts.filter((x) => x.requestId === r.id), relationship: relationship(c.db, r.clientId, r.profileId), tariff: r.tariff };
+});
+
 route('POST', '/api/admin/profiles/:id/verify', (c) => {
   needStaff(c, 'verify');
   const p = profileOf(c.db, c.params.id) || fail(404, 'Perfil no encontrado');
@@ -1765,14 +2718,10 @@ route('GET', '/api/admin/dashboard', (c) => {
 
 // ── Ajustes de negocio editables desde el panel (solo admin). Se guardan en la base y se
 // aplican sobre CONFIG al arrancar y en cada cambio; /api/config los devuelve a la app.
+// Las condiciones económicas viven en las versiones de tarifa (/api/admin/tariffs).
 const EDITABLE = {
-  'money.commissionPct': { min: 0, max: 40, label: 'Comisión sobre el importe de la profesional (%)' },
-  'money.clientFeeCents': { min: 0, max: 1000, label: 'Gastos de gestión por visita para el cliente (céntimos)' },
-  'cancellation.freeUntilHours': { min: 0, max: 168, label: 'Cancelación gratuita hasta (horas antes)' },
-  'cancellation.lateFeePct': { min: 0, max: 100, label: 'Cargo por cancelación tardía (%)' },
-  'booking.requestExpiryHours': { min: 1, max: 72, label: 'Caducidad de una solicitud sin respuesta (horas)' },
-  'booking.closeReviewHours': { min: 1, max: 168, label: 'Plazo para reclamar tras la visita (horas)' },
-  'booking.payoutHoldHours': { min: 0, max: 336, label: 'Retención antes de pagar a la profesional (horas)' },
+  'booking.closeReviewHours': { min: 1, max: 168, label: 'Plazo para revisar una visita sin cobro automático (horas)' },
+  'booking.extensionExpiryMin': { min: 5, max: 60, label: 'Tiempo para responder a una ampliación (minutos)' },
 };
 const getPath = (o, k) => k.split('.').reduce((a, x) => a?.[x], o);
 const setPath = (o, k, v) => { const ks = k.split('.'); const last = ks.pop(); ks.reduce((a, x) => a[x], o)[last] = v; };
@@ -1780,7 +2729,7 @@ const DEFAULTS = Object.fromEntries(Object.keys(EDITABLE).map((k) => [k, getPath
 export function applySettings(db) {
   for (const [k, v] of Object.entries(DEFAULTS)) setPath(CONFIG, k, v);
   for (const [k, v] of Object.entries(db.settings || {})) if (EDITABLE[k]) setPath(CONFIG, k, v);
-  CONFIG.cancellation.text = `Cancelación gratuita hasta ${CONFIG.cancellation.freeUntilHours} h antes. Después se cobra el ${CONFIG.cancellation.lateFeePct} % de la visita.`;
+
 }
 route('GET', '/api/admin/settings', (c) => {
   needStaff(c, '*');

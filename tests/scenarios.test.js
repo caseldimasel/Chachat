@@ -44,7 +44,7 @@ test('A · una hora el viernes 17–18 en Chamberí con Ana, de la búsqueda al 
   const r = await search({ zoneId: 'chamberi', tasks: ['habitual'], spec });
   const ana = r.exact.find((c) => c.id === 'ana');
   assert.ok(ana, 'Ana aparece como coincidencia exacta');
-  assert.equal(ana.perVisitCents, 1800);
+  assert.equal(ana.perVisitCents, 1890, '18 € + 5 % de gastos de gestión (escenario de pruebas)');
   assert.ok(!r.exact.some((c) => c.id === 'diego'), 'Diego (mínimo 2 h) no es coincidencia exacta de una hora');
 
   const marina = await login('u_marina', 'client');
@@ -59,7 +59,7 @@ test('A · una hora el viernes 17–18 en Chamberí con Ana, de la búsqueda al 
 
   const req = (await request(marina, 'ana', spec, { key: 'a1' })).request;
   assert.equal(req.status, 'enviada');
-  assert.equal(req.version.totalCents, 1800);
+  assert.equal(req.version.totalCents, 1890);
 
   const ana_ = await login('u_ana', 'pro');
   const view = await ok(ana_, 'GET', `/api/requests/${req.id}`);
@@ -76,13 +76,13 @@ test('A · una hora el viernes 17–18 en Chamberí con Ana, de la búsqueda al 
   await ok(ana_, 'POST', `/api/visits/${visit.id}/event`, { type: 'empezar' });
   await clock({ visitId: visit.id, phase: 'end' });
   await ok(ana_, 'POST', `/api/visits/${visit.id}/event`, { type: 'terminar', tasksDone: ['Baño'] });
-  const conf = await ok(marina, 'POST', `/api/visits/${visit.id}/confirm`, { expectedTotal: 1800, idempotencyKey: 'c1' });
+  const conf = await ok(marina, 'POST', `/api/visits/${visit.id}/confirm`, { expectedTotal: 1890, idempotencyKey: 'c1' });
   assert.equal(conf.payment.status, 'cobrado');
-  assert.equal(conf.payment.capturedCents, 1800);
-  const again = await ok(marina, 'POST', `/api/visits/${visit.id}/confirm`, { expectedTotal: 1800, idempotencyKey: 'c1' });
-  assert.equal(again.payment.capturedCents, 1800, 'confirmar dos veces no cobra dos veces');
+  assert.equal(conf.payment.capturedCents, 1890);
+  const again = await ok(marina, 'POST', `/api/visits/${visit.id}/confirm`, { expectedTotal: 1890, idempotencyKey: 'c1' });
+  assert.equal(again.payment.capturedCents, 1890, 'confirmar dos veces no cobra dos veces');
   const rc = await ok(marina, 'GET', `/api/receipts/${conf.payment.receiptId}`);
-  assert.equal(rc.receipt.totalCents, 1800);
+  assert.equal(rc.receipt.totalCents, 1890);
   const pdf = await call(marina, 'GET', `/api/receipts/${conf.payment.receiptId}/pdf`);
   assert.equal(pdf.status, 200);
   assert.ok(Buffer.from(pdf.data).toString('latin1').includes('Sin valor fiscal'));
@@ -97,9 +97,9 @@ test('B · martes y jueves 10–12 durante 4 semanas: Elena 8/8 y Lucía 7/8 con
   const r = await search({ zoneId: 'chamberi', tasks: ['habitual'], spec });
   const elena = card(r, 'elena');
   assert.deepEqual([elena.coverage.ok, elena.coverage.total], [8, 8]);
-  assert.equal(elena.perVisitCents, 3200);
-  assert.equal(elena.perVisitCents * 2, 6400, '64 € por semana');
-  assert.equal(elena.totalCents, 25600);
+  assert.equal(elena.perVisitCents, 3360, '32 € + 1,60 € de gestión');
+  assert.equal(elena.perVisitCents * 2, 6720, '67,20 € por semana');
+  assert.equal(elena.totalCents, 26880, '268,80 € por cuatro semanas');
   const lucia = card(r, 'lucia');
   assert.deepEqual([lucia.coverage.ok, lucia.coverage.total], [7, 8]);
   const secondThu = addDays(ref, 10);
@@ -112,7 +112,7 @@ test('B · martes y jueves 10–12 durante 4 semanas: Elena 8/8 y Lucía 7/8 con
   const slots = expandSpec(withAlt);
   assert.equal(slots.length, 8);
   const req = (await request(marina, 'lucia', withAlt)).request;
-  assert.equal(req.version.totalCents, 24000, '8 visitas · 240 €');
+  assert.equal(req.version.totalCents, 25200, '8 visitas · 240 € + 5 %');
   const lu = await login('u_lucia', 'pro');
   await ok(lu, 'POST', `/api/requests/${req.id}/accept`, { version: 1 });
   const ag = await ok(lu, 'GET', `/api/pro/agenda?from=${ref}&days=28`);
@@ -135,15 +135,15 @@ test('C · Elena L–V 9–10 durante 4 semanas: 20 visitas, quitar un miércole
   const el = card(r, 'elena');
   assert.equal(el.coverage.total, 20);
   assert.equal(el.coverage.ok, 20);
-  assert.equal(el.perVisitCents * 5, 8000, '80 € por semana');
-  assert.equal(el.totalCents, 32000);
+  assert.equal(el.perVisitCents * 5, 8400, '80 € por semana + 5 %');
+  assert.equal(el.totalCents, 33600);
   const wed = addDays(ref, 2);
   const spec2 = { ...spec, removed: [wed] };
   const slots = expandSpec(spec2);
   assert.equal(slots.length, 19);
   const marina = await login('u_marina', 'client');
   const req = (await request(marina, 'elena', spec2)).request;
-  assert.equal(req.version.totalCents, 30400, '19 visitas · 304 €');
+  assert.equal(req.version.totalCents, 31920, '19 visitas · 304 € + 5 %');
   const el_ = await login('u_elena', 'pro');
   await ok(el_, 'POST', `/api/requests/${req.id}/accept`, { version: 1 });
   const full = await ok(marina, 'GET', `/api/requests/${req.id}`);
@@ -174,26 +174,26 @@ test('D · ampliación de 30 min: 32 → 40 € si se acepta y cabe; 32 € si s
   const vv = await ok(p, 'GET', `/api/visits/${v.id}`);
   assert.equal(vv.extendCheck.ok, true);
   const e = (await ok(p, 'POST', `/api/visits/${v.id}/extension`, { minutes: 30 })).extension;
-  assert.equal(e.priceDelta, 800);
-  assert.equal(e.newTotal, 4000);
-  await ok(marina, 'POST', `/api/visits/${v.id}/extension/respond`, { accept: true, expectedTotal: 4000 });
-  assert.equal((await ok(marina, 'GET', `/api/visits/${v.id}`)).visit.breakdown.total, 4000);
+  assert.equal(e.priceDelta, 840, '8 € + 0,40 € de gestión');
+  assert.equal(e.newTotal, 4200);
+  await ok(marina, 'POST', `/api/visits/${v.id}/extension/respond`, { accept: true, expectedTotal: 4200 });
+  assert.equal((await ok(marina, 'GET', `/api/visits/${v.id}`)).visit.breakdown.total, 4200);
 
   // Rechazada
   await ok(null, 'POST', '/api/demo/reset');
   ({ marina, p, v } = await runningVisit({ date: day, start: 540, dur: 120 }));
   await ok(p, 'POST', `/api/visits/${v.id}/extension`, { minutes: 30 });
   await ok(marina, 'POST', `/api/visits/${v.id}/extension/respond`, { accept: false });
-  assert.equal((await ok(marina, 'GET', `/api/visits/${v.id}`)).visit.breakdown.total, 3200);
+  assert.equal((await ok(marina, 'GET', `/api/visits/${v.id}`)).visit.breakdown.total, 3360);
 
   // Caducada: se mantiene la hora de fin
   await ok(null, 'POST', '/api/demo/reset');
   ({ marina, p, v } = await runningVisit({ date: day, start: 540, dur: 120 }));
   await ok(p, 'POST', `/api/visits/${v.id}/extension`, { minutes: 30 });
   await clock({ advanceMin: 20 });
-  const late = await call(marina, 'POST', `/api/visits/${v.id}/extension/respond`, { accept: true, expectedTotal: 4000 });
+  const late = await call(marina, 'POST', `/api/visits/${v.id}/extension/respond`, { accept: true, expectedTotal: 4200 });
   assert.equal(late.status, 409);
-  assert.equal((await ok(marina, 'GET', `/api/visits/${v.id}`)).visit.breakdown.total, 3200);
+  assert.equal((await ok(marina, 'GET', `/api/visits/${v.id}`)).visit.breakdown.total, 3360);
 
   // Conflicto: otra visita justo después impide ampliar
   await ok(null, 'POST', '/api/demo/reset');
@@ -234,13 +234,13 @@ test('E · concurrencia, reintentos, pagos y permisos', async () => {
   await ok(el, 'POST', `/api/visits/${v.id}/event`, { type: 'empezar' });
   await clock({ visitId: v.id, phase: 'end' });
   await ok(el, 'POST', `/api/visits/${v.id}/event`, { type: 'terminar' });
-  const conf = await ok(winner.tok, 'POST', `/api/visits/${v.id}/confirm`, { expectedTotal: 3200 });
+  const conf = await ok(winner.tok, 'POST', `/api/visits/${v.id}/confirm`, { expectedTotal: 3360 });
   const payId = conf.payment.id;
   const ev = { eventId: 'evt_1', paymentId: payId, type: 'captured' };
   await ok(null, 'POST', '/api/payments/webhook', ev);
   await ok(null, 'POST', '/api/payments/webhook', ev);
   const pay = (await ok(winner.tok, 'GET', `/api/payments/${payId}`)).payment;
-  assert.equal(pay.capturedCents, 3200, 'el evento duplicado no cobra dos veces');
+  assert.equal(pay.capturedCents, 3360, 'el evento duplicado no cobra dos veces');
 
   // Devolución parcial por soporte.
   const sup = await login('u_soporte');
@@ -251,7 +251,11 @@ test('E · concurrencia, reintentos, pagos y permisos', async () => {
   const rc = await ok(winner.tok, 'GET', `/api/receipts/${conf.payment.receiptId}`);
   assert.equal(rc.receipt.refunds[0].amountCents, 800);
   const earn = await ok(el, 'GET', '/api/pro/earnings');
-  assert.equal(earn.rows.find((x) => x.visitId === v.id).amount, 2400, 'el ajuste llega a los ingresos');
+  const row = earn.rows.find((x) => x.visitId === v.id);
+  assert.equal(row.adjustments.length, 1, 'el ajuste llega a los ingresos');
+  assert.ok(row.amount > 0 && row.amount < 3200 && -row.adjustments[0].amountCents < 800, 'la profesional asume su parte proporcional, no la devolución entera');
+  const rec = await ok(sup, 'GET', '/api/admin/reconcile');
+  assert.equal(rec.ok, true, JSON.stringify(rec.issues));
 
   // Accesos cruzados denegados.
   const other = winner.tok === marina ? jorge : marina;
@@ -310,7 +314,7 @@ test('F · perfil nuevo: sin fotos, 17 €/h, mínimo 2 h, martes por la mañana
   assert.equal(bad.status, 400, 'incoherencia «una hora» con mínimo de 2 h');
   const miss = await call(nora, 'POST', '/api/pro/publish');
   assert.equal(miss.status, 400, 'no publica sin método de cobro');
-  await ok(nora, 'POST', '/api/pro/verify', { type: 'payout' });
+  await ok(nora, 'POST', '/api/pro/payout-account', { holderName: 'Nora Vidal', iban: 'ES91 2100 0418 4502 0005 1332', ownAccount: true });
   const pub = await ok(nora, 'POST', '/api/pro/publish');
   const id = pub.profile.id;
   const spec = { type: 'weekly', startDate: ref, weeks: 4, days: [2], start: 540, dur: 120 };
@@ -383,9 +387,9 @@ test('H · cambiar una sola visita de una serie (aceptado), cancelar con la pol�
   assert.equal(early.preview.feeCents, 0);
   await clock({ visitId: first.id, phase: 'before' });
   const late = await ok(marina, 'POST', `/api/requests/${req.id}/cancel-dates`, { visitIds: [first.id], preview: true });
-  assert.equal(late.preview.feeCents, 1600, '50 % de 32 € al cancelar con menos de 24 h');
+  assert.equal(late.preview.feeCents, 2400, '75 % de 32 € al cancelar con menos de 2 h (escenario de pruebas)');
   // Prueba 18: volver a contratar a la misma persona (nueva solicitud con el mismo perfil).
   const again = (await request(marina, 'elena', { type: 'once', date: addDays(ref, 21), start: 600, dur: 120 }, { key: 'repetir' })).request;
-  assert.equal(again.version.totalCents, 3200);
+  assert.equal(again.version.totalCents, 3360);
   await ok(el, 'POST', `/api/requests/${again.id}/accept`, { version: 1 });
 });

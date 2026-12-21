@@ -2,7 +2,11 @@
 import { CONFIG } from '../public/shared/config.js';
 import { zoneById, distanceKm } from '../public/shared/catalog.js';
 import { weekday, localToMs, fmtTime, fmtDayNum } from '../public/shared/time.js';
-import { visitBreakdown } from '../public/shared/money.js';
+import { quote, ZERO_TARIFF } from '../public/shared/pricing.js';
+
+// Parámetros de la tarifa vigente para estimaciones (búsqueda, perfiles). Lo fija el
+// despachador en cada petición. Las reservas usan siempre su propia copia guardada.
+export const PRICING = { params: ZERO_TARIFF };
 
 export const ACTIVE_VISIT = new Set(['confirmada', 'en_curso', 'pendiente_cierre']);
 
@@ -39,8 +43,11 @@ export function supplementFor(profile, tasks = []) {
   return (tasks.length ? tasks : ['habitual']).reduce((a, t) => a + (profile.services.find((s) => s.taskId === t)?.supplementCents || 0), 0);
 }
 
-export function priceSlot(profile, tasks, dur) {
-  return visitBreakdown({ rateCents: rateFor(profile, tasks), durMin: dur, supplementCents: supplementFor(profile, tasks) });
+export function priceSlot(profile, tasks, dur, opts = {}) {
+  return quote(opts.params || PRICING.params, {
+    rateCents: opts.rateCents ?? rateFor(profile, tasks), durMin: dur, supplementCents: opts.supplementCents ?? supplementFor(profile, tasks), fixedCents: opts.fixedCents ?? null,
+    minBookingCents: profile.minBookingCents || 0, level: opts.level || profile.level || 'bronce', first: opts.first ?? true, kind: opts.kind || 'single', discount: opts.discount || null,
+  });
 }
 
 // Comprueba una fecha concreta. Devuelve motivos legibles.
