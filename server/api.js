@@ -369,7 +369,7 @@ function captureLines(b, proUserId) {
     { account: 'rev:acquisition', cents: -b.acquisition }, { account: 'tax:payable', cents: -((b.feeTax || 0) + (b.commissionTax || 0)) },
   ];
 }
-// Quita dinero de la profesional: primero de lo pendiente/retenido de esa visita, luego de su
+// Quita dinero de quien presta el servicio: primero de lo pendiente/retenido de esa visita, luego de su
 // saldo disponible y, si no alcanza, queda como saldo negativo (a compensar con futuros cobros).
 function debitProLines(db, proUserId, cents, earning) {
   const lines = [];
@@ -427,7 +427,7 @@ function makeReceipt(db, now, v, pay, r, { kind = 'servicio', cancel = null } = 
     rateCents: v.breakdown.rateCents, extras: v.extensions?.filter((e) => e.status === 'aceptada').map((e) => ({ label: `Tiempo adicional ${e.minutes} min`, cents: e.priceDelta })) || [],
     breakdown: clientView(v.breakdown), cancel, totalCents: pay.capturedCents, methodMasked: pay.methodMasked, status: 'cobrado', test: prov(db).name === 'simulado', refunds: [],
     tariff: r?.tariff ? { version: r.tariff.version, name: r.tariff.name } : null,
-    notice: 'Justificante de pago. No es una factura. El servicio lo presta la profesional; Chachat actúa como intermediario y cobra los gastos de gestión indicados.',
+    notice: 'Justificante de pago. No es una factura. El servicio lo presta quien presta el servicio; Chachat actúa como intermediario y cobra los gastos de gestión indicados.',
   };
   db.receipts.push(rc);
   pay.receiptId = rc.id;
@@ -435,7 +435,7 @@ function makeReceipt(db, now, v, pay, r, { kind = 'servicio', cancel = null } = 
   return rc;
 }
 
-// Devolución de un pago cobrado. Reparte la devolución entre la profesional y Chachat en la
+// Devolución de un pago cobrado. Reparte la devolución entre quien presta el servicio y Chachat en la
 // misma proporción del cobro, salvo que se indique otro reparto.
 function refundPayment(db, now, pay, amount, { reason = '', by = 'sistema', key } = {}) {
   amount = Math.round(amount);
@@ -620,9 +620,9 @@ function syncConfigFromTariff(t) {
   const tiers = [...P.cancellation.tiers].sort((a, b) => b.fromHours - a.fromHours);
   CONFIG.cancellation.freeUntilHours = tiers.find((x) => x.pct === 0)?.fromHours ?? 0;
   CONFIG.cancellation.tiers = tiers;
-  CONFIG.cancellation.text = tiers.every((x) => !x.pct) ? 'Cancelación sin coste.' : `Sin coste hasta ${CONFIG.cancellation.freeUntilHours} h antes. Después: ${tiers.filter((x) => x.pct).map((x, i, arr) => `${x.pct} % del servicio ${x.fromHours ? `entre ${x.fromHours} y ${tiers[tiers.indexOf(x) - 1].fromHours} h antes` : `con menos de ${tiers[tiers.indexOf(x) - 1].fromHours} h`}`).join(', ')}. Los gastos de gestión se devuelven. Si cancela la profesional, recuperas todo.`;
+  CONFIG.cancellation.text = tiers.every((x) => !x.pct) ? 'Cancelación sin coste.' : `Sin coste hasta ${CONFIG.cancellation.freeUntilHours} h antes. Después: ${tiers.filter((x) => x.pct).map((x, i, arr) => `${x.pct} % del servicio ${x.fromHours ? `entre ${x.fromHours} y ${tiers[tiers.indexOf(x) - 1].fromHours} h antes` : `con menos de ${tiers[tiers.indexOf(x) - 1].fromHours} h`}`).join(', ')}. Los gastos de gestión se devuelven. Si cancela quien presta el servicio, recuperas todo.`;
   CONFIG.tariff = { version: t.version, name: t.name, scenario: t.scenario, clientFeePct: P.clientFee.pct, levels: P.levels, cancellation: P.cancellation, schedule: P.schedule, payouts: P.payouts, tax: P.tax, promotionsEnabled: P.promotionsEnabled,
-    captureText: P.schedule.captureMode === 'on_accept' ? 'El cobro se confirma cuando la profesional acepta.' : `El cobro de cada visita se hace ${P.schedule.captureAfterEndHours} h después de terminar, salvo que abras una incidencia.` };
+    captureText: P.schedule.captureMode === 'on_accept' ? 'El cobro se confirma cuando quien presta el servicio acepta.' : `El cobro de cada visita se hace ${P.schedule.captureAfterEndHours} h después de terminar, salvo que abras una incidencia.` };
 }
 export function tick(db, now) {
   const tNow = activeTariff(db, now);
@@ -897,7 +897,7 @@ route('GET', '/api/profiles/:id', (c) => {
   const reviews = c.db.reviews.filter((r) => r.profileId === p.id && !r.hidden).sort((a, b) => b.at - a.at).slice(0, 3).map(reviewView);
   return { profile: publicProfile(c.db, p, { full: true }), reviews, next: nextFreeSlot(c.db, p, c.now) };
 });
-// Calendario de una profesional: para cada día, las horas de inicio libres con esa duración.
+// Calendario de un perfil profesional: para cada día, las horas de inicio libres con esa duración.
 route('GET', '/api/profiles/:id/availability', (c) => {
   const p = profileOf(c.db, c.params.id);
   if (!p || p.status !== 'published') fail(404, 'Este perfil no está disponible');
@@ -1088,7 +1088,7 @@ route('POST', '/api/conversations/:id/report', (c) => {
   return { ok: true, message: 'Hemos recibido tu denuncia. Soporte la revisará.' };
 });
 // Propuesta desde el chat
-// Propuesta desde el chat. La profesional puede fijar precio por hora (o cerrado, si la
+// Propuesta desde el chat. Quien presta el servicio puede fijar precio por hora (o cerrado, si la
 // tarifa lo permite), suplemento y notas; el cliente recibe una tarjeta con su total.
 function proposalTerms(c, p) {
   const b = c.body;
@@ -1143,7 +1143,7 @@ function createRequestRecord(c, { client, profile, slots, tasks, spec, prioritie
   }
   return r;
 }
-// Preautoriza la primera visita antes de enviar la solicitud a la profesional (si la fecha
+// Preautoriza la primera visita antes de enviar la solicitud a quien presta el servicio (si la fecha
 // está dentro de la validez de una retención; si no, la tarjeta queda guardada y se retiene
 // 48 h antes). Si el banco pide autenticación, la solicitud espera a que se complete.
 function preauthorize(db, now, r) {
@@ -1197,7 +1197,7 @@ function requestSummary(db, user, r) {
     economics: role === 'pro' || role === 'support' ? proEconomics(db, r, v) : undefined,
   };
 }
-// Explicación para la profesional de cada comisión aplicada.
+// Explicación para quien presta el servicio de cada comisión aplicada.
 function proEconomics(db, r, v) {
   const params = r.tariff?.params;
   const lv = params?.levels?.[r.level] || {};
@@ -1244,7 +1244,7 @@ route('POST', '/api/quote', (c) => {
     slots: v.slots.map((s) => ({ date: s.date, start: s.start, dur: s.dur, breakdown: clientView(s.breakdown) })), totals: clientView(sumQuotes(v.slots.map((s) => s.breakdown))),
     perVisit: clientView(v.slots[0].breakdown), weekly: weekly ? { total: weekly.total, service: weekly.service, count: weekly.count } : null, fourWeeks: slots.length > 1 ? (() => { const q4 = sumQuotes(v.slots.filter((s) => s.date < addDays(mondayOf(slots[0].date), 28)).map((s) => s.breakdown)); return { total: q4.total, service: q4.service, count: q4.count }; })() : null,
     authorize: authorizeNow ? { cents: v.slots[0].breakdown.total, when: 'ahora', text: `Al enviar la solicitud se preautorizan ${fmtMoney(v.slots[0].breakdown.total)}. No es un cobro: se anula si no te aceptan.` } : { cents: 0, when: 'despues', text: `Hoy no se retiene nada. Guardamos tu tarjeta y retendremos el importe ${S2.recurringAuthorizeBeforeHours} h antes de la visita.` },
-    captureText: S2.captureMode === 'on_accept' ? 'El cobro se confirma cuando la profesional acepta.' : `El cobro definitivo de cada visita se hace ${S2.captureAfterEndHours} h después de terminar, salvo que abras una incidencia.`,
+    captureText: S2.captureMode === 'on_accept' ? 'El cobro se confirma cuando quien presta el servicio acepta.' : `El cobro definitivo de cada visita se hace ${S2.captureAfterEndHours} h después de terminar, salvo que abras una incidencia.`,
     recurringText: slots.length > 1 ? `Cada visita tiene su propio pago: se retiene ${S2.recurringAuthorizeBeforeHours} h antes y se cobra al terminar. Nunca cobramos varias semanas por adelantado.` : null,
     cancellation: t.params.cancellation.tiers.map((x, i, arr) => ({ fromHours: x.fromHours, pct: x.pct, label: cancellationQuote(t.params, v.slots[0].breakdown, { hoursBefore: x.fromHours, by: 'client' }).rule })),
     tariff: { version: t.version, name: t.name, scenario: t.scenario }, promo: fake.promoDiscount ? { code: fake.promoDiscount.code, cents: fake.promoDiscount.cents } : null,
@@ -1343,7 +1343,7 @@ route('POST', '/api/requests/:id/accept', (c) => {
     if (c.body.expectedTotal != null && Number(c.body.expectedTotal) !== v.totalCents) fail(409, `El importe ha cambiado a ${fmtMoney(v.totalCents)}. Revísalo antes de aceptar.`, { code: 'price_changed' });
   }
   const p = profileOf(c.db, r.profileId);
-  // No se aceptan reservas cuyo dinero luego no se pueda entregar a la profesional.
+  // No se aceptan reservas cuyo dinero luego no se pueda entregar a quien presta el servicio.
   const acct = payoutAccountOf(c.db, r.proUserId);
   if (!acct || acct.status !== 'verificada') fail(409, role === 'pro' ? 'Antes de aceptar reservas, configura tu cuenta de cobro para poder recibir el dinero.' : `${p.firstName} todavía no puede recibir pagos. Te avisaremos cuando pueda.`, { code: 'payout_account', link: '/profesional/cobros' });
   // Validación atómica de todas las fechas: o todas o ninguna.
@@ -1444,7 +1444,7 @@ route('POST', '/api/requests/:id/payment', (c) => {
 });
 
 // Cancelar fechas concretas de una reserva confirmada. Antes de confirmar se muestra el
-// desglose exacto: qué se retuvo, qué se cobra, qué recibe la profesional y qué recuperas.
+// desglose exacto: qué se retuvo, qué se cobra, qué recibe quien presta el servicio y qué recuperas.
 function cancelPreview(c, r, role, vis, { justified = false, noShow = false } = {}) {
   const params = reqParams(c.db, r, c.now);
   return vis.map((v) => {
@@ -2038,7 +2038,7 @@ route('DELETE', '/api/pro/blocks/:id', (c) => {
   c.db.blocks = c.db.blocks.filter((b) => !(b.id === c.params.id && b.profileId === p.id));
   return { ok: true };
 });
-// ── Dinero de la profesional: lo que muestra sale del libro contable conciliado.
+// ── Dinero de quien presta el servicio: lo que muestra sale del libro contable conciliado.
 const EARN_STATE = { pendiente: 'pendiente', retenido: 'en_revision', disponible: 'disponible', anulado: 'anulado' };
 function earnings(db, proUserId, now) {
   const rows = [];
@@ -2192,7 +2192,7 @@ route('POST', '/api/pro/level/appeal', (c) => {
   c.db.tickets.push(t);
   return { ticket: { ref: t.ref, status: t.status } };
 });
-// Calculadora transparente: cuánto recibe la profesional con una tarifa antes de publicarla.
+// Calculadora transparente: cuánto recibe quien presta el servicio con una tarifa antes de publicarla.
 route('POST', '/api/pro/calculator', (c) => {
   const p = needPro(c);
   const t = activeTariff(c.db, c.now);
@@ -2443,7 +2443,7 @@ route('POST', '/api/admin/incidents/:id/resolve', (c) => {
     } else fail(409, 'El pago no está en un estado que permita devolver');
   } else if (outcome === 'pay_pro_full') {
     if (pay && pay.status === 'autorizado' && v && ['pendiente_cierre', 'incidencia'].includes(v.status)) { settleVisit(c.db, c.now, v, c.user.id); v.status = 'completada'; v.completedAt = c.now; }
-    summary = 'Pago completo a la profesional';
+    summary = 'Pago completo a quien presta el servicio';
   } else if (outcome === 'no_show') {
     if (!pay || pay.status !== 'autorizado') fail(409, 'No hay una retención vigente para esta visita');
     const params = reqParams(c.db, r, c.now);
@@ -2452,7 +2452,7 @@ route('POST', '/api/admin/incidents/:id/resolve', (c) => {
     const feeCents = Math.round((v.breakdown.service * pct) / 100);
     v.status = 'cancelada'; v.cancel = { by: 'client', at: c.now, reason: 'ausencia del cliente', feeCents };
     chargeCancellation(c.db, c.now, v, pay, { ...cq, pct, feeCents, chargeCents: feeCents, proCompensationCents: feeCents, platformCents: 0, rule: `Ausencia del cliente confirmada: ${pct} % del servicio` });
-    summary = `Ausencia confirmada: ${fmtMoney(feeCents)} para la profesional`;
+    summary = `Ausencia confirmada: ${fmtMoney(feeCents)} para quien presta el servicio`;
   } else if (outcome === 'justified_cancel') {
     if (!pay || !['cobrado', 'reembolsado_parcial'].includes(pay.status)) fail(409, 'No hay compensación cobrada que devolver');
     refundPayment(c.db, c.now, pay, pay.capturedCents - pay.refundedCents, { reason: 'cancelación justificada', by: c.user.id });
@@ -2467,7 +2467,7 @@ route('POST', '/api/admin/incidents/:id/resolve', (c) => {
     } else {
       fail(409, 'Las compensaciones al cliente se tramitan como devolución del pago o crédito promocional');
     }
-    summary = `Compensación de ${fmtMoney(amount)} a la profesional`;
+    summary = `Compensación de ${fmtMoney(amount)} a quien presta el servicio`;
   } else if (outcome === 'request_info') {
     i.status = 'pendiente_info'; i.history.push({ status: 'pendiente_info', at: c.now, by: c.user.id, note: reason });
     if (c.body.message) i.messages.push({ by: 'soporte', text: String(c.body.message).slice(0, 1000), at: c.now });

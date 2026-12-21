@@ -66,24 +66,28 @@ else ref = (await (await fetch(`${base}/api/config`)).json()).demo.refMonday;
 const fri = addDays(ref, 4);
 
 try {
-  await step('A1 · Inicio con cabecera rosa, logotipo y hoja de búsqueda', async () => {
+  await step('A1 · Portada: firma Ch@chat, lema y buscador (servicio, frecuencia, lugar)', async () => {
     await page.goto(base + '/'); await wait(800);
     await expectText('Limpieza en casa');
-    await expectText('Ofrece tus servicios');
+    await expectText('La confianza empieza con un chat.');
+    await expectText('¿Qué necesitas?'); await expectText('¿Cada cuánto?'); await expectText('¿Dónde?');
+    const t = await text(); if (t.includes('Ofrece tus servicios') || t.includes('¿Limpias casas?')) throw new Error('La portada no debe llevar el aviso para profesionales bajo el título');
+    if ((await overflow()) > 0) throw new Error('Desbordamiento horizontal en la portada');
     await shot('01-inicio');
   });
-  await step('A2 · Zona Chamberí, una vez, viernes 17:00–18:00', async () => {
-    await click('[data-act=homeSec][data-s=where]');
-    await page.fill('#hz', 'chamb'); await wait(300);
-    await click('[data-act=homePickZone][data-zone=chamberi]');
-    if (!(await page.locator(`[data-act=homeDay][data-date="${fri}"]`).count())) await click('[data-act=homeCal] >> nth=1');
-    await click(`[data-act=homeDay][data-date="${fri}"]`);
-    await page.selectOption('select[data-change=homeStart]', '1020'); await wait(600);
-    await click('[data-act=homeDur][data-d="-30"]'); await click('[data-act=homeDur][data-d="-30"]');
-    await expectText('1 hora');
+  await step('A2 · Limpieza habitual, un día, Madrid (por código postal) · viernes 17:00–18:00', async () => {
+    await click('[data-act=homeSvc][data-v=habitual]');
+    await click('[data-act=homeMode][data-v=once]');
+    await click('#hz'); await page.fill('#hz', '28010'); await wait(300);
+    await click('[data-act=homePickZone][data-zone=madrid]');
+    await click('[data-act=homeGo]'); await wait(800);
+    await click(`[data-act=pickDate][data-date="${fri}"]`);
+    await click('[data-act=pickStart][data-t="1020"]');
+    await click('[data-act=durStep][data-scope=once][data-d="-30"]'); await click('[data-act=durStep][data-scope=once][data-d="-30"]');
+    await expectText('1 h');
   });
   await step('A3 · Resultados: Ana a 18,90 € por visita (con gastos de gestión)', async () => {
-    await click('[data-act=homeGo]'); await wait(1000);
+    await click('.action-bar [data-act=stepNext]'); await wait(1000);
     await expectText('Ana P.');
     await expectText('18,90 € por visita');
     if ((await overflow()) > 0) throw new Error('Desbordamiento horizontal en resultados');

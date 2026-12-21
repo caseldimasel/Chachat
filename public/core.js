@@ -283,7 +283,7 @@ export const photoSrc = (ph) => (!ph ? null : ph.startsWith('demo:') ? asset(`fo
 export function logo({ width = 130, white = true, kind = 'chachat', title = CONFIG.brand.name } = {}) {
   if (CONFIG.brand.name !== 'Chachat') return `<span class="h3" style="color:${white ? '#fff' : 'var(--marca)'}">${esc(title)}</span>`;
   const file = `marca/${kind}${white ? '-blanca' : ''}.png`;
-  const ratio = kind === 'firma' ? 114 / 523 : 105 / 387;
+  const ratio = 269 / 1040; // Ch@chat: archivo maestro del manual de marca
   return `<img class="brand-img" src="${asset(file)}" alt="${esc(title)}" width="${width}" height="${Math.round(width * ratio)}" />`;
 }
 export function appIcon(size = 64) {
@@ -343,7 +343,7 @@ export function tabbar(which) {
     if (h === '/profesional/perfil') return ['/profesional/perfil', '/profesional/presentacion', '/profesional/tarifas', '/profesional/zonas', '/profesional/disponibilidad', '/profesional/publicar', '/profesional/opiniones', '/profesional/ingresos', '/profesional/saldo', '/profesional/nivel', '/profesional/cobros', '/profesional/calculadora'].some((x) => p.startsWith(x));
     return p.startsWith(h);
   };
-  return `<nav class="tabbar" aria-label="Navegación principal"><a class="tb-brand" href="${tabs[0][0]}" aria-label="${esc(CONFIG.brand.name)}: inicio">${logo({ white: false, kind: 'firma', width: 128 })}</a>${tabs.map(([href, ic, label, extra]) => `<a href="${href}" ${isCur(href) ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span>${extra || ''}</a>`).join('')}</nav>`;
+  return `<nav class="tabbar" aria-label="Navegación principal"><a class="tb-brand" href="${tabs[0][0]}" aria-label="${esc(CONFIG.brand.name)}, inicio">${logo({ white: false, width: 130, title: '' })}</a>${tabs.map(([href, ic, label, extra]) => `<a href="${href}" ${isCur(href) ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span>${extra || ''}</a>`).join('')}</nav>`;
 }
 
 // ───────── toast con «Deshacer» ─────────

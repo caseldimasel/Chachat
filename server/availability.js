@@ -90,7 +90,8 @@ export function findAlternative(db, profile, slot, opts) {
 export function coversZone(profile, zoneId, radiusKm) {
   const center = zoneById(zoneId);
   if (!center) return { ok: false };
-  const inZone = profile.areas.includes(zoneId);
+  // Buscar por ciudad o municipio: vale cualquier barrio de esa ciudad.
+  const inZone = profile.areas.includes(zoneId) || (center.kind !== 'barrio' && profile.areas.some((a) => zoneById(a)?.city === center.city));
   let best = Infinity;
   for (const a of profile.areas) {
     const z = zoneById(a);

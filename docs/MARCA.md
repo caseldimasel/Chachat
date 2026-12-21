@@ -1,0 +1,25 @@
+# Marca en el producto
+
+Fuente: `docs/marca/Chachat-Manual-Marca.pdf` (manual de marca aportado por el cliente). Este documento dice dónde y cómo se aplica cada punto en la app.
+
+| Punto del manual | Aplicación |
+|---|---|
+| 01 · Idea: «Una conversación antes de abrir la puerta» | La portada gira en torno al chat: lema, banda rosa «¿Quién viene a casa? Habla antes de reservar.» con una conversación de ejemplo y el paso 02 «Habla». |
+| 02 · Firma Ch@chat; en texto se escribe «Chachat» | Todos los logotipos usan el dibujo **Ch@chat** extraído del archivo maestro del manual (`public/marca/chachat*.png`, 1040 px de ancho). En textos, títulos, etiquetas y `alt` se escribe «Chachat». |
+| 03 · Cuatro usos | `chachat.png` (rosa sobre blanco), `chachat-blanca.png` (inversa sobre rosa y sobre tinta), `chachat-tinta.png` (monocroma para documentos). |
+| 04 · Proporciones | Firma de 120 px o más (130 px en inicio y cabecera); isotipo desde 24 px; favicon propio de 16 y 32 px (`favicon-16.png`, `favicon-32.png`); icono de app con el 15 % de margen (`app-192.png`, `app-512.png`, `avatar.png` 1080 × 1080) y versión *maskable*. |
+| 05 · Color | Rosa #DA1163 solo para acción principal y selección; blanco de fondo (`body` pasa a blanco); texto #202023, apoyo #656569, línea #E6E6E8, fondo #F6F6F6. Superficie rosa grande solo en la banda de campaña de la portada. Errores con icono «!» y explicación. |
+| 06 · Tipografía DM Sans | Escala del manual: pantalla 30/34 · 700, sección 22/28 · 700, perfil 18/24 · 700, texto 16/22 · 400, botón 16/22 · 700, apoyo 14/20 · 400. La portada amplía el titular (40/44 en móvil, 56/60 en escritorio). La letra manuscrita solo en el logotipo. |
+| 07 · Lenguaje | Lema «La confianza empieza con un chat.»; «Encuentra a alguien de confianza para tu casa»; «Elige tu zona, tu horario y tu tarifa» para profesionales. Se sustituyen «ella» y «la profesional» por «quien viene a casa» (cliente) o «quien presta el servicio» (legal, gestión). |
+| 08 · Fotografía | Retratos del manual (Ana, Diego, Carmen) en perfiles de demostración, con mujeres y hombres en el mismo papel. Siguen marcados como perfiles de ejemplo ficticios: el manual indica que son imágenes generadas con IA. En perfiles reales, solo fotos autorizadas de quien presta el servicio. |
+| 09 · Producto | Inicio con firma rosa de 130 px en un móvil de 390 px; el logotipo enlaza a inicio con nombre accesible «Chachat, inicio» y la imagen queda decorativa (`alt=""`). |
+| 10 · Redes | Avatar cuadrado 1080 × 1080 con margen incluido (`avatar.png`). Biografía sugerida usada en el pie y en la descripción de la web. |
+| 11 · Consistencia | Nunca se escribe Ch@chat con una fuente; sin sombras, contornos ni degradados en la firma; no se pone una segunda @ junto a la firma. |
+
+## Buscador de la portada
+
+Tres decisiones, en este orden: **¿Qué necesitas?** (tipo de servicio), **¿Cada cuánto?** (un día o cada semana) y **¿Dónde?** (ciudad o municipio, no barrio: Madrid, Pozuelo de Alarcón, Majadahonda, Alcobendas; también acepta un código postal). El día y la hora se eligen en el paso siguiente. Una búsqueda por ciudad incluye a quien trabaja en cualquier barrio de esa ciudad.
+
+## Pendiente de marca
+
+- Archivos vectoriales (SVG) de la firma y del isotipo: el PDF solo trae mapas de bits de alta resolución; los PNG actuales salen del archivo maestro a 2190 px.

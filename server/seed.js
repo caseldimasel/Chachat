@@ -27,7 +27,7 @@ const REVIEW_TEXTS = [
 ];
 const RESPONSES = ['¡Gracias! Me alegra que todo quedara a tu gusto.', 'Gracias por contarlo. La próxima vez empiezo por los dormitorios.', 'Un placer trabajar en tu casa.'];
 
-const DEMO_PHOTOS = { ana: 'demo:ana', lorena: 'demo:lorena', yolanda: 'demo:yolanda', mercedes: 'demo:mercedes' };
+const DEMO_PHOTOS = { ana: 'demo:ana', diego: 'demo:diego', carmen: 'demo:carmen', lorena: 'demo:lorena', yolanda: 'demo:yolanda', mercedes: 'demo:mercedes' };
 
 // Base vacía (producción): sin cuentas ni perfiles de ejemplo.
 export function emptyDb(nowMs = Date.now()) {

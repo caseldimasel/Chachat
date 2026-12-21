@@ -20,7 +20,26 @@ export const ZONES = [
   { id: 'carabanchel', name: 'Carabanchel', city: 'Madrid', kind: 'barrio', cps: ['28025', '28019'], lat: 40.3830, lng: -3.7280 },
 ];
 
-export const zoneById = (id) => ZONES.find((z) => z.id === id);
+// Lugares para el buscador de la portada: ciudad o municipio, nunca un barrio.
+// Un perfil profesional «trabaja en» un lugar si alguna de sus zonas pertenece a esa ciudad.
+const EXTRA_PLACES = [
+  { id: 'madrid', name: 'Madrid', city: 'Madrid', kind: 'ciudad', cps: [], lat: 40.4168, lng: -3.7038 },
+  { id: 'alcobendas', name: 'Alcobendas', city: 'Alcobendas', kind: 'municipio', cps: ['28100', '28108', '28109'], lat: 40.5410, lng: -3.6370 },
+];
+export const PLACE_IDS = ['madrid', 'pozuelo', 'majadahonda', 'alcobendas'];
+export const zoneById = (id) => ZONES.find((z) => z.id === id) || EXTRA_PLACES.find((z) => z.id === id);
+export const PLACES = PLACE_IDS.map(zoneById);
+// Ciudad o municipio por nombre, barrio o código postal (28001–28055 → Madrid).
+export function findPlaces(q) {
+  const n = norm(q);
+  if (!n) return PLACES;
+  const out = new Set();
+  for (const p of PLACES) if (norm(p.name).includes(n)) out.add(p);
+  for (const z of findZones(q)) { const p = PLACES.find((x) => x.city === z.city); if (p) out.add(p); }
+  if (/^\d{2,5}$/.test(n) && n.startsWith('280') && (n.length < 5 || Number(n) <= 28055)) out.add(zoneById('madrid'));
+  return [...out];
+}
+export const placeOf = (zoneId) => { const z = zoneById(zoneId); return z ? PLACES.find((p) => p.city === z.city) || z : null; };
 export const zoneLabel = (z) => (z ? (z.kind === 'municipio' ? z.name : `${z.name}, ${z.city}`) : '');
 
 export function findZones(q) {

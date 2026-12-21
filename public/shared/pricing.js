@@ -106,7 +106,7 @@ export function quote(params, input) {
 // Vuelve a calcular una visita con su misma tarifa cambiando solo algunos datos.
 export const requote = (params, b, overrides = {}) => quote(params, { ...(b.inputs || { rateCents: b.rateCents, durMin: b.durMin, supplementCents: b.supplement }), ...overrides });
 
-// Lo que ve el cliente: sin las comisiones internas de la profesional.
+// Lo que ve el cliente: sin las comisiones internas de quien presta el servicio.
 export function clientView(b) {
   if (!b) return b;
   const { commission, commissionPct, acquisition, acquisitionPct, commissionTax, commissionTotal, proReceives, proReceivesIfRepeat, platformGross, processingEstimate, platformNet, discountProCents, discountPlatformCents, inputs, ...rest } = b;
@@ -122,12 +122,12 @@ export function sumQuotes(list) {
 }
 
 // Coste de cancelación según la antelación, quién cancela y en qué punto está la reserva.
-// Devuelve qué recupera el cliente y qué compensación recibe la profesional.
+// Devuelve qué recupera el cliente y qué compensación recibe quien presta el servicio.
 export function cancellationQuote(params, b, { hoursBefore, by, accepted = true, noShow = false, justified = false }) {
   const C = (params || ZERO_TARIFF).cancellation;
   let pct = 0, rule;
   if (!accepted) rule = 'Antes de que se acepte la solicitud: sin coste';
-  else if (by === 'pro') rule = 'Cancela la profesional: recuperas el importe íntegro';
+  else if (by === 'pro') rule = 'Cancela quien presta el servicio: recuperas el importe íntegro';
   else if (justified) rule = 'Cancelación justificada aprobada: sin coste';
   else if (noShow) { pct = C.noShowPct; rule = `Ausencia del cliente: hasta el ${pct} % del precio del servicio, tras revisión`; }
   else {

@@ -12,8 +12,8 @@ const footer = () => `<nav class="info-links section" aria-label="Información">
 route('/como-funciona', () => page('Cómo funciona', `<h1 class="h2">La confianza empieza con un chat</h1>
   <ol class="steps-big section">
     <li><b>Busca</b><span>Di dónde, cuándo y cuántas horas. Solo verás a quien de verdad puede ir.</span></li>
-    <li><b>Habla con ella</b><span>Escríbele gratis para conoceros antes de decidir.</span></li>
-    <li><b>Contrata</b><span>Una vez o cada semana. Ella acepta y no se cobra nada hasta entonces.</span></li>
+    <li><b>Habla antes de reservar</b><span>Escríbele gratis para conoceros antes de decidir.</span></li>
+    <li><b>Contrata</b><span>Una vez o cada semana. Quien viene a casa acepta y hasta entonces no se cobra nada.</span></li>
     <li><b>Paga por el tiempo real</b><span>Al terminar cada visita, con recibo. Y repite con la misma persona.</span></li>
   </ol>
   <div class="btns col section"><a class="btn primary xl block" href="/buscar">Busco limpieza para mi casa</a><a class="btn secondary block" href="/profesional">Quiero ofrecer mis servicios</a></div>${footer()}`));
@@ -53,7 +53,7 @@ act('sendTicket', async (f, data) => {
 route('/seguridad', () => page('Seguridad y confianza', `<h1 class="h2">Seguridad y confianza</h1>
   ${[['Siempre la misma persona', 'Solo se anuncian particulares que limpian personalmente. Sabes quién entra en tu casa.'],
     ['Hablad antes', 'El chat es privado. Hasta que hay una visita aceptada no se comparten teléfonos ni direcciones.'],
-    ['Tu dirección, protegida', 'Solo la ve la profesional de una visita aceptada. En los mapas mostramos zonas aproximadas, nunca domicilios.'],
+    ['Tu dirección, protegida', 'Solo la ve quien viene a casa de una visita aceptada. En los mapas mostramos zonas aproximadas, nunca domicilios.'],
     ['Opiniones de verdad', 'Solo opina quien ha tenido una visita completada y pagada.'],
     ['Pagos dentro de la app', 'Retención antes, cargo al terminar, con recibo. Nunca se paga por un mensaje.'],
     ['Ayuda cuando la necesitas', 'Incidencias desde la visita, con seguimiento. Bloquea o denuncia desde el chat.']].map(([t, d]) => `<div class="list-item">${icon('shield')}<span class="grow"><b>${t}</b><br><span class="small muted">${d}</span></span></div>`).join('')}
@@ -77,7 +77,7 @@ route('/limpieza/:zone', async ({ params }) => {
   let people = [];
   try { people = (await api(`/featured?zone=${z.id}&limit=6`)).profiles || []; } catch {}
   return page(`Limpieza en ${z.name}`, `<h1 class="h2">Limpieza del hogar en ${esc(zoneLabel(z))}</h1>
-    <p class="muted" style="margin-top:6px">${people.length ? `${people.length} ${people.length === 1 ? 'persona trabaja' : 'personas trabajan'} cerca. Escríbeles gratis.` : 'Todavía no hay profesionales publicadas aquí.'}</p>
+    <p class="muted" style="margin-top:6px">${people.length ? `${people.length} ${people.length === 1 ? 'persona trabaja' : 'personas trabajan'} cerca. Escríbeles gratis.` : 'Todavía no hay perfiles publicados aquí.'}</p>
     ${people.map((p) => `<a class="list-item" href="/p/${p.id}"><span class="grow"><b>${esc(p.firstName)}</b><br><span class="small muted">${p.rateCents ? `${(p.rateCents / 100).toFixed(2).replace('.', ',').replace(',00', '')} €/h` : ''}</span></span>${icon('chev')}</a>`).join('')}
     <a class="btn primary block xl section" href="/buscar">Buscar en ${esc(z.name)}</a>${footer()}`);
 });

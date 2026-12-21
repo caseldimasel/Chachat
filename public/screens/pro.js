@@ -42,8 +42,8 @@ async function saveProfile(patch, { next } = {}) {
 route('/profesional', async () => {
   const mine = S.me?.roles?.includes('pro') ? await myProfile() : null;
   const ex = { id: 'mercedes', firstName: 'Mercedes', lastInitial: 'A', photo: 'demo:mercedes', rateCents: 1750, stats: { avg: 4.9, reviewCount: 42 }, areas: [{ name: 'Pozuelo de Alarcón' }, { name: 'Somosaguas' }] };
-  const body = `<section class="hero" style="padding-bottom:40px"><div class="top">${logo({ width: 130 })}<a class="hero-link" href="/buscar">Busco limpieza</a></div>
-    <h1 style="margin-top:18px">¿Limpias casas? Consigue clientes cerca de ti</h1><p class="lead">Tú pones tu precio, tu zona y tus horarios. Las familias te escriben directamente.</p></section>
+  const body = `<section class="hero" style="padding-bottom:40px"><div class="top"><a href="/buscar" aria-label="Chachat, inicio">${logo({ width: 130, title: '' })}</a><a class="hero-link" href="/buscar">Busco limpieza</a></div>
+    <h1 style="margin-top:18px">Ofrece limpieza de hogar en Chachat</h1><p class="lead">Elige tu zona, tu horario y tu tarifa. Quien busca ayuda te escribe antes de reservar: la confianza empieza con un chat.</p></section>
   <div class="pad section">
     <div class="stack">${mine ? (mine.profile.status === 'draft' ? `<a class="btn primary block xl" href="${STEPS.find(([h]) => h.endsWith(mine.profile.draftStep))?.[0] || '/profesional/presentacion'}">Continuar mi perfil</a>` : `<a class="btn primary block xl" href="/profesional/hoy">Ir a Hoy</a>`) : `<button class="btn primary block xl" data-act="startPro">Crear mi perfil gratis</button>`}<p class="small muted center">Unos 10 minutos. Guardamos lo que hagas en cada paso.</p></div>
     <div class="card section"><h2 class="h3">Cuatro pasos y publicas tu perfil</h2><ol class="steps-big">
