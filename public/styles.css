@@ -569,3 +569,7 @@ details.more[open] > summary::after { content: '−'; }
 .info-page p { max-width: 62ch; }
 .info-page h2 { margin-top: 24px; }
 .info-page h1 + p.xs { margin-bottom: 4px; }
+.kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 10px; }
+@media (min-width: 600px) { .kpis { grid-template-columns: repeat(4, 1fr); } }
+.kpi { display: flex; flex-direction: column; padding: 10px 12px; background: var(--superficie); border-radius: 12px; }
+.kpi b { font-size: 20px; line-height: 26px; }

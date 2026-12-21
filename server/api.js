@@ -1312,6 +1312,8 @@ route('POST', '/api/pro/enable', (c) => {
   const u = needUser(c);
   let p = c.db.profiles.find((x) => x.userId === u.id);
   if (!p) { p = defaultProfile(u, c.now); c.db.profiles.push(p); u.proProfileId = p.id; }
+  // El contacto ya está comprobado con el código de acceso: no hace falta un paso más.
+  if (u.contactVerifiedAt && p.verifications.contact !== 'valida') p.verifications.contact = 'valida';
   if (!u.roles.includes('pro')) u.roles.push('pro');
   u.activeMode = 'pro';
   return { profile: p, user: meView(c.db, u, c.now) };
@@ -1391,8 +1393,17 @@ route('POST', '/api/pro/verify', (c) => {
   const p = needPro(c);
   const type = c.body.type;
   if (!['contact', 'identity', 'payout'].includes(type)) fail(400, 'Comprobación no válida');
-  p.verifications[type] = type === 'identity' ? 'en_revision' : 'valida';
-  p.verifications.simulated = true;
+  if (type === 'contact') {
+    if (!c.user.contactVerifiedAt && !c.user.demoLabel) fail(400, 'Confirma tu correo o teléfono entrando con un código');
+    p.verifications.contact = 'valida';
+  } else if (type === 'identity') p.verifications.identity = 'en_revision';
+  else {
+    // Cuenta de cobro: la verifica el proveedor de pagos. Sin proveedor solo existe en pruebas, señalada como simulada.
+    if (CONFIG.payments.realCharges) fail(409, 'Completa el alta de cobros con el proveedor de pagos', { code: 'payout_onboarding' });
+    if (!demoAllowed()) fail(503, 'El alta de cuentas de cobro está pendiente de activar con el proveedor de pagos. Te avisaremos en cuanto puedas completarla.');
+    p.verifications.payout = 'valida';
+    p.verifications.simulated = true;
+  }
   return { profile: p, missing: missingForPublish(p) };
 });
 route('POST', '/api/pro/references', (c) => {

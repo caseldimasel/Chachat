@@ -65,7 +65,7 @@ try {
   await step('A1 · Inicio con cabecera rosa, logotipo y hoja de búsqueda', async () => {
     await page.goto(base + '/'); await wait(800);
     await expectText('Limpieza en casa');
-    await expectText('Ofrecer mis servicios');
+    await expectText('Ofrece tus servicios');
     await shot('01-inicio');
   });
   await step('A2 · Zona Chamberí, una vez, viernes 17:00–18:00', async () => {
@@ -105,7 +105,9 @@ try {
     await page.fill('#msg', '¿Podemos empezar por el baño?');
     await click('button[aria-label=Enviar]');
     await page.fill('main input', 'marina@ejemplo.test'); await page.keyboard.press('Enter'); await wait(800);
-    await page.fill('main input', '123456'); await page.keyboard.press('Enter'); await wait(1200);
+    // Código real de un solo uso: en el modo de pruebas se muestra en pantalla (no se envía nada).
+    const code = (await page.textContent('#test-code')).trim();
+    await page.fill('#code', code); await page.keyboard.press('Enter'); await wait(1200);
     const v = await page.inputValue('#msg');
     if (v !== '¿Podemos empezar por el baño?') throw new Error(`Texto recuperado: «${v}»`);
     // Teclado abierto: simulamos una ventana baja y comprobamos que «Enviar» sigue visible.
