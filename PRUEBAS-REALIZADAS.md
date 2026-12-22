@@ -47,3 +47,10 @@ Todas las pruebas de esta lista **se han ejecutado de verdad** contra el servido
 - Imagen Docker (no hay Docker en el entorno de desarrollo).
 - Notificaciones push.
 - Cambio de contacto y respuesta a opiniones: sin prueba automática.
+
+
+## 22-12-2026 · Qué hacer cada día
+- `tests/tareas.test.js`: sin plan se ve lo reservado; plan por día y «Siempre»; «Empieza por» primero; no puede estar en hacer y no hace falta; precio intacto; aviso a quien limpia; versión antigua → 409; solo el hogar edita (403); preparar una visita no cambia las demás y se puede deshacer; casillas solo durante la visita y solo quien limpia; al terminar, lo no marcado queda pendiente.
+- `npm run tareas` (pasos 141–146, a 320 y 390 px): de «Con Sara» al plan; elegir tareas, «Empieza por» se rehace, cambiar de día no pierde lo escrito, un solo botón principal; guardar y volver; tarjeta en la visita y «Preparar esta visita»; Sara marca casillas y se mantienen al recargar; cierre con lo marcado hecho y el resto pendiente.
+- `tests/resumen.test.js`: una visita pagada, una pendiente de confirmar y una programada en dos viviendas; el hogar ve totales con gestión y la profesional lo que recibe; separa por vivienda; la tarjeta de «Mi hogar» coincide con el resumen; 403 para un hogar que pide el de profesional, 400 con un mes no válido, 401 sin sesión.
+- `npm run tareas` pasos 147 (resumen desde Mi hogar) y 148 (guía de alta: avisos, enlace oficial, sin casillas de «hecho»), a 320 y 390 px: 16/16.

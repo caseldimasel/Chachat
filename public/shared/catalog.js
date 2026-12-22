@@ -78,7 +78,7 @@ export const SEARCH_TASKS = TASKS.filter((t) => t.search);
 // «Otras tareas del hogar»: texto libre que se habla por chat; no filtra perfiles.
 export const OTRAS = { id: 'otras', name: 'Otras tareas del hogar', icon: 'dots', desc: 'Cuéntanos qué necesitas y encuentra a alguien que pueda ayudarte.' };
 // Fuera del alcance de Chachat (se explica si alguien lo escribe en «Otras tareas»).
-export const FUERA_DE_ALCANCE = ['cuidado de personas', 'niños', 'mayores', 'reparaciones', 'fontanería', 'electricidad', 'cocinar', 'tratamientos'];
+export const FUERA_DE_ALCANCE = ['cuidado de personas', 'niños', 'mayores', 'reparaciones', 'fontanería', 'electricidad', 'tratamientos'];
 // «Limpieza, colada y plancha» · «Limpieza, colada y 2 tareas más»
 export function tasksText(ids, { max = 3 } = {}) {
   const names = (ids || []).map((t) => taskById(t)?.short).filter(Boolean).map((n, i) => (i ? n.toLowerCase() : n));
@@ -92,6 +92,27 @@ export function tasksPhrase(ids) {
   return l.length > 1 ? `${l.slice(0, -1).join(', ')} y ${l[l.length - 1]}` : l[0] || '';
 }
 export const taskById = (id) => TASKS.find((t) => t.id === id);
+
+// Plan de cada día: qué hacer dentro del tiempo acordado. No cambia el precio (se paga por tiempo).
+export const PLAN_ITEMS = [
+  { id: 'cocina', name: 'Cocina' },
+  { id: 'banos', name: 'Baños' },
+  { id: 'dormitorios', name: 'Dormitorios' },
+  { id: 'salon', name: 'Salón' },
+  { id: 'suelos', name: 'Suelos' },
+  { id: 'polvo', name: 'Polvo' },
+  { id: 'cristales', name: 'Cristales por dentro' },
+  { id: 'colada', name: 'Colada' },
+  { id: 'plancha', name: 'Plancha' },
+  { id: 'camas', name: 'Camas y sábanas' },
+  { id: 'orden', name: 'Ordenar' },
+  { id: 'nevera', name: 'Nevera por dentro' },
+  { id: 'horno', name: 'Horno por dentro' },
+  { id: 'terraza', name: 'Terraza' },
+  { id: 'comida', name: 'Preparar la comida', ask: true },
+];
+export const planItem = (id) => PLAN_ITEMS.find((x) => x.id === id);
+export const WEEKDAY_NAMES = ['', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 
 export const PRIORITIES = ['Baño', 'Cocina', 'Suelos', 'Polvo', 'Dormitorios', 'Plancha', 'Cristales', 'Orden'];
 

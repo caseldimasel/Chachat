@@ -15,7 +15,8 @@
     "rentabilidad": "node scripts/rentabilidad.mjs",
     "movil-320": "node scripts/movil-320.mjs",
     "rutas": "node scripts/build-web.mjs && node scripts/rutas-pages.mjs",
-    "calendario": "node scripts/calendario.mjs"
+    "calendario": "node scripts/calendario.mjs",
+    "tareas": "node scripts/tareas.mjs"
   },
   "engines": {
     "node": ">=20"

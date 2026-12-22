@@ -7,6 +7,7 @@ import { expandSpec, isFlexible } from '../shared/schedule.js';
 import { dayShort, parseDate, monthName, mondayOf, fmtTime, fmtSlot, fmtDayNum, durLabel, durShort, daysLabel, addDays, weekday, localParts, fmtDateLong, fmtDateShort, fmtStamp, cap, localToMs, isHoliday, dayNameByIdx, DAY_INITIALS, diffDays } from '../shared/time.js';
 import { draft, saveDraft, specOf, refMonday, todayStr, clearSearchCache, proCard, reviewCard, calendarHtml } from './search.js';
 import { visitBreakdown } from '../shared/money.js';
+import { visitPlanCard } from './tareas.js';
 
 // ───────── 13 · Acceso ─────────
 // Un solo camino para registrarse y entrar: correo o teléfono + código de un solo uso.
@@ -973,6 +974,7 @@ route('/visitas/:id', async ({ params }) => {
       <hr><p class="xs muted bold">Qué hemos acordado</p><p class="small">${esc(r.request.tasks.map((t) => taskById(t)?.name).join(', '))}${r.request.priorities?.length ? ` · Prioridad: ${esc(r.request.priorities.join(' > '))}` : ''}</p>
       <table class="table small" style="margin-top:6px"><tr><td>${durLabel(v.breakdown.durMin)} × ${money(v.breakdown.rateCents)}/h</td><td class="r">${money(v.breakdown.base)}</td></tr>${v.extensions?.filter((e) => e.status === 'aceptada').map((e) => `<tr><td>Incluye ${e.minutes} min adicionales aceptados</td><td class="r">${money(e.priceDelta)}</td></tr>`).join('') || ''}<tr class="total"><td>${isPro ? 'Recibirás' : 'Total'}</td><td class="r">${money(isPro ? v.breakdown.proReceives : v.breakdown.total)}</td></tr></table>
       ${r.payment && !isPro ? `<p class="xs muted">Pago: ${esc(statusText.payment[r.payment.status])}${r.payment.checking ? ' · estamos comprobándolo' : ''}</p>` : ''}</div>
+    ${visitPlanCard(r)}
     ${r.home && isPro ? `<div class="card flat section"><p class="bold">${icon('door', 'sm')} Dirección</p>${r.home.addressVisible ? `<p>${esc(r.home.address)} · ${esc(r.home.zone)}</p>${r.home.access ? `<p class="small"><b>Acceso:</b> ${esc(r.home.access)}</p>` : ''}<p class="xs muted">Visible solo durante el periodo de esta visita.</p>` : `<p class="small">${esc(r.home.zone)}</p><p class="xs muted">${esc(r.home.addressHint)}</p>`}<a class="btn ghost sm" style="margin-top:6px" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent([r.home.addressVisible ? r.home.address : null, r.home.zone, 'Madrid'].filter(Boolean).join(', '))}" target="_blank" rel="noopener" data-native="1">${icon('map', 'sm')} Cómo llegar</a></div>
     <details class="card flat section"><summary class="small bold" style="cursor:pointer;min-height:40px;display:flex;align-items:center">Mis notas privadas${r.proNote ? ' · 1' : ''}</summary><form data-submit="saveProNote" data-client="${v.clientId}"><textarea class="input" name="text" rows="3" maxlength="1000" aria-label="Notas privadas sobre esta casa">${esc(r.proNote || '')}</textarea><p class="xs muted">Solo las ves tú. No apuntes códigos de alarma ni contraseñas.</p><button class="btn soft sm" style="margin-top:6px">Guardar nota</button></form></details>` : ''}
     <div class="section">${actionsHtml}</div>
@@ -999,10 +1001,12 @@ route('/visitas/:id/cierre', async ({ params, query }) => {
   const v = r.visit;
   if (r.role === 'pro') {
     if (v.status !== 'en_curso') { navigate(`/visitas/${v.id}`, { replace: true }); return { body: '' }; }
-    const tasks = r.request.priorities?.length ? r.request.priorities : r.request.tasks.map((t) => taskById(t)?.name);
+    const names = Object.fromEntries((r.planItems || []).map((x) => [x.id, x.name]));
+    const planned = (r.plan?.tasks || []).map((id) => ({ name: names[id] || id, done: !!v.checks?.[id] }));
+    const tasks = planned.length ? planned : (r.request.priorities?.length ? r.request.priorities : r.request.tasks.map((t) => taskById(t)?.name)).map((name) => ({ name, done: true }));
     const body = `<div class="pad section"><h1>Terminar la visita</h1><p class="muted small">Revisa duración y extras. No hace falta subir fotos de la vivienda.</p>
       <form data-submit="finishVisit" data-id="${v.id}" class="card section"><p class="bold">Duración: ${durLabel(v.dur)} (${fmtTime(v.start)}–${fmtTime(v.start + v.dur)})</p>${v.extensions?.filter((e) => e.status === 'aceptada').map((e) => `<p class="small">Extra aceptado: ${e.minutes} min · ${money(e.priceDelta)}</p>`).join('') || '<p class="small muted">Sin extras aprobados.</p>'}
-      <fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">¿Qué has hecho?</legend>${tasks.map((t) => `<label class="check"><input type="checkbox" name="done" value="${esc(t)}" checked/> ${esc(t)}</label>`).join('')}</fieldset>
+      <fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">¿Qué has hecho?</legend>${tasks.map((t) => `<label class="check"><input type="checkbox" name="done" value="${esc(t.name)}" ${t.done ? 'checked' : ''}/> ${esc(t.name)}</label>`).join('')}${planned.length ? '<span class="xs muted">Lo que no marques queda como pendiente para otra vez.</span>' : ''}</fieldset>
       <label class="field"><span class="lbl">¿Cuánto tiempo has trabajado?</span><select class="input big" name="workedMin">${Array.from({ length: Math.max(1, (v.dur - 60) / 30 + 1) }, (_, k) => v.dur - k * 30).map((m) => `<option value="${m}">${durLabel(m)}${m === v.dur ? ' (lo reservado)' : ''}</option>`).join('')}</select><span class="hint">Si has terminado antes, el cliente paga solo el tiempo real (con tu mínimo por visita).</span></label>
       <label class="field"><span class="lbl">Pendiente para otra vez (opcional)</span><input class="input" name="pending" placeholder="Ej.: cristales del salón"/></label>
       <label class="field"><span class="lbl">Nota para el hogar (opcional)</span><input class="input" name="note" maxlength="300" placeholder="Ej.: se ha acabado el friegasuelos"/></label>
@@ -1035,7 +1039,7 @@ function reviewForm(r, req, update = false) {
 }
 act('finishVisit', async (f, data) => {
   const fd = new FormData(f);
-  try { await api(`/visits/${f.dataset.id}/event`, { method: 'POST', body: { type: 'terminar', tasksDone: fd.getAll('done'), tasksPending: data.pending ? [data.pending] : [], workedMin: Number(fd.get('workedMin')) || undefined, note: data.note || '' } }); toast('Visita terminada. Hemos pedido al cliente que la confirme.'); navigate(`/visitas/${f.dataset.id}`, { replace: true }); }
+  try { await api(`/visits/${f.dataset.id}/event`, { method: 'POST', body: { type: 'terminar', tasksDone: fd.getAll('done'), tasksPending: [...[...f.querySelectorAll('input[name=done]:not(:checked)')].map((x) => x.value), ...(data.pending ? [data.pending] : [])], workedMin: Number(fd.get('workedMin')) || undefined, note: data.note || '' } }); toast('Visita terminada. Hemos pedido al cliente que la confirme.'); navigate(`/visitas/${f.dataset.id}`, { replace: true }); }
   catch (e) { toast(e.message); }
 });
 act('confirmPay', async (el) => {

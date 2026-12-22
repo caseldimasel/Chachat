@@ -1,12 +1,12 @@
 # Estado del proyecto
 
-> **Para retomar en otra sesión**: lee este archivo, después AUDITORIA-CHACHAT.md y PLAN-DE-TRABAJO.md. Ejecuta `npm test` (130/130) antes de tocar nada. Para dejar `docs/evidencias/` como estaba después de las pruebas: `git checkout docs/evidencias`.
+> **Para retomar en otra sesión**: lee este archivo, después AUDITORIA-CHACHAT.md y PLAN-DE-TRABAJO.md. Ejecuta `npm test` (137/137) antes de tocar nada. Para dejar `docs/evidencias/` como estaba después de las pruebas: `git checkout docs/evidencias`.
 
 - **Última actualización**: 22-12-2026
 - **Rama**: `claude/great-wright-lqehsy` (PR #1 contra `main`). GitHub Pages se despliega solo con cada envío a esta rama.
 - **Encargo vigente**: documento maestro (secciones 01–61) ampliado el 22-12 con la visión de la relación completa (secciones 01–44, fases A–K).
 - **Fase actual**: A, C (primera parte) y G (pago semanal o mensual, simulado) comprobadas. Flujo acordado el 22-12: primero una visita para conoceros; si os gusta, la relación se organiza en «Con Sara».
-- **Siguiente tarea exacta**: Fase E. Tareas por niveles y «Preparar la visita» dentro del espacio de la relación; después F («Lo que hemos acordado» con historial). Ver PLAN-DE-TRABAJO.md.
+- **Siguiente tarea exacta**: bloque 4 de `docs/PROMPT-MAESTRO.md`: «Lo que hemos acordado» con historial de cambios y registro de horas por mes; después vacaciones, ausencias y sustituciones (bloque 5).
 
 ## Hecho en esta etapa (comprobado)
 | Cambio | Cómo se ha comprobado |
@@ -21,6 +21,9 @@
 | Espacio de la relación `/relacion/:id` («Con Sara» / «Casa de Jorge»): próxima visita, chat, aplazar y cancelar cada visita, visitas anteriores, «Organizar visitas habituales» (días, horas, desde cuándo, durante cuánto y forma de pago) | `tests/relacion.test.js` (acceso solo de las dos personas, misma visita en ambas cuentas, aplazar mantiene la original hasta aceptar) y `npm run calendario` en 320 y 390 px |
 | Pago cada semana o cada mes con el proveedor simulado: cada visita se confirma, queda pendiente del periodo y se cobra el viernes (o el último día del mes) a las 20:00, una sola vez, con su pago y recibo; si falla, no se cobra nada, se avisa a las dos personas y se cobra al cambiar la tarjeta | `tests/relacion.test.js` |
 | Calendario público por semanas: una barra por día con lo libre (rosa), lo ocupado (gris: visitas y casas fuera de Chachat, sin decir dónde) y lo no reservable; vista por meses aparte. Un solo botón «Reservar la primera visita» en la barra inferior y botones apilados con separación | `GET /api/profiles/:id/week` probado en `tests/relacion.test.js` (Mercedes, lunes 8:30–12:30 ocupado por otra casa de ejemplo) y `npm run calendario` (comprueba que el botón no se duplica al cambiar la hora) |
+| «Qué hacer cada día»: plan de tareas por día de la semana en `/relacion/:id/tareas`, «Preparar esta visita» para una sola visita, tarjeta en la visita para los dos, casillas que quien limpia marca durante la visita y cierre con lo no marcado como pendiente | `tests/tareas.test.js` (5 pruebas) y `npm run tareas` (12/12 a 320 y 390 px, capturas revisadas) |
+| Resumen del mes `/resumen` (hogar y profesional): pagado, pendiente, programado y horas, por persona y por vivienda; «Mi hogar» usa el mismo cálculo | `tests/resumen.test.js` y paso 147 de `npm run tareas`, capturas a 320 px |
+| Guía de alta como empleada de hogar `/relacion/:id/alta` (solo informa y prepara; enlace a seg-social.es) | Paso 148 de `npm run tareas` (sin casillas de «hecho», avisos y enlace oficial) |
 | Pausa y reanudación de series | `tests/pausa.test.js` y comprobación en el navegador |
 
 ## Resultados de la última ejecución

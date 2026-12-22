@@ -44,6 +44,7 @@ function itemCard(it, { transport, date }) {
     <div class="row between"><b class="num">${time}</b>${stateChip(it)}</div>
     <p class="bold" style="margin-top:2px">${esc(it.kind === 'chachat' ? `Casa de ${it.name}` : it.name)}</p>
     <p class="small muted">${esc([it.zone, it.tasks?.length ? tasksText(it.tasks) : null, durShort(it.dur)].filter(Boolean).join(' · '))}</p>
+    ${it.firstTask && it.state !== 'hecha' ? `<p class="small" style="margin-top:2px">${icon('list', 'sm')} Empieza por: <b>${esc(it.firstTask)}</b></p>` : ''}
     ${money_ ? `<p class="small" style="margin-top:2px">${money_}</p>` : ''}
     ${it.state !== 'hecha' ? `<div class="row wrap" style="gap:6px;margin-top:8px">${mapsLinks(it)}${it.conversationId ? `<a class="btn ghost sm" href="/mensajes/${it.conversationId}">${icon('chat', 'sm')} Enviar mensaje</a>` : ''}<a class="btn secondary sm" href="${view}">Ver visita</a></div>` : `<a class="small" href="${view}">Ver visita</a>`}
   </div>`;
@@ -335,16 +336,16 @@ route('/mi-hogar', async ({ query }) => {
     ${e.next ? `<p class="small" style="margin-top:6px">Próxima: <b>${esc(cap(fmtDayNum(e.next.date)))} a las ${fmtTime(e.next.start)}</b></p>` : ''}
     <div class="row wrap" style="gap:6px;margin-top:8px"><a class="btn ${e.next ? 'secondary' : 'primary'} sm" href="/relacion/${encodeURIComponent(`${S.me.id}~${e.profile.id}`)}">${e.done && !e.upcoming ? `¿Seguir con ${esc(e.profile.firstName)}?` : `Con ${esc(e.profile.firstName)}`}</a>${e.conversationId ? `<a class="btn ghost sm" href="/mensajes/${e.conversationId}">${icon('chat', 'sm')} Mensaje</a>` : ''}</div></div>`;
   const body = `<div class="pad section">
-    <a class="card link" href="/cuenta/pagos"><p class="xs muted bold">${esc(cap(monthName(sp.month)))}</p>
+    <a class="card link" href="/resumen?como=hogar"><p class="xs muted bold">${esc(cap(monthName(sp.month)))}</p>
       <p class="h3 num" style="margin-top:2px">${money(sp.paidCents)} <span class="small muted">pagados</span></p>
-      <p class="small">${sp.remainingCents ? `Faltan <b class="num">${money(sp.remainingCents)}</b> de ${plural(sp.visitsThisMonth, 'visita programada', 'visitas programadas')} este mes.` : 'No te quedan visitas por pagar este mes.'}</p>
+      <p class="small">${sp.remainingCents ? `Faltan <b class="num">${money(sp.remainingCents)}</b> de ${plural(sp.visitsThisMonth, 'visita por pagar', 'visitas por pagar')} este mes.` : 'No te quedan visitas por pagar este mes.'}</p>
       <p class="small muted">${sp.visitsNextMonth ? `En ${esc(monthName(sp.nextMonth))}: ${plural(sp.visitsNextMonth, 'visita', 'visitas')} en tu calendario · ${money(sp.nextMonthCents)}` : `En ${esc(monthName(sp.nextMonth))} aún no hay visitas en tu calendario.`}</p>
-      <p class="xs muted" style="margin-top:4px">Previsión según las visitas que tienes programadas. Si cambian, cambia la previsión. Ver pagos y recibos ›</p></a>
+      <p class="xs muted" style="margin-top:4px">Previsión según las visitas que tienes programadas. Si cambian, cambia la previsión. Ver el resumen del mes ›</p></a>
     <h2 class="h3 section">${o.regular.length > 1 ? 'Las personas que vienen' : 'Quién viene a casa'}</h2>
     ${o.regular.map(person).join('') || '<p class="small muted" style="margin-top:6px">Cuando reserves una visita, verás aquí a esa persona: vuestras visitas, el chat y, si os gusta, las visitas habituales.</p>'}
     <h2 class="h3 section">${o.homes.length > 1 ? 'Tus viviendas' : 'Tu vivienda'}</h2>
     ${o.homes.map(homeCard).join('') || '<p class="small muted" style="margin-top:6px">Aún no has guardado ninguna vivienda. La añadirás al pedir tu primera visita.</p>'}
-    <div class="section"><a class="list-item" href="/cuenta/pagos">${icon('euroCircle')}<span class="grow">Pagos y recibos</span>${icon('chev', 'sm')}</a><a class="list-item" href="/guardados">${icon('heart')}<span class="grow">Perfiles guardados</span>${icon('chev', 'sm')}</a></div>
+    <div class="section"><a class="list-item" href="/resumen?como=hogar">${icon('calendar')}<span class="grow">Resumen del mes</span>${icon('chev', 'sm')}</a><a class="list-item" href="/cuenta/pagos">${icon('euroCircle')}<span class="grow">Pagos y recibos</span>${icon('chev', 'sm')}</a><a class="list-item" href="/guardados">${icon('heart')}<span class="grow">Perfiles guardados</span>${icon('chev', 'sm')}</a></div>
   </div>`;
   return { title: 'Mi hogar', header: header('Mi hogar'), body, tabs: 'client' };
 });
