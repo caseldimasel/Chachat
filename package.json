@@ -13,7 +13,8 @@
     "e2e:web": "node scripts/e2e.mjs --web",
     "recorridos": "node scripts/recorridos.mjs",
     "rentabilidad": "node scripts/rentabilidad.mjs",
-    "movil-320": "node scripts/movil-320.mjs"
+    "movil-320": "node scripts/movil-320.mjs",
+    "rutas": "node scripts/build-web.mjs && node scripts/rutas-pages.mjs"
   },
   "engines": {
     "node": ">=20"

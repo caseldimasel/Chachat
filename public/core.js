@@ -107,6 +107,28 @@ export function loc() {
   return { pathname: u.pathname, search: u.search };
 }
 const toUrl = (to) => (LOCAL ? '#' + to : to);
+// Única forma de convertir un enlace de la interfaz en una ruta de la app. Acepta rutas absolutas
+// («/reservas»), solo parámetros («?vista=semana», relativos a la pantalla actual) y la forma con
+// almohadilla («#/reservas») de GitHub Pages. Devuelve null para enlaces externos, anclas y la API.
+export function routeOf(raw) {
+  if (!raw) return null;
+  if (raw.startsWith('#/')) raw = raw.slice(1);
+  else if (raw.startsWith('#')) return null;
+  if (raw.startsWith('?')) return (current?.path || loc().pathname) + raw;
+  if (raw.startsWith('/') && !raw.startsWith('//') && !raw.startsWith('/api/')) return raw;
+  return null;
+}
+// Enlace interno tal y como debe quedar en el atributo href (sirve para abrirlo en otra pestaña o copiarlo).
+export const hrefOf = (to) => (LOCAL ? '#' + to : to);
+function fixLinks(root) {
+  for (const a of root.querySelectorAll ? root.querySelectorAll('a[href]') : []) {
+    const raw = a.getAttribute('href');
+    const to = routeOf(raw);
+    if (to && a.dataset.route !== to) { a.dataset.route = to; a.setAttribute('href', hrefOf(to)); }
+  }
+}
+new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.matches?.('a[href]')) fixLinks(n.parentNode || n); else fixLinks(n); } })
+  .observe(document.documentElement, { childList: true, subtree: true });
 export function navigate(to, { replace = false, keepScroll = false } = {}) {
   const cur = history.state || {};
   history.replaceState({ ...cur, scroll: window.scrollY }, '', location.href);
@@ -169,14 +191,14 @@ export function announce(msg) {
 // Delegación de eventos
 document.addEventListener('click', (e) => {
   const a = e.target.closest('a[href]');
-  if (LOCAL && a && a.getAttribute('href').startsWith('#')) { e.preventDefault(); document.getElementById(a.getAttribute('href').slice(1))?.focus(); return; }
-  if (LOCAL && a && a.getAttribute('href').startsWith('/api/')) { e.preventDefault(); openLocalFile(a.getAttribute('href')); return; }
-  if (LOCAL && a && a.getAttribute('href').startsWith('/') && !a.target) { e.preventDefault(); navigate(a.getAttribute('href')); return; }
-  if (a && a.origin === location.origin && !a.hasAttribute('download') && !a.target && !a.dataset.native && !e.metaKey && !e.ctrlKey) {
-    if (a.getAttribute('href').startsWith('/api/')) return;
-    e.preventDefault();
-    navigate(a.pathname + a.search);
-    return;
+  if (a) {
+    const raw = a.getAttribute('href');
+    const to = a.dataset.route || routeOf(raw);
+    const plain = !a.target && !a.hasAttribute('download') && !a.dataset.native && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0;
+    if (to && plain) { e.preventDefault(); navigate(to); return; }
+    if (to) return; // abrir en otra pestaña: el href ya está preparado
+    if (raw.startsWith('#') && !raw.startsWith('#/')) { e.preventDefault(); document.getElementById(raw.slice(1))?.focus(); return; }
+    if (LOCAL && raw.startsWith('/api/')) { e.preventDefault(); openLocalFile(raw); return; }
   }
   const el = e.target.closest('[data-act]');
   if (el && actions[el.dataset.act]) {
