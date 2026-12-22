@@ -1118,13 +1118,9 @@ route('GET', '/api/profiles/:id/availability', (c) => {
 });
 // Horas de un día para los desplegables «Llegada» y «Salida»: cada hora de llegada posible y hasta qué
 // hora seguida puede quedarse (mismo motor que todo lo demás; no dice qué ocupa el resto del día).
-route('GET', '/api/profiles/:id/day', (c) => {
-  const p = profileOf(c.db, c.params.id);
-  if (!p || p.status !== 'published') fail(404, 'Este perfil no está disponible');
-  const date = String(c.query.date || '');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail(400, 'Indica una fecha');
+// Horas reservables de un día: cada llegada posible con la hora más tardía a la que puede quedarse.
+function dayStarts(c, p, date, zoneId) {
   const minDur = p.minDurationMin || 60;
-  const zoneId = c.query.zone || null;
   const can = (st, dur) => checkSlot(c.db, p, { date, start: st, dur }, { now: c.now, zoneId }).ok;
   const starts = [];
   for (const [a, b] of windowsFor(p, date)) for (let st = a; st + minDur <= b; st += 30) {
@@ -1133,7 +1129,34 @@ route('GET', '/api/profiles/:id/day', (c) => {
     while (end + 30 <= b && can(st, end + 30 - st)) end += 30;
     starts.push({ start: st, maxEnd: end });
   }
-  return { date, minDur, rateCents: p.rateCents, starts };
+  return starts;
+}
+const mergeIv = (list) => { const out = []; for (const x of [...list].sort((a, b) => a.start - b.start)) { const l = out[out.length - 1]; if (l && x.start <= l.end) l.end = Math.max(l.end, x.end); else out.push({ ...x }); } return out; };
+route('GET', '/api/profiles/:id/day', (c) => {
+  const p = profileOf(c.db, c.params.id);
+  if (!p || p.status !== 'published') fail(404, 'Este perfil no está disponible');
+  const date = String(c.query.date || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail(400, 'Indica una fecha');
+  return { date, minDur: p.minDurationMin || 60, rateCents: p.rateCents, starts: dayStarts(c, p, date, c.query.zone || null) };
+});
+// Semana pública: para cada día, el horario que ella ha publicado, lo que está libre para reservar y lo
+// ocupado (visitas, otras casas y bloqueos), sin decir dónde ni con quién.
+route('GET', '/api/profiles/:id/week', (c) => {
+  const p = profileOf(c.db, c.params.id);
+  if (!p || p.status !== 'published') fail(404, 'Este perfil no está disponible');
+  const today = localParts(c.now).date;
+  const from = /^\d{4}-\d{2}-\d{2}$/.test(String(c.query.from || '')) ? String(c.query.from) : today;
+  const zoneId = c.query.zone || null;
+  const days = [];
+  for (let k = 0; k < 7; k++) {
+    const date = addDays(from, k);
+    const windows = windowsFor(p, date).map(([start, end]) => ({ start, end }));
+    if (date < today) { days.push({ date, past: true, windows, free: [], busy: [] }); continue; }
+    const free = mergeIv(dayStarts(c, p, date, zoneId).map((x) => ({ start: x.start, end: x.maxEnd })));
+    const busy = mergeIv(busyFor(c.db, p.id, date).flatMap((b) => windows.map((w) => ({ start: Math.max(b.start, w.start), end: Math.min(b.end, w.end) }))).filter((x) => x.end > x.start)).map(({ start, end }) => ({ start, end }));
+    days.push({ date, windows, free, busy });
+  }
+  return { from, today, minDur: p.minDurationMin || 60, firstName: p.firstName, days };
 });
 route('POST', '/api/profiles/:id/match', (c) => {
   const p = profileOf(c.db, c.params.id);

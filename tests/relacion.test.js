@@ -149,3 +149,18 @@ test('Pago semanal rechazado: no se cobra nada, se avisa a las dos personas y se
   assert.equal(after.length, 1);
   assert.equal(after[0].status, 'cobrado');
 });
+
+test('Semana pública: muestra lo libre y lo ocupado de cada día sin decir dónde trabaja', async () => {
+  const w = await ok(null, 'GET', `/api/profiles/mercedes/week?from=${ref}`);
+  assert.equal(w.days.length, 7);
+  const mon = w.days[0];
+  assert.deepEqual(mon.busy, [{ start: 8 * 60 + 30, end: 12 * 60 + 30 }], 'el lunes de 8:30 a 12:30 está ocupado (otra casa)');
+  assert.ok(mon.free.some((x) => x.start === 15 * 60 && x.end === 20 * 60), 'la tarde del lunes está libre');
+  assert.ok(!mon.free.some((x) => x.start < 12 * 60 + 30 && x.end > 8 * 60 + 30), 'nada libre se solapa con lo ocupado');
+  assert.equal(w.days[5].windows.length, 0, 'el sábado no trabaja');
+  const txt = JSON.stringify(w);
+  assert.ok(!txt.includes('Pilar') && !txt.includes('pozuelo') && !txt.includes('ph_'), 'no revela casas, zonas ni identificadores');
+  // Lo libre de la semana coincide con las horas reservables del día.
+  const d = await ok(null, 'GET', `/api/profiles/mercedes/day?date=${ref}`);
+  assert.ok(d.starts.every((s) => mon.free.some((f) => s.start >= f.start && s.maxEnd <= f.end)));
+});

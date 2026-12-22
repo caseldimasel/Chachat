@@ -1,6 +1,6 @@
 # Estado del proyecto
 
-> **Para retomar en otra sesión**: lee este archivo, después AUDITORIA-CHACHAT.md y PLAN-DE-TRABAJO.md. Ejecuta `npm test` (129/129) antes de tocar nada. Para dejar `docs/evidencias/` como estaba después de las pruebas: `git checkout docs/evidencias`.
+> **Para retomar en otra sesión**: lee este archivo, después AUDITORIA-CHACHAT.md y PLAN-DE-TRABAJO.md. Ejecuta `npm test` (130/130) antes de tocar nada. Para dejar `docs/evidencias/` como estaba después de las pruebas: `git checkout docs/evidencias`.
 
 - **Última actualización**: 22-12-2026
 - **Rama**: `claude/great-wright-lqehsy` (PR #1 contra `main`). GitHub Pages se despliega solo con cada envío a esta rama.
@@ -20,10 +20,11 @@
 | Horas con desplegables «Llegada» y «Salida» (todas las horas posibles, sin saltar huecos ocupados) y el perfil reserva solo una primera visita | `tests/relacion.test.js` (endpoint `/api/profiles/:id/day`) y `npm run calendario` |
 | Espacio de la relación `/relacion/:id` («Con Sara» / «Casa de Jorge»): próxima visita, chat, aplazar y cancelar cada visita, visitas anteriores, «Organizar visitas habituales» (días, horas, desde cuándo, durante cuánto y forma de pago) | `tests/relacion.test.js` (acceso solo de las dos personas, misma visita en ambas cuentas, aplazar mantiene la original hasta aceptar) y `npm run calendario` en 320 y 390 px |
 | Pago cada semana o cada mes con el proveedor simulado: cada visita se confirma, queda pendiente del periodo y se cobra el viernes (o el último día del mes) a las 20:00, una sola vez, con su pago y recibo; si falla, no se cobra nada, se avisa a las dos personas y se cobra al cambiar la tarjeta | `tests/relacion.test.js` |
+| Calendario público por semanas: una barra por día con lo libre (rosa), lo ocupado (gris: visitas y casas fuera de Chachat, sin decir dónde) y lo no reservable; vista por meses aparte. Un solo botón «Reservar la primera visita» en la barra inferior y botones apilados con separación | `GET /api/profiles/:id/week` probado en `tests/relacion.test.js` (Mercedes, lunes 8:30–12:30 ocupado por otra casa de ejemplo) y `npm run calendario` (comprueba que el botón no se duplica al cambiar la hora) |
 | Pausa y reanudación de series | `tests/pausa.test.js` y comprobación en el navegador |
 
 ## Resultados de la última ejecución
-- `npm test`: 129 de 129.
+- `npm test`: 130 de 130.
 - `npm run calendario`: 14 de 14 (320 y 390 px).
 - `node scripts/e2e.mjs`: 21 de 21.
 - `node scripts/recorridos.mjs`: 11 de 11.

@@ -265,6 +265,11 @@ export function buildSeed(nowMs) {
     genHistory(db, p, nowMs, refMonday);
     if (p.verif?.payout === 'valida') db.payoutAccounts.push({ id: `pa_${p.id}`, userId: p.userId, providerRef: `acct_sim_${p.id}`, holderName: p.name, country: 'ES', ibanLast4: '1332', status: 'verificada', simulated: true, requirements: [], updatedAt: nowMs, history: [{ at: nowMs, status: 'verificada', note: 'Cuenta simulada de ejemplo' }] });
   }
+  // Mercedes ya trabaja en dos casas fuera de Chachat (datos de ejemplo): se ven como «Ocupado» en su
+  // calendario público, sin decir dónde ni con quién.
+  for (const [id, name, zoneId, days, start, dur] of [['ph_merc_1', 'Casa de Pilar', 'pozuelo', [1], H(8) + 30, 240], ['ph_merc_2', 'Casa de Luis', 'majadahonda', [4], H(15), 180]]) {
+    db.proHomes.push({ id, profileId: 'mercedes', proUserId: 'u_mercedes', kind: 'casa', name, zoneId, contactName: '', address: '', priceCents: null, priceKind: 'visita', tasks: [], shared: {}, schedule: { freq: 'weekly', startDate: addDays(refMonday, -28), days, start, dur }, skips: [], payments: {}, status: 'activa', createdAt: nowMs, invite: null, example: true });
+  }
   // Escenario de pruebas de comisiones (solo datos de ejemplo; nunca en producción).
   seedTariffs(db, nowMs);
   return db;

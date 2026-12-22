@@ -31,14 +31,23 @@ for (const width of [320, 390]) {
   // Jaime (Jorge en la demo) con sesión, para llegar hasta la vivienda.
   await page.goto(base + '/cuenta'); await w(600); await page.click('[data-act=openDemo]'); await page.click('[data-login=u_jorge]'); await w(700);
   await page.goto(base + '/p/sara'); await w(1500);
-  await step(`[${width}] 131 · El perfil muestra «Disponibilidad» con el calendario del mes`, async () => {
-    await page.locator('#h-when').waitFor();
-    if (!(await page.getByText('¿Cuándo puede venir Sara?').count())) throw new Error('falta el subtítulo');
-    const days = await page.locator('.avd').count(); if (days < 28) throw new Error(`${days} días`);
+  await step(`[${width}] 131 · Su semana hora a hora: lo libre y lo ocupado de cada día (Mercedes trabaja los lunes 8:30–12:30 en otra casa)`, async () => {
+    await page.goto(base + '/p/mercedes'); await w(1500);
+    await page.click('[data-av=week][data-v="1"]'); await w(900);
+    const mon = page.locator(`[data-av=wday][data-v="${ref}"]`);
+    const t = (await mon.innerText()).replace(/\s+/g, ' ');
+    if (!t.includes('Ocupado 08:30–12:30') || !t.includes('Libre')) throw new Error(t);
+    if (!(await page.locator('.wk-bar .wk-busy').count())) throw new Error('la barra no marca lo ocupado');
+    if (shots) await page.locator('#cuando').screenshot({ path: `${shots}/cal-${width}-semana.png` });
     if (await overflow() > 0) throw new Error(`desborda ${await overflow()} px`);
-    return `${days} días`;
+    await page.goto(base + '/p/sara'); await w(1500);
+    if (!(await page.getByText('¿Cuándo puede venir Sara?').count())) throw new Error('falta el subtítulo');
+    if ((await page.locator('#avBox .avw-list > li').count()) !== 7) throw new Error('la semana no tiene 7 días');
+    return t;
   });
-  await step(`[${width}] 132 · Mes siguiente y volver a hoy`, async () => {
+  await step(`[${width}] 132 · Por meses: mes siguiente y volver a hoy`, async () => {
+    await page.click('[data-av=view][data-v=month]'); await w(700);
+    const days = await page.locator('.avd').count(); if (days < 28) throw new Error(`${days} días`);
     const m1 = await page.locator('.avcal-h b').innerText();
     await page.click('[data-av=month][data-v="1"]'); await w(700);
     const m2 = await page.locator('.avcal-h b').innerText(); if (m1 === m2) throw new Error('no cambia de mes');
@@ -72,7 +81,12 @@ for (const width of [320, 390]) {
     if (await page.locator('[data-av=repeatOpen], [data-av=dur]').count()) throw new Error('quedan chips de duración o repetir');
     if (shots) await page.locator('#cuando').screenshot({ path: `${shots}/cal-${width}-horas.png` });
     if (await overflow() > 0) throw new Error(`desborda ${await overflow()} px`);
-    await page.locator('#avBox [data-av=book]').click(); await w(1200);
+    const bar = page.locator('.action-bar');
+    if ((await bar.getByText('Reservar la primera visita').count()) !== 1) throw new Error('el botón de reservar no aparece una sola vez');
+    if (await page.locator('#avBox .btn').count()) throw new Error('botones repetidos dentro del calendario');
+    await page.selectOption('#avEnd', '720'); await w(700); // otra vez: no debe duplicar botones
+    if ((await page.getByText('Reservar la primera visita', { exact: true }).count()) !== 1) throw new Error('botón duplicado tras cambiar la hora');
+    await bar.locator('[data-avbook]').click(); await w(1200);
     if (!page.url().includes('/reservar/hogar')) throw new Error(page.url());
     const b = await page.evaluate(() => JSON.parse(sessionStorage.getItem('ch.booking') || 'null'));
     if (!b || b.spec.type !== 'once' || b.spec.date !== tue || b.spec.start !== 540 || b.spec.dur !== 180) throw new Error(JSON.stringify(b?.spec));
