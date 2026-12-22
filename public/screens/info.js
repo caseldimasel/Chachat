@@ -1,8 +1,9 @@
 // Web pública: cómo funciona, centro de ayuda, contacto, seguridad, precios, zonas y textos legales.
-import { route, act, api, navigate, S, esc, icon, toast, loc } from '../core.js';
+import { route, act, api, navigate, S, esc, icon, toast, loc, money } from '../core.js';
+import { quote } from '../shared/pricing.js';
 import { CONFIG } from '../shared/config.js';
 import { ZONES, zoneLabel } from '../shared/catalog.js';
-import { HELP, LEGAL } from '../shared/legal.js';
+import { HELP, LEGAL, feeText, proFeeText } from '../shared/legal.js';
 
 const page = (title, inner, { back = true } = {}) => ({ title, tabs: true, body: `<div class="pad section info-page">${inner}</div>`, ...(back ? {} : {}) });
 const paras = (arr) => arr.map((p) => `<p style="margin-top:10px">${esc(p)}</p>`).join('');
@@ -61,9 +62,30 @@ route('/seguridad', () => page('Seguridad y confianza', `<h1>Seguridad y confian
     ['Ayuda cuando la necesitas', 'Incidencias desde la visita, con seguimiento. Bloquea o denuncia desde el chat.']].map(([t, d]) => `<div class="list-item">${icon('shield')}<span class="grow"><b>${t}</b><br><span class="small muted">${d}</span></span></div>`).join('')}
   <p class="small muted section">Chachat no ofrece seguros ni comprueba antecedentes penales. Lo que no comprobamos, no lo mostramos.</p>${footer()}`));
 
-route('/precios', () => page('Precios', `<h1>Precios claros</h1>
-  ${paras(['Cada profesional pone su precio por hora y su duración mínima. Lo ves en su perfil y en cada resultado.', (() => { const f = CONFIG.tariff?.clientFeePct || 0; const v = Math.round(3200 * (1 + f / 100)); const e = (c) => (c / 100).toLocaleString('es-ES', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 }) + ' €'; return `Ejemplo: 2 horas a 16 €/h son 32 € de servicio${f ? ` + ${e(v - 3200)} de gastos de gestión = ${e(v)} por visita` : ' por visita'}. Martes y jueves: ${e(v * 2)} por semana y ${e(v * 8)} en 4 semanas (8 visitas; 4 semanas no son un mes natural).`; })(), HELP[2].items[1].a()[0], CONFIG.cancellation.text, 'Pagas por el tiempo real trabajado: si termina antes, pagas menos. Si necesita más, te lo pide y tú decides.'])}
-  <a class="btn primary block xl section" href="/buscar">Ver precios cerca de mí</a>${footer()}`));
+route('/precios', () => {
+  // El ejemplo lo calcula el mismo motor que se usa al reservar: no hay porcentajes escritos a mano.
+  const t = CONFIG.tariff || {};
+  const P = { clientFee: { pct: t.clientFeePct || 0, ...(t.clientFeeRepeatPct != null ? { repeatPct: t.clientFeeRepeatPct } : {}), minCents: t.clientFeeMinCents || 0, maxCents: t.clientFeeMaxCents || 0 }, levels: { bronce: { commissionPct: t.proPct || 0, acquisitionPct: t.proFirstPct || 0 } }, commission: {}, tax: t.tax || {} };
+  const q1 = quote(P, { rateCents: 1700, durMin: 180, first: true }), q2 = quote(P, { rateCents: 1700, durMin: 180, first: false });
+  const e = (c) => money(c);
+  const total8 = q1.total + q2.total * 7;
+  return page('Precios', `<h1>Precios claros</h1>
+  <div class="list-item section">${icon('check')}<span class="grow"><b>Gratis</b><br><span class="small muted">Registrarte, tu perfil, el chat, la agenda y las casas que ya organizas por tu cuenta.</span></span></div>
+  <div class="list-item">${icon('euro')}<span class="grow"><b>Quien trabaja pone su precio</b><br><span class="small muted">${esc(proFeeText())}</span></span></div>
+  <div class="list-item">${icon('home')}<span class="grow"><b>Gastos de gestión del hogar</b><br><span class="small muted">${esc(feeText())}</span></span></div>
+  <h2 class="h3 section">Un ejemplo</h2>
+  <p class="small">Martes y jueves, 3 horas a 17 €/h durante cuatro semanas (8 visitas):</p>
+  <table class="table" style="margin-top:6px"><tbody>
+    <tr><td>Servicio por visita (3 h × 17 €)</td><td class="r num">${e(q1.service)}</td></tr>
+    <tr><td>Primera visita</td><td class="r num">${e(q1.total)}</td></tr>
+    ${q2.total !== q1.total ? `<tr><td>Cada visita siguiente</td><td class="r num">${e(q2.total)}</td></tr>` : ''}
+    <tr class="bold"><td>Las 8 visitas</td><td class="r num">${e(total8)}</td></tr>
+  </tbody></table>
+  <p class="xs muted">Antes de enviar una solicitud ves siempre el desglose completo. Cada visita se paga por separado: nunca cobramos varias semanas por adelantado.</p>
+  ${t.scenario === 'prueba' ? '<p class="xs muted section">Estas condiciones están en pruebas y pendientes de aprobación: no se aplican a cobros reales.</p>' : ''}
+  ${paras([CONFIG.cancellation.text, 'Pagas por el tiempo acordado. Si hace falta más tiempo, se te pide y tú decides antes de que cambie nada.'])}
+  <a class="btn primary block xl section" href="/buscar">Ver quién puede venir</a>${footer()}`);
+});
 
 route('/zonas', () => {
   const by = {};

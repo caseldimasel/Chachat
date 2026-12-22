@@ -236,17 +236,17 @@ try {
     await expectText('8 visitas · 2 horas cada una');
     await shot('05-calendario-semanal');
     await click('[data-act=stepNext]'); await wait(1000);
-    await expectText('67,20 € por semana');
+    await expectText('33,60 € la primera · 32,96 € las siguientes'); await expectText('8 visitas · 264,32 €');
   });
-  await step('B2 · «Ver con este cambio» y solicitud de 8 visitas · 252 €', async () => {
+  await step('B2 · «Ver con este cambio» y solicitud de 8 visitas · 247,80 € (5 % la primera, 3 % las siguientes)', async () => {
     // La alternativa parcial se ve en la misma lista: 7 de 8 frente a 8 de 8
     await expectText('Si puedes cambiar la hora');
     await expectText('Puede 7 de 8 fechas');
     await page.getByText('Ver con este cambio').first().click(); await wait(1000);
     await click('[data-act=startBooking]'); await wait(800);
     await click('.action-bar .btn.primary'); await wait(1000);
-    await expectText('Cuatro semanas (8 visitas)'); await expectText('Por semana (2 visitas)');
-    await expectText('252 €');
+    await expectText('Primera semana (2 visitas)'); await expectText('Total de las 8 visitas');
+    await expectText('247,80 €');
     await click('.action-bar .btn.primary'); await wait(1000);
   });
   await step('B3 · Lucía acepta y su agenda muestra el jueves a las 11:00', async () => {
@@ -272,14 +272,15 @@ try {
     await shot('10-cancelacion-desglose');
     await click('[data-x=keep]'); await wait(400);
   });
-  await step('C2 · Ana: Mi saldo, Mi nivel, cuenta de cobro y calculadora', async () => {
+  await step('C2 · Ana: Mi saldo, cuenta de cobro y calculadora (sin niveles)', async () => {
     await demoLogin('u_ana', 'pro');
     await page.goto(base + '/profesional/saldo'); await wait(900);
     await expectText('Disponible'); await expectText('Pendiente'); await expectText('Movimientos');
     await shot('11-mi-saldo');
+    // Los niveles se han retirado: la dirección antigua lleva a la calculadora.
     await page.goto(base + '/profesional/nivel'); await wait(900);
-    await expectText('Tu nivel'); await expectText('Todos los niveles');
-    await shot('12-mi-nivel');
+    if (!page.url().endsWith('/profesional/calculadora')) throw new Error(`/profesional/nivel lleva a ${page.url()}`);
+    if (await page.getByText('Tu nivel').count()) throw new Error('Sigue apareciendo «Tu nivel»');
     await page.goto(base + '/profesional/cobros'); await wait(900);
     await expectText('Tu cuenta de cobro');
     await page.goto(base + '/profesional/calculadora'); await wait(900);

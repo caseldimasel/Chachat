@@ -9,6 +9,19 @@ const PEND = '[pendiente: datos de la sociedad titular]';
 const T = () => C().tariff || null;
 const pct = (n) => `${String(n ?? 0).replace('.', ',')} %`;
 const tariffNote = () => (T()?.scenario === 'prueba' ? ' Porcentajes del escenario de pruebas, pendientes de aprobación comercial y jurídica.' : '');
+// Cómo se explican las comisiones a cualquier persona: los mismos datos que usa el motor de precios.
+const eur = (c) => (c / 100).toLocaleString('es-ES', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 }) + ' €';
+export function feeText() {
+  const t = T();
+  if (!t || (!t.clientFeePct && !t.clientFeeRepeatPct)) return 'Ahora mismo Chachat no cobra gastos de gestión.';
+  const rep = t.clientFeeRepeatPct != null && t.clientFeeRepeatPct !== t.clientFeePct;
+  return `El hogar paga unos gastos de gestión del ${pct(t.clientFeePct)} en la primera visita con cada persona${rep ? ` y del ${pct(t.clientFeeRepeatPct)} a partir de la segunda` : ''}${t.clientFeeMaxCents ? `, con un máximo de ${eur(t.clientFeeMaxCents)} por visita` : ''}.`;
+}
+export function proFeeText() {
+  const t = T();
+  if (!t || (!t.proPct && !t.proFirstPct)) return 'Quien trabaja no paga comisión: recibe el importe completo de su servicio.';
+  return `Quien trabaja paga una comisión del ${pct(t.proPct)} sobre el servicio${t.proFirstPct ? ` y, solo en el primer servicio con cada hogar nuevo, otra del ${pct(t.proFirstPct)}` : ''}.`;
+}
 const levelsText = () => (T() ? Object.entries(T().levels).map(([l, v]) => `${l[0].toUpperCase()}${l.slice(1)}: ${pct(v.commissionPct)} y ${pct(v.acquisitionPct)} de captación`).join('; ') : '');
 
 export const HELP = [
@@ -44,7 +57,7 @@ export const HELP = [
       `${T()?.captureText || 'El cargo se hace después de la visita.'}`,
       'Un mensaje en el chat nunca activa un cobro: solo los botones de aceptar.'] },
     { slug: 'comisiones', q: '¿Cuánto se queda Chachat?', a: () => [
-      T() && (T().clientFeePct || T().levels?.bronce?.commissionPct) ? `El cliente paga unos gastos de gestión del ${pct(T().clientFeePct)} sobre el servicio. Quien presta el servicio paga una comisión según su nivel (${levelsText()}). La comisión de captación solo se aplica al primer servicio cobrado con cada cliente nuevo.${tariffNote()}` : 'Ahora mismo no cobramos comisión ni gastos de gestión. Si cambia, lo verás desglosado antes de aceptar y te avisaremos.',
+      `${feeText()} ${proFeeText()} Registrarse, el perfil, el chat y la agenda son gratis.${tariffNote()}`,
       'Antes de confirmar ves siempre el desglose completo: servicio, gastos de gestión, descuentos, impuestos y total.'] },
     { slug: 'recibos', q: '¿Dónde están mis recibos?', a: () => ['En «Cuenta» → «Pagos y recibos». Cada visita cobrada tiene su recibo descargable.'] },
     { slug: 'cobro-profesional', q: 'Soy profesional: ¿cuándo cobro?', a: () => [
@@ -93,14 +106,14 @@ export const LEGAL = {
     ['Responsabilidad', 'Chachat responde de su servicio de intermediación. No ofrece seguros ni garantías sobre el servicio de limpieza más allá de lo que digan estas condiciones y la ley. (Pendiente de revisión jurídica.)'],
   ] },
   'condiciones-clientes': { title: 'Condiciones para clientes', body: () => [
-    ['Tu solicitud', `Al enviarla se preautoriza el importe de la primera visita. Caduca si no hay respuesta en ${C().booking.requestExpiryHours} h. Mientras no se acepta no se cobra nada y, si no se acepta, la preautorización se anula.`],
+    ['Tu solicitud', `Al enviarla se preautoriza el importe de la primera visita. Caduca si no hay respuesta en ${C().booking.requestExpiryHours} h o, si la visita es antes, con margen suficiente antes de que empiece. Mientras no se acepta no se cobra nada y, si no se acepta, la preautorización se anula.`],
     ['Durante la visita', 'Facilita el acceso y unas condiciones seguras. No se piden códigos de alarma ni fotos de llaves por el chat.'],
     ['Después', `Tienes ${C().booking.closeReviewHours} h para comunicar un problema. Puedes dejar una opinión por visita.`],
   ] },
   'condiciones-profesionales': { title: 'Condiciones para profesionales', body: () => [
     ['Quién puede anunciarse', 'Personas mayores de edad que realizan personalmente la limpieza. Un perfil por persona, con tu foto real. No se permiten empresas, agencias ni equipos.'],
     ['Tus precios y tu horario', 'Los decides tú. Debes mantener tu disponibilidad al día; las reservas solo entran en los huecos que marcas.'],
-    ['Comisiones y niveles', `Pagas una comisión ordinaria y, solo en el primer servicio cobrado con cada cliente nuevo, una comisión de captación. Ambas dependen de tu nivel (${levelsText() || 'sin comisiones ahora'}).${tariffNote()} El nivel se calcula con servicios completados, valoraciones verificadas, clientes distintos y recurrentes, antigüedad e incidencias confirmadas tras revisión. Puedes pedir que se revise.`],
+    ['Comisiones', `${proFeeText()} ${feeText()} El perfil, el chat, la agenda y las casas que organizas fuera de Chachat son gratis.${tariffNote()}`],
     ['Cobros', `Recibes el importe del servicio menos tus comisiones. Queda pendiente ${C().booking.payoutHoldHours} h desde que terminas y luego pasa a disponible para retirarlo a una cuenta bancaria a tu nombre verificada por el proveedor de pagos. Las promociones de Chachat no reducen lo que recibes.`],
     ['Obligaciones fiscales y laborales', 'Eres responsable de tus obligaciones fiscales y de Seguridad Social según tu situación. Las plataformas digitales deben comunicar a la Administración tributaria información sobre los ingresos obtenidos a través de ellas (pendiente de validar alcance y umbrales).'],
   ] },

@@ -327,6 +327,21 @@ function makeVersion(db, now, r, profile, tasks, slots, v, by, note = '', terms 
   const sum = sumQuotes(priced.map((s) => s.breakdown));
   return { v, slots: priced, totalCents: sum.total, proTotalCents: sum.proReceives, serviceCents: sum.service, feeCents: sum.fee, minutes: sum.minutes, by, at: now, note, terms, acquisitionEstimated: first, expiresAt: null };
 }
+// Plazo para responder a una solicitud o propuesta: el habitual (p. ej. 24 h), pero nunca después del
+// inicio de la primera visita. Deja como mínimo un margen antes de empezar (la mitad del tiempo que
+// falta, hasta 2 h) para que quien la recibe pueda organizarse o el hogar buscar a otra persona.
+function answerBy(now, slots, hours) {
+  const normal = now + hours * 3600000;
+  const firstMs = slots?.length ? Math.min(...slots.map((s) => localToMs(s.date, s.start))) : Infinity;
+  if (!Number.isFinite(firstMs)) return normal;
+  const lead = Math.min(2 * 3600000, Math.max(0, (firstMs - now) / 2));
+  return Math.max(now, Math.min(normal, firstMs - lead));
+}
+function answerText(now, at, who) {
+  const p = localParts(at), today = localParts(now).date;
+  const day = p.date === today ? 'hoy' : p.date === addDays(today, 1) ? 'mañana' : `el ${fmtDayNum(p.date).toLowerCase()}`;
+  return `${who} tiene hasta ${day} a las ${fmtTime(p.min)} para responder.`;
+}
 function setStatus(r, status, by, now, note = '') {
   r.status = status;
   r.history.push({ status, at: now, by, note });
@@ -725,7 +740,7 @@ function syncConfigFromTariff(t) {
   CONFIG.cancellation.freeUntilHours = tiers.find((x) => x.pct === 0)?.fromHours ?? 0;
   CONFIG.cancellation.tiers = tiers;
   CONFIG.cancellation.text = tiers.every((x) => !x.pct) ? 'Cancelación sin coste.' : `Sin coste hasta ${CONFIG.cancellation.freeUntilHours} h antes. Después: ${tiers.filter((x) => x.pct).map((x, i, arr) => `${x.pct} % del servicio ${x.fromHours ? `entre ${x.fromHours} y ${tiers[tiers.indexOf(x) - 1].fromHours} h antes` : `con menos de ${tiers[tiers.indexOf(x) - 1].fromHours} h`}`).join(', ')}. Los gastos de gestión se devuelven. Si cancela quien presta el servicio, recuperas todo.`;
-  CONFIG.tariff = { version: t.version, name: t.name, scenario: t.scenario, clientFeePct: P.clientFee.pct, levels: P.levels, cancellation: P.cancellation, schedule: P.schedule, payouts: P.payouts, tax: P.tax, promotionsEnabled: P.promotionsEnabled,
+  CONFIG.tariff = { version: t.version, name: t.name, scenario: t.scenario, clientFeePct: P.clientFee.pct, clientFeeRepeatPct: P.clientFee.repeatPct ?? null, clientFeeMaxCents: P.clientFee.maxCents || 0, clientFeeMinCents: P.clientFee.minCents || 0, proPct: P.levels.bronce?.commissionPct || 0, proFirstPct: P.levels.bronce?.acquisitionPct || 0, levels: P.levels, cancellation: P.cancellation, schedule: P.schedule, payouts: P.payouts, tax: P.tax, promotionsEnabled: P.promotionsEnabled,
     captureText: P.schedule.captureMode === 'on_accept' ? 'El cobro se confirma cuando quien presta el servicio acepta.' : `El cobro de cada visita se hace ${P.schedule.captureAfterEndHours} h después de terminar, salvo que abras una incidencia.` };
 }
 export function tick(db, now) {
@@ -1240,7 +1255,7 @@ function createRequestRecord(c, { client, profile, slots, tasks, spec, prioritie
     spec, tasks, priorities, details, homeId, zoneId, payMethodId, versions: [], currentVersion: 1, promoDiscount, promo: promoDiscount ? { id: promoDiscount.promoId, code: promoDiscount.code } : null,
     tariff: snapshot(t), level: profile.level || 'bronce',
     status: by === 'pro' ? 'contrapropuesta' : 'pendiente_pago', pendingWith: by === 'pro' ? 'client' : 'pro', createdAt: c.now, deliveredAt: null,
-    expiresAt: c.now + (by === 'pro' ? S2.proposalExpiryHours : S2.requestExpiryHours) * 3600000, history: [{ status: by === 'pro' ? 'contrapropuesta' : 'pendiente_pago', at: c.now, by }], conversationId: conv.id,
+    expiresAt: answerBy(c.now, slots, by === 'pro' ? S2.proposalExpiryHours : S2.requestExpiryHours), history: [{ status: by === 'pro' ? 'contrapropuesta' : 'pendiente_pago', at: c.now, by }], conversationId: conv.id,
   };
   r.versions.push(makeVersion(c.db, c.now, r, profile, tasks, slots, 1, by, note, terms));
   r.versions[0].expiresAt = r.expiresAt;
@@ -1280,7 +1295,7 @@ function deliverRequest(db, now, r) {
   const v = versionOf(r);
   setStatus(r, 'enviada', 'client', now);
   r.deliveredAt = now;
-  r.expiresAt = now + sched(db, r, now).requestExpiryHours * 3600000;
+  r.expiresAt = answerBy(now, v.slots, sched(db, r, now).requestExpiryHours);
   const txt = `${v.slots.length === 1 ? fmtSlot(v.slots[0]) : `${v.slots.length} visitas`} · ${fmtMoney(v.totalCents)}`;
   db.messages.push({ id: uid('msg'), convId: r.conversationId, senderId: r.clientId, kind: 'proposal', requestId: r.id, text: txt, at: now });
   notify(db, now, profile.userId, `Tienes una nueva solicitud de limpieza en ${zoneById(r.zoneId)?.name || 'tu zona'} · ${txt}`, `/profesional/solicitudes/${r.id}`, { kind: 'action', group: r.id });
@@ -1386,6 +1401,7 @@ route('POST', '/api/quote', (c) => {
     captureText: S2.captureMode === 'on_accept' ? 'El cobro se confirma cuando quien presta el servicio acepta.' : `El cobro definitivo de cada visita se hace ${S2.captureAfterEndHours} h después de terminar, salvo que abras una incidencia.`,
     recurringText: slots.length > 1 ? `Cada visita tiene su propio pago: se retiene ${S2.recurringAuthorizeBeforeHours} h antes y se cobra al terminar. Nunca cobramos varias semanas por adelantado.` : null,
     cancellation: t.params.cancellation.tiers.map((x, i, arr) => ({ fromHours: x.fromHours, pct: x.pct, label: cancellationQuote(t.params, v.slots[0].breakdown, { hoursBefore: x.fromHours, by: 'client' }).rule })),
+    answer: (() => { const at = answerBy(c.now, slots, S2.requestExpiryHours); return { at, hours: Math.round(((at - c.now) / 3600000) * 10) / 10, shortened: at < c.now + S2.requestExpiryHours * 3600000, text: answerText(c.now, at, p.firstName) + (at < c.now + S2.requestExpiryHours * 3600000 ? ' Como la visita es pronto, el plazo es más corto de lo habitual.' : '') }; })(),
     tariff: { version: t.version, name: t.name, scenario: t.scenario }, promo: fake.promoDiscount ? { code: fake.promoDiscount.code, cents: fake.promoDiscount.cents } : null,
     feeExplain: t.params.clientFee.pct ? `Gastos de gestión de Chachat: ${String(t.params.clientFee.pct).replace('.', ',')} % del servicio. Cubren la gestión del pago, la atención al cliente y la mediación en incidencias dentro de Chachat.` : 'Ahora mismo Chachat no cobra gastos de gestión.',
   };
@@ -1531,7 +1547,7 @@ route('POST', '/api/requests/:id/counter', (c) => {
   r.versions.push(nv);
   r.currentVersion = nv.v;
   r.pendingWith = role === 'pro' ? 'client' : 'pro';
-  r.expiresAt = c.now + (role === 'pro' ? sched(c.db, r, c.now).proposalExpiryHours : sched(c.db, r, c.now).requestExpiryHours) * 3600000;
+  r.expiresAt = answerBy(c.now, nv.slots, role === 'pro' ? sched(c.db, r, c.now).proposalExpiryHours : sched(c.db, r, c.now).requestExpiryHours);
   nv.expiresAt = r.expiresAt;
   setStatus(r, 'contrapropuesta', role, c.now, nv.note);
   const prev = versionOf(r, nv.v - 1);

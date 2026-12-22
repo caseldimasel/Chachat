@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { startServer } from '../server/index.js';
 import { quote } from '../public/shared/pricing.js';
+import { addDays, localToMs } from '../public/shared/time.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chachat-precios-'));
 let srv, base, ref;
@@ -69,4 +70,21 @@ test('Quien ya tiene relación con Sara ve la comisión de repetición también 
   const qt = await ok(marina, 'POST', '/api/quote', { profileId: 'ana', spec, tasks: ['habitual'] });
   assert.equal(prof.price.firstCents, qt.perVisit.total, 'perfil y resumen coinciden en la primera visita');
   assert.equal(prof.price.totalCents, qt.totals.total, 'perfil y resumen coinciden en el total');
+});
+
+test('Error 08 · una solicitud para mañana caduca antes de que empiece la visita, no a las 24 h', async () => {
+  const jorge = (await ok(null, 'POST', '/api/demo/login', { userId: 'u_jorge', mode: 'client' })).token;
+  // Ana trabaja los viernes de 16:00 a 20:00. El jueves a las 22:00 se pide el viernes a las 16:00 (faltan 18 h).
+  const fri = addDays(ref, 4);
+  await ok(null, 'POST', '/api/demo/clock', { to: { date: addDays(fri, -1), min: 22 * 60 } });
+  const home = (await ok(jorge, 'GET', '/api/homes')).homes.find((h) => h.zoneId === 'chamberi') || (await ok(jorge, 'POST', '/api/homes', { alias: 'Casa', address: 'Calle de Prueba 1', zoneId: 'chamberi' })).home;
+  const pm = (await ok(jorge, 'POST', '/api/paymethods', { last4: '4242' })).method;
+  const spec = { type: 'once', date: fri, start: 16 * 60, dur: 120 };
+  const qt = await ok(jorge, 'POST', '/api/quote', { profileId: 'ana', spec, tasks: ['habitual'] });
+  const startMs = localToMs(fri, 16 * 60);
+  assert.ok(qt.answer.at <= startMs - 2 * 3600000, 'el plazo termina al menos 2 h antes de empezar');
+  assert.ok(qt.answer.shortened);
+  assert.match(qt.answer.text, /Ana tiene hasta mañana a las 14:00 para responder/);
+  const r = (await ok(jorge, 'POST', '/api/requests', { profileId: 'ana', spec, tasks: ['habitual'], homeId: home.id, payMethodId: pm.id })).request;
+  assert.ok(r.expiresAt < startMs, 'la solicitud enviada caduca antes del inicio');
 });

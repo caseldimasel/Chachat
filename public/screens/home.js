@@ -609,7 +609,10 @@ route('/buscar', async () => {
   const z = zoneById(d.zoneId);
   const isPro = S.me?.roles?.includes('pro');
   const right = isPro ? '<button type="button" class="lp-enter" data-act="switchMode" data-m="pro">Modo profesional</button>' : '<a class="lp-offer" href="/profesional">Ofrecer mis servicios</a>';
-  const featTitle = z ? `Disponibles en ${z.name}` : 'Personas que ayudan en casa cerca de ti';
+  // La portada no comprueba días, horas ni tareas: solo dice dónde trabaja cada persona. Quién encaja
+  // con todo lo pedido se ve en los resultados, que sí lo comprueban.
+  const featTitle = z ? `Trabajan en ${z.name}` : 'Personas que ayudan en casa';
+  const searched = !!(d.zoneId && d.freq);
   const body = `
   <section class="lp-hero lp-compact" aria-labelledby="h-home">
     <div class="lp-top"><a href="/buscar" class="lp-brand" aria-label="Chachat, inicio">${logo({ white: false, width: 104, title: '' })}</a>${right}</div>
@@ -617,7 +620,8 @@ route('/buscar', async () => {
     <div class="hs-pill" id="hsPill" role="search">${pillHtml(d)}</div>
   </section>
   <section class="lp-sec lp-first" aria-labelledby="h-people">
-    <div class="lp-head"><h2 id="h-people">${esc(featTitle)}</h2><a href="${d.zoneId ? '/resultados' : '/zonas'}" class="lp-more" ${d.zoneId ? 'data-act="hsSeeMore"' : ''}>Ver más</a></div>
+    <div class="lp-head"><h2 id="h-people">${esc(featTitle)}</h2><a href="${d.zoneId ? '/resultados' : '/zonas'}" class="lp-more" ${d.zoneId ? 'data-act="hsSeeMore"' : ''}>${searched ? 'Quién puede venir' : 'Ver más'}</a></div>
+    ${searched && people.length ? '<p class="xs muted lp-note" style="margin-top:-4px">Aún sin comprobar tus días y horas: eso lo verás en los resultados.</p>' : ''}
     <div class="lp-rail">${people.map(faceCard).join('') || '<p class="muted">Todavía no hay perfiles publicados aquí. <a href="/zonas">Ver zonas</a></p>'}</div>
     ${people.some((p) => p.example) ? '<p class="xs muted lp-note">Perfiles de ejemplo: personas, retratos y opiniones ficticios para enseñar cómo funciona Chachat.</p>' : ''}
   </section>

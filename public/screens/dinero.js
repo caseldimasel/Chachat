@@ -100,29 +100,9 @@ act('savePayoutAccount', async (f, d) => {
 });
 
 // ───────── Mi nivel en Chachat ─────────
-route('/profesional/nivel', async () => {
-  if (!needLogin('Entra como profesional')) return { body: '' };
-  const L = await api('/pro/level');
-  const prog = L.pending.map((x) => { const pct = x.key === 'confirmedIncidents' ? (x.ok ? 100 : 0) : Math.min(100, Math.round(((Number(x.have) || 0) / (Number(x.need) || 1)) * 100)); return `<li style="margin-top:10px"><div class="row between small"><span>${x.ok ? icon('check', 'sm') : ''} ${esc(x.label)}</span><span class="num">${esc(String(x.have).replace('.', ','))} / ${esc(String(x.need).replace('.', ','))}</span></div><div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(x.label)}"><i style="width:${pct}%"></i></div></li>`; }).join('');
-  const body = `<div class="pad section">
-    <div class="card" style="text-align:center"><p class="xs muted bold">Tu nivel</p><p style="font-size:28px;margin-top:6px">${badge(L.level)}</p>
-      <p class="small" style="margin-top:8px">Comisión ordinaria <b>${L.commissionPct} %</b> · captación de cliente nuevo <b>${L.acquisitionPct} %</b></p>
-      ${L.override ? `<p class="xs muted">Nivel revisado por el equipo (calculado: ${esc(LEVEL_LABEL[L.computed])}).</p>` : ''}
-      ${L.tariff.scenario === 'prueba' ? `<p class="xs muted">Porcentajes del escenario de pruebas (v${L.tariff.version}), pendientes de aprobación.</p>` : ''}</div>
-    ${L.next ? `<div class="card section"><p class="bold">Para llegar a ${esc(L.nextLabel)}</p><p class="small muted">Comisión ${L.nextCommissionPct} % · captación ${L.nextAcquisitionPct} %</p><ul style="list-style:none;padding:0;margin:0">${prog}</ul>
-      ${L.savings.perVisitCents || L.savings.acquisitionSavingPerNewClientCents ? `<p class="small" style="margin-top:12px">Con un servicio medio de ${money(L.savings.avgVisitCents)}, ahorrarías <b>${money(L.savings.perVisitCents)}</b> por visita (unos ${money(L.savings.perMonthCents)} al mes con ${L.savings.monthVisits} visitas) y ${money(L.savings.acquisitionSavingPerNewClientCents)} por cada cliente nuevo.</p>` : ''}</div>`
-      : '<div class="card section"><p class="bold">Has llegado al nivel más alto.</p></div>'}
-    <div class="card section"><p class="bold">Todos los niveles</p><table class="table small" style="margin-top:6px"><thead><tr><th>Nivel</th><th class="r">Comisión</th><th class="r">Captación</th></tr></thead><tbody>${L.levels.map((x) => `<tr${x.id === L.level ? ' class="bold"' : ''}><td>${esc(x.label)}</td><td class="r num">${x.commissionPct} %</td><td class="r num">${x.acquisitionPct} %</td></tr>`).join('')}</tbody></table>
-      <ul class="small" style="padding-left:18px;margin-top:8px">${L.benefits.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>
-    ${L.history.length ? `<div class="card section"><p class="bold">Historial</p><ul class="small" style="padding-left:18px;margin:6px 0 0">${L.history.slice(-10).reverse().map((h) => `<li>${esc(LEVEL_LABEL[h.from] || '—')} → ${esc(LEVEL_LABEL[h.to])} · ${esc(fmtStamp(h.at))}${h.reason ? ` · ${esc(h.reason)}` : ''}</li>`).join('')}</ul></div>` : ''}
-    <form class="card section" data-submit="levelAppeal"><p class="bold">¿Crees que tu nivel no es correcto?</p><p class="small muted">Cuéntanos qué revisar (por ejemplo, una incidencia que no reconoces). Lo revisa una persona del equipo.</p>
-      <label class="field"><span class="lbl">Tu mensaje</span><textarea class="input" name="text" rows="3" required minlength="10"></textarea></label><button class="btn secondary block" style="margin-top:8px">Pedir revisión</button>
-      ${L.appeal.length ? `<p class="xs muted" style="margin-top:6px">${L.appeal.map((a) => `${esc(a.ref)} · ${esc(a.status)}`).join(' · ')}</p>` : ''}</form>
-    <a class="btn ghost block section" href="/profesional/calculadora">Calcular cuánto recibo con mi tarifa</a>
-  </div>`;
-  return { title: 'Mi nivel en Chachat', body, backTo: '/profesional/perfil', tabs: 'pro' };
-});
-act('levelAppeal', async (f, d) => { try { const r = await api('/pro/level/appeal', { method: 'POST', body: { text: d.text } }); toast(`Revisión solicitada · ${r.ticket.ref}`); rerender(); } catch (e) { toast(e.message); } });
+// Los niveles comerciales (Bronce, Plata, Oro, Diamante) se han retirado: no tenían diferencias económicas
+// reales en el modelo vigente y añadían complejidad. La dirección antigua lleva a la calculadora.
+route('/profesional/nivel', () => { navigate('/profesional/calculadora', { replace: true }); return { body: '' }; });
 
 // ───────── Calculadora de ingresos ─────────
 route('/profesional/calculadora', async ({ query }) => {
@@ -132,10 +112,10 @@ route('/profesional/calculadora', async ({ query }) => {
   const body = `<div class="pad section">
     <form class="row wrap" style="gap:8px" data-submit="calcGo"><label class="field grow" style="margin-top:0"><span class="lbl">€/hora</span><input class="input num" name="tarifa" inputmode="decimal" value="${eur(c.rateCents).replace('.', ',')}"/></label>
       <label class="field grow" style="margin-top:0"><span class="lbl">Duración</span><select class="input" name="min">${[60, 90, 120, 180, 240].map((m) => `<option value="${m}" ${m === c.durMin ? 'selected' : ''}>${durLabel(m)}</option>`).join('')}</select></label><button class="btn primary" style="align-self:flex-end">Calcular</button></form>
-    <p class="small muted section">Tu nivel: ${badge(c.level)}. Cálculo con la tarifa vigente (v${c.tariff.version}${c.tariff.scenario === 'prueba' ? ', escenario de pruebas' : ''}). Es el mismo cálculo que se usa al cobrar.</p>
+    <p class="small muted section">Cálculo con la tarifa vigente (v${c.tariff.version}${c.tariff.scenario === 'prueba' ? ', en pruebas y pendiente de aprobación' : ''}). Es el mismo cálculo que se usa al cobrar.</p>
     <div class="row wrap section" style="gap:8px;align-items:stretch">${col('Primer servicio con un cliente nuevo', c.firstVisit)}${col('Siguientes servicios con ese cliente', c.repeatVisit)}</div>
     <p class="xs muted section">La comisión de captación solo se aplica una vez por cliente. Los gastos de gestión los paga el cliente y no salen de lo que recibes.</p></div>`;
-  return { title: 'Calculadora de ingresos', body, backTo: '/profesional/nivel' };
+  return { title: 'Calculadora de ingresos', body, backTo: '/profesional/ingresos' };
 });
 act('calcGo', (f, d) => navigate(`/profesional/calculadora?tarifa=${encodeURIComponent(d.tarifa)}&min=${d.min}`, { replace: true }));
 

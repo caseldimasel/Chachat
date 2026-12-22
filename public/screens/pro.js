@@ -147,7 +147,7 @@ route('/profesional/tarifas', async () => {
     <label class="check"><input type="checkbox" name="acceptsSeries" ${p.acceptsSeries ? 'checked' : ''}/> Acepto visitas que se repiten</label>
     <label class="check"><input type="checkbox" name="acceptsStable" ${p.acceptsStable ? 'checked' : ''}/> Me interesan propuestas estables</label>
     <label class="check"><input type="checkbox" name="petsOk" ${p.petsOk ? 'checked' : ''}/> Acepto casas con mascotas</label>
-    <div class="note info section" aria-live="polite" id="simBox">${icon('euro')}<div>Si trabajas dos horas a <b class="num">${money(sim.rateCents)}/h</b>, el cliente paga <b class="num">${money(sim.total)}</b> y recibirás <b class="num">${money(sim.proReceives)}</b>. Estimación con la comisión de tu nivel para clientes que repiten. <a href="/profesional/calculadora">Ver el cálculo completo</a>.</div></div>
+    <div class="note info section" aria-live="polite" id="simBox">${icon('euro')}<div>Si trabajas dos horas a <b class="num">${money(sim.rateCents)}/h</b>, el cliente paga <b class="num">${money(sim.total)}</b> y recibirás <b class="num">${money(sim.proReceives)}</b>. Estimación para un hogar que ya ha repetido contigo. <a href="/profesional/calculadora">Ver el cálculo completo</a>.</div></div>
     <p class="xs muted">Los cambios de tarifa se aplican a futuras propuestas. Las visitas confirmadas conservan el precio pactado.</p>
     <div id="formErr"></div></form>`;
   return { title: 'Servicios y tarifas', body, actionBar: `<div class="btns"><button class="btn primary" data-act="submitForm">Guardar y continuar</button></div>` };

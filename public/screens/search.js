@@ -483,8 +483,10 @@ export function proCard(c, d, { compact = false } = {}) {
     fit = `<span>Próxima franja libre: ${fmtDayNum(c.next.date)} desde las ${fmtTime(c.next.start)}</span>`;
   } else fit = '<span class="muted">Sin huecos en las próximas tres semanas.</span>';
   const rate = `<span class="nowrap">${money(c.rateCents)}/h</span>`;
+  // Tarjetas que no vienen de una búsqueda (guardados, vista previa del perfil) no traen plan de precios.
+  if (!c.price) c = { ...c, price: { firstCents: c.perVisitCents ?? 0, nextCents: c.perVisitCents ?? 0, count: n, totalCents: c.totalCents ?? null } };
   const price = d?.durMode === 'chat' ? `<b class="num">${money(c.rateCents)}</b> la hora · Las horas las acordáis por chat` : cov
-    ? (n > 1 ? seriesPrice(c.price) : `<b class="num">${money(c.price.firstCents)}</b> la visita · ${rate}`)
+    ? (n > 1 ? seriesPrice(c.price) : `<b class="num">${money(c.price.firstCents)}</b> por visita · ${rate}`)
     : `<b class="num">${money(c.price.firstCents)}</b> por ${durShort(c.perVisitDur)} · ${rate}`;
   const where = (c.zone?.label || '').replace(/^Trabaja en /, '');
   const exp = c.experienceYears ? `${c.experienceYears} ${c.experienceYears === 1 ? 'año' : 'años'} de experiencia` : '';
@@ -646,7 +648,7 @@ route('/resultados/mapa', async ({ query }) => {
   const radiusPx = (d.radiusKm / ((MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat) * 111)) * MAP_H;
   const idx = people.findIndex((p) => p.id === sel?.id);
   const cardHtml = sel ? `<div class="map-card"><div class="pro-card" style="padding:12px"><div class="row">${portrait(sel, 64)}<div class="grow"><b>${esc(sel.displayName)}</b> <span class="num">· ${money(sel.rateCents)}/h</span><p class="small">${stars(sel.stats.avg, sel.stats.reviewCount)}</p><p class="small">${sel.coverage ? (sel.coverage.ok === sel.coverage.total ? `<span class="badge-ok">Puede ${sel.coverage.total === 1 ? 'en tu fecha' : `las ${sel.coverage.total} fechas`}</span>` : `<span class="badge-warn">Puede ${sel.coverage.ok} de ${sel.coverage.total}</span>`) : 'Falta comprobar disponibilidad'}</p></div></div>
-    <div class="row" style="margin-top:8px"><button class="icon-btn" data-act="mapStep" data-d="-1" aria-label="Anterior" ${idx <= 0 ? 'disabled' : ''}>${icon('back')}</button><a class="btn primary sm grow" href="/p/${sel.id}">Ver perfil</a><button class="icon-btn" data-act="mapStep" data-d="1" aria-label="Siguiente" ${idx >= people.length - 1 ? 'disabled' : ''} style="transform:scaleX(-1)">${icon('back')}</button></div><p class="xs muted center">${idx + 1} de ${people.length} · desliza la tarjeta o usa las flechas</p></div></div>` : `<div class="map-card"><div class="card">Nadie en esta zona con tus filtros. <a href="/resultados">Volver a la lista</a></div></div>`;
+    ${people.length > 1 ? `<div class="row" style="margin-top:8px"><button class="icon-btn" data-act="mapStep" data-d="-1" aria-label="Anterior" ${idx <= 0 ? 'disabled' : ''}>${icon('back')}</button><a class="btn primary sm grow" href="/p/${sel.id}">Ver perfil</a><button class="icon-btn" data-act="mapStep" data-d="1" aria-label="Siguiente" ${idx >= people.length - 1 ? 'disabled' : ''} style="transform:scaleX(-1)">${icon('back')}</button></div><p class="xs muted center">${idx + 1} de ${people.length} · desliza la tarjeta o usa las flechas</p>` : `<a class="btn primary sm block" style="margin-top:8px" href="/p/${sel.id}">Ver perfil</a><p class="xs muted center">Es la única persona que encaja en esta zona</p>`}</div></div>` : `<div class="map-card"><div class="card">Nadie en esta zona con tus filtros. <a href="/resultados">Volver a la lista</a></div></div>`;
   const body = `<div class="map-wrap" id="mapWrap">
     <svg class="map-svg" id="mapSvg" viewBox="${mapState.vb.join(' ')}" role="application" aria-label="Mapa de ${esc(zoneById(d.zoneId).name)}. Usa las flechas del teclado para moverte o la vista de lista.">
       <rect x="-200" y="-200" width="1400" height="1500" fill="#F6F6F6"/>${parks}<g stroke="#fff" stroke-width="9" fill="none" stroke-linecap="round">${streets.join('')}</g>
