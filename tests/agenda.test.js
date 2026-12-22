@@ -66,7 +66,9 @@ test('Una casa externa ocupa la agenda y cuenta para el trayecto: «Podría empe
   const marina = await login('u_marina', 'client');
   const bad = await call(marina, 'POST', '/api/requests', { profileId: 'ana', spec: { type: 'once', date: fri, start: H(17), dur: 60 }, tasks: ['habitual'], homeId: 'home_marina', payMethodId: 'pm_marina' });
   assert.equal(bad.status, 409);
-  assert.match(bad.data.error, /termina a las 17:00 y necesita unos \d+ min para llegar\. Podría empezar a partir de las \d\d:\d\d/);
+  // El hogar ve que no da tiempo y desde qué hora podría, pero no a qué hora termina la otra visita (privacidad, Fase A).
+  assert.match(bad.data.error, /No le daría tiempo a llegar desde otra visita\. Podría empezar a partir de las \d\d:\d\d/);
+  assert.ok(!bad.data.error.includes('termina a las'), bad.data.error);
   // Más tarde, sí.
   const later = H(17) + Math.ceil((Math.max(30, travel + 10)) / 30) * 30;
   await ok(marina, 'POST', '/api/requests', { profileId: 'ana', spec: { type: 'once', date: fri, start: later, dur: 60 }, tasks: ['habitual'], homeId: 'home_marina', payMethodId: 'pm_marina' });

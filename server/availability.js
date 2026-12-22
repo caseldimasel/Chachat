@@ -1,7 +1,7 @@
 // Cálculo de disponibilidad y encaje. Todas las comprobaciones se hacen en servidor.
 import { CONFIG } from '../public/shared/config.js';
 import { zoneById, distanceKm } from '../public/shared/catalog.js';
-import { weekday, localToMs, fmtTime, fmtDayNum, addDays } from '../public/shared/time.js';
+import { weekday, localToMs, fmtTime, fmtDayNum, addDays, isHoliday } from '../public/shared/time.js';
 import { quote, ZERO_TARIFF } from '../public/shared/pricing.js';
 import { gapNeeded, occursOn } from '../public/shared/agenda.js';
 
@@ -14,6 +14,8 @@ export const ACTIVE_VISIT = new Set(['confirmada', 'en_curso', 'pendiente_cierre
 export function windowsFor(profile, date) {
   const ex = (profile.exceptions || []).find((e) => e.date === date);
   if (ex) return ex.windows || [];
+  // Festivos configurados (CONFIG.holidays): solo si ha marcado que no trabaja esos días.
+  if (profile.worksHolidays === false && isHoliday(date)) return [];
   return (profile.weekly && profile.weekly[weekday(date)]) || [];
 }
 

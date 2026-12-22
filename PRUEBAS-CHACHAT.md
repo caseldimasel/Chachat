@@ -5,15 +5,17 @@ Solo figuran pruebas que existen y se ejecutan. Las de la sección 55 del encarg
 ## Cómo ejecutarlas
 | Orden | Qué comprueba | Resultado (22-12-2026) |
 |---|---|---|
-| `npm test` | 117 pruebas de API, economía y reglas | 117/117 |
+| `npm test` | 124 pruebas de API, economía y reglas | 124/124 |
 | `node scripts/e2e.mjs` | 21 pasos en el navegador: búsqueda, reserva, aceptación, agenda, saldo y calculadora | 21/21 |
 | `node scripts/recorridos.mjs` | 11 recorridos: altas profesionales, tareas, chat sin conexión, teclado abierto, nombre largo | 11/11 |
 | `node scripts/movil-320.mjs` | Que las pantallas principales caben en 320 px | Sin desbordes |
+| `npm run calendario` | Calendario del perfil en 320 y 390 px: mes siguiente, día completo, 3 h, precio, martes y jueves con una fecha ocupada y llegada a la reserva | 10/10 |
 | `npm run rutas` | Rastrea la web de GitHub Pages (con `#`) con cuatro cuentas y repite clics y recargas en agenda y Mis casas | 299 pantallas sin errores |
 
 ## Pruebas por fichero
 | Fichero | Pruebas | Qué cubre |
 |---|---|---|
+| tests/disponibilidad.test.js | 7 | Pruebas 131–145: estados del día, mes siguiente, 3 h seguidas, reserva directa, doble reserva, 7 de 8 con fecha resuelta, primer hueco, día libre y festivos, privacidad |
 | tests/precios-unicos.test.js | 5 | Caso obligatorio 17 €/h × 3 h × 8; misma cifra en resultados, perfil y presupuesto; tarifa pública; plazo de respuesta (error 08) |
 | tests/finanzas.test.js | 29 | Preautorización, captura, cancelaciones, reembolsos, libro contable, retiradas, conciliación, idempotencia |
 | tests/buscador.test.js | 17 | Búsqueda por tareas, duración, cobertura, alternativas |

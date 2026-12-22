@@ -128,6 +128,9 @@ function planPrices(db, p, tasks, slots, clientId) {
     },
   };
 }
+// Lo que ve un hogar de por qué no encaja una fecha: nunca a qué hora ni dónde está la otra visita.
+const PUBLIC_REASON = { busy: () => 'Ese hueco ya está ocupado', travel: (r) => `No le daría tiempo a llegar desde otra visita. Podría empezar a partir de las ${fmtTime(r.earliest)}`, travel_next: (r) => `No le daría tiempo a llegar a su siguiente visita. Podría si terminas antes de las ${fmtTime(r.latestEnd)}` };
+function publicReason(r) { return PUBLIC_REASON[r.code]?.(r) || r.text; }
 function card(db, p, ctx, m) {
   const pub = publicProfile(db, p);
   const cov = coversZone(p, ctx.zoneId, ctx.radiusKm);
@@ -145,7 +148,7 @@ function card(db, p, ctx, m) {
   return {
     ...pub, rateCents: rate, perVisitCents: perVisit.total, perVisitDur: perVisit.durMin, totalCents: total, price: plan.view, zone: cov, coverage: m ? { ok: m.okCount, flex: m.flexCount, total: m.total } : null,
     next: !slots.length ? nextFreeSlot(db, p, ctx.now) : null,
-    per: m ? m.per.map((x, i) => ({ date: x.date, start: x.start, dur: x.dur, ok: x.ok, reasons: x.reasons.map((r) => r.text), alt: x.alt ? { ...x.alt, totalCents: priceSlot(p, ctx.tasks, x.alt.dur, { first: plan.view.isFirst && i === 0, kind: plan.view.kind }).total } : null, withinFlex: x.withinFlex, totalCents: plan.list[i]?.total ?? priceSlot(p, ctx.tasks, x.dur, { first: plan.view.isFirst && i === 0, kind: plan.view.kind }).total })) : [],
+    per: m ? m.per.map((x, i) => ({ date: x.date, start: x.start, dur: x.dur, ok: x.ok, reasons: x.reasons.map(publicReason), alt: x.alt ? { ...x.alt, totalCents: priceSlot(p, ctx.tasks, x.alt.dur, { first: plan.view.isFirst && i === 0, kind: plan.view.kind }).total } : null, withinFlex: x.withinFlex, totalCents: plan.list[i]?.total ?? priceSlot(p, ctx.tasks, x.dur, { first: plan.view.isFirst && i === 0, kind: plan.view.kind }).total })) : [],
     sentence: m && m.okCount < m.total ? changeSentence(p, m) : null, why, okDates: okSlots.length,
   };
 }
@@ -1020,20 +1023,42 @@ route('GET', '/api/profiles/:id', (c) => {
   return { profile: publicProfile(c.db, p, { full: true }), reviews, next: nextFreeSlot(c.db, p, c.now) };
 });
 // Calendario de un perfil profesional: para cada día, las horas de inicio libres con esa duración.
+// Disponibilidad pública: el mismo motor (checkSlot) que resultados, solicitudes y agenda. Solo dice qué
+// horas de inicio se pueden reservar y el estado del día; nunca quién, dónde ni por qué está ocupado.
 route('GET', '/api/profiles/:id/availability', (c) => {
   const p = profileOf(c.db, c.params.id);
   if (!p || p.status !== 'published') fail(404, 'Este perfil no está disponible');
-  const dur = Math.max(Number(c.query.dur) || 120, p.minDurationMin || 60);
-  const days = Math.min(Number(c.query.days) || 42, 120);
+  const minDur = p.minDurationMin || 60;
+  const dur = Math.min(Math.max(Number(c.query.dur) || 120, minDur), 600);
   const today = localParts(c.now).date;
-  const out = {};
+  const horizon = addDays(today, CONFIG.booking.publicHorizonDays || 120);
+  const from = /^\d{4}-\d{2}-\d{2}$/.test(c.query.from || '') && c.query.from > today ? c.query.from : today;
+  const days = Math.min(Number(c.query.days) || 42, 120);
+  const zoneId = c.query.zone || null;
+  const startsOn = (date) => {
+    // all: horas que encajan en su horario; ok: reservables; taken: no reservables por otra visita o bloqueo
+    // (las que fallan solo por antelación o porque ya han pasado no cuentan como «completo»).
+    const all = [], ok = [];
+    let taken = 0;
+    for (const [a, b] of windowsFor(p, date)) for (let st = a; st + dur <= b; st += 30) {
+      all.push(st);
+      const chk = checkSlot(c.db, p, { date, start: st, dur }, { now: c.now, zoneId });
+      if (chk.ok) ok.push(st); else if (chk.reasons.some((r) => !['past', 'notice'].includes(r.code))) taken++;
+    }
+    return { all, ok, taken };
+  };
+  const out = {}, state = {};
   for (let i = 0; i < days; i++) {
-    const date = addDays(today, i);
-    const starts = [];
-    for (const [a, b] of windowsFor(p, date)) for (let st = a; st + dur <= b; st += 30) if (checkSlot(c.db, p, { date, start: st, dur }, { now: c.now }).ok) starts.push(st);
-    out[date] = starts;
+    const date = addDays(from, i);
+    if (date > horizon) break;
+    const { all, ok, taken } = startsOn(date);
+    out[date] = ok;
+    const works = windowsFor(p, date).length > 0;
+    state[date] = !works ? 'off' : !all.length ? 'short' : !ok.length ? (taken ? 'full' : 'off') : taken ? 'partial' : 'free';
   }
-  return { dur, minDur: p.minDurationMin || 60, rateCents: p.rateCents, days: out };
+  let nextFree = null;
+  for (let i = 0; i <= 90 && !nextFree; i++) { const date = addDays(today, i); const { ok } = startsOn(date); if (ok.length) nextFree = { date, start: ok[0] }; }
+  return { dur, minDur, rateCents: p.rateCents, today, from, horizon, days: out, state, nextFree, firstName: p.firstName };
 });
 route('POST', '/api/profiles/:id/match', (c) => {
   const p = profileOf(c.db, c.params.id);
@@ -1235,7 +1260,7 @@ route('POST', '/api/conversations/:id/proposals', (c) => {
   const tasks = c.body.tasks?.length ? c.body.tasks : ['habitual'];
   for (const s of slots) {
     const chk = checkSlot(c.db, p, s, { now: c.now, tasks, ignoreNotice: byPro, zoneId: c.db.homes.find((h) => h.userId === cv.clientId)?.zoneId || null });
-    if (!chk.ok) fail(409, `${fmtSlot(s)}: ${chk.reasons.map((r) => r.text).join('. ')}`);
+    if (!chk.ok) fail(409, `${fmtSlot(s)}: ${chk.reasons.map(byPro ? (r) => r.text : publicReason).join('. ')}`);
   }
   const terms = byPro ? proposalTerms(c, p) : {};
   const home = c.db.homes.find((h) => h.userId === cv.clientId);
@@ -1424,7 +1449,7 @@ route('POST', '/api/requests', (c) => {
   if (!pm) fail(400, 'Añade un método de pago antes de enviar la solicitud', { step: 'pago' });
   const per = slots.map((s) => ({ ...s, check: checkSlot(c.db, p, s, { now: c.now, tasks, zoneId: home.zoneId }) }));
   const bad = per.filter((x) => !x.check.ok);
-  if (bad.length) fail(409, bad.length === 1 ? `Ha cambiado una fecha: ${fmtSlot(bad[0])}. ${bad[0].check.reasons.map((r) => r.text).join('. ')}` : `Han cambiado ${bad.length} fechas`, { conflicts: bad.map((x) => ({ date: x.date, start: x.start, dur: x.dur, reasons: x.check.reasons.map((r) => r.text) })) });
+  if (bad.length) fail(409, bad.length === 1 ? `Ha cambiado una fecha: ${fmtSlot(bad[0])}. ${bad[0].check.reasons.map(publicReason).join('. ')}` : `Han cambiado ${bad.length} fechas`, { conflicts: bad.map((x) => ({ date: x.date, start: x.start, dur: x.dur, reasons: x.check.reasons.map(publicReason) })) });
   // El cliente confirma el total que ha visto; si el servidor calcula otro, se le avisa.
   const conv = ensureConversation(c.db, c.now, u.id, p);
   const serviceGuess = priceSlot(p, tasks, slots[0].dur).service;
@@ -2240,7 +2265,7 @@ function missingForPublish(p) {
 route('PUT', '/api/pro/profile', (c) => {
   const p = needPro(c);
   const b = c.body;
-  const next = { ...p, ...pick(b, ['firstName', 'lastInitial', 'experienceYears', 'languages', 'age', 'quote', 'howIWork', 'bio', 'areas', 'radiusKm', 'rateCents', 'minDurationMin', 'weekly', 'exceptions', 'minNoticeHours', 'bufferMin', 'transport', 'travelMarginMin', 'maxMinutesDay', 'maxMinutesWeek', 'acceptsSingle', 'petsOk', 'products', 'acceptsSeries', 'acceptsStable', 'acceptsOneHour', 'services', 'draftStep', 'video', 'hue']) };
+  const next = { ...p, ...pick(b, ['firstName', 'lastInitial', 'experienceYears', 'languages', 'age', 'quote', 'howIWork', 'bio', 'areas', 'radiusKm', 'rateCents', 'minDurationMin', 'weekly', 'exceptions', 'minNoticeHours', 'bufferMin', 'transport', 'travelMarginMin', 'maxMinutesDay', 'maxMinutesWeek', 'acceptsSingle', 'petsOk', 'products', 'acceptsSeries', 'acceptsStable', 'acceptsOneHour', 'worksHolidays', 'services', 'draftStep', 'video', 'hue']) };
   // Validaciones de coherencia: se resuelven en el mismo sitio.
   if (next.age != null && next.age !== '' && Number(next.age) < 18) fail(400, 'La edad pública solo puede indicarse si eres mayor de edad', { field: 'age' });
   if (next.acceptsOneHour && next.minDurationMin > 60) fail(400, 'Has marcado «Acepto visitas de una hora» pero tu mínimo es de más de una hora. Elige una de las dos.', { field: 'acceptsOneHour' });

@@ -1,6 +1,7 @@
 // Pantallas de quien busca ayuda: búsqueda, resultados, mapa, perfil.
 import { route, act, api, navigate, rerender, render, S, store, esc, icon, logo, avatar, portrait, stars, money, toast, panel, announce, brushUnder, nowMs, goBack, saveFavs, busy, ApiError, errorBlock, loc, photoSrc } from '../core.js';
 import { CONFIG } from '../shared/config.js';
+import { availabilitySection, mountAvailability } from './disponibilidad.js';
 import { ZONES, zoneById, zoneLabel, findZones, findPlaces, placeOf, TASKS, taskById, tasksText, tasksPhrase, PRIORITIES, LANGUAGES, distanceKm } from '../shared/catalog.js';
 import { expandSpec, allDatesOfSpec, isFlexible } from '../shared/schedule.js';
 import { horas as horasTexto, plural, personas, resumenSemanal } from '../shared/textos.js';
@@ -847,7 +848,8 @@ route('/p/:id', async ({ params, query }) => {
     <section class="section" aria-labelledby="h-help"><h2 id="h-help">En qué puedo ayudarte</h2>${missing.length ? `<div class="note" style="margin-top:8px">${icon('info')}<div>${esc(`${p.firstName} no ofrece ${tasksPhrase(missing)}. Puedes preguntárselo por chat, pero no podrás incluirlo en la solicitud.`)}</div></div>` : ''}<div class="card" style="margin-top:8px;padding-top:4px;padding-bottom:4px">${svcRows}</div>
       <p class="small muted" style="margin-top:8px">Si pides varias tareas en la misma visita, cada hora se cobra una vez, a la tarifa más alta de las tareas pedidas.</p>
       <ul class="small" style="margin-top:12px;padding-left:20px"><li>Mínimo por visita: <b>${durLabel(p.minDurationMin)}</b>${p.acceptsOneHour ? ' · acepta visitas de una hora' : ''}</li><li>Mascotas: <b>${p.petsOk ? 'sí' : 'prefiere casas sin mascotas'}</b></li><li>Productos: <b>${p.products === 'profesional' ? 'los trae incluidos' : 'los pone el hogar'}</b></li><li>Precio aplicable a tu búsqueda: <b class="num">${money(m.rateCents)}/h · ${money(m.perVisitCents)} por visita de ${durShort(m.perVisitDur)}</b></li></ul></section>
-    <section class="section" id="cuando" tabindex="-1" aria-labelledby="h-when"><h2 id="h-when">Cuándo puedo venir</h2>${weeklyHtml(p.weekly)}${next ? `<p class="small" style="margin-top:8px">Próxima franja libre: <b>${esc(cap(fmtDateLong(next.date)))}, desde las ${fmtTime(next.start)}</b>.</p>` : ''}<p class="small muted" style="margin-top:4px">Es su horario habitual. Lo que ya tiene reservado no aparece libre: comprobamos cada fecha cuando la eliges.</p>${!n ? `<a class="btn secondary sm" style="margin-top:8px" href="/buscar/cuando?next=${encodeURIComponent('/p/' + p.id)}">Elegir fecha</a>` : ''}</section>
+    ${m.paused ? '' : availabilitySection(p)}
+    <section class="section" aria-labelledby="h-usual"><h2 id="h-usual" class="h3">Su horario habitual</h2>${weeklyHtml(p.weekly)}<p class="small muted" style="margin-top:4px">Lo que ya tiene reservado no aparece libre en el calendario.</p></section>
     <section class="section"><h2>Su historial en Chachat</h2><div class="kpis" style="margin-top:8px"><div class="kpi"><div class="v">${st.completedVisits}</div><div class="l">visitas completadas</div></div><div class="kpi"><div class="v">${st.households}</div><div class="l">hogares distintos</div></div><div class="kpi"><div class="v">${st.repeatHouseholds}</div><div class="l">hogares han repetido</div></div><div class="kpi"><div class="v" style="font-size:16px;line-height:28px">${esc(joinedTxt)}</div><div class="l">en Chachat desde</div></div></div>
       <p class="small muted" style="margin-top:8px">${p.experienceYears ? `Los ${p.experienceYears} años de experiencia son lo que declara ${esc(p.firstName)}. ` : ''}El historial se calcula con visitas registradas en la plataforma, sin identificar hogares.</p>
       ${p.references?.length ? `<div class="card flat" style="margin-top:8px"><p class="small bold">Referencias aportadas por ${esc(p.firstName)}</p>${p.references.map((r) => `<p class="small muted">${esc(r)}</p>`).join('')}</div>` : ''}</section>
@@ -866,7 +868,7 @@ route('/p/:id', async ({ params, query }) => {
   else main = `<button class="btn secondary" data-act="seeWhen">Ver disponibilidad</button>`;
   const pr = m.price;
   const bar = `<div class="sum"><span class="t">${money(pr.firstCents)} ${n > 1 ? 'la primera visita' : 'por visita'}</span><span class="small muted">${n > 1 ? `<span class="num">${ok ? `${pr.nextCents !== pr.firstCents ? `${money(pr.nextCents)} las siguientes · ` : ''}${n} visitas · ${money(total)}` : `${cov.ok} de ${n} fechas`}</span>` : 'Escribir es gratis'}</span></div><div class="btns col">${m.paused ? '' : `<a class="btn primary xl" href="/mensajes/nuevo?p=${p.id}">${icon('chat')} Escribir a ${esc(p.firstName)}</a>`}${main}</div>`;
-  return { title: p.displayName, header: '', body, actionBar: bar, mainClass: 'profile' };
+  return { title: p.displayName, header: '', body, actionBar: bar, mainClass: 'profile', mount: m.paused ? undefined : (app) => mountAvailability(app) };
 });
 // Horario habitual agrupado: «Lunes a viernes · 9:00–14:00»
 function weeklyHtml(weekly) {

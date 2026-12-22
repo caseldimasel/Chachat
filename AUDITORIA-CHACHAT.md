@@ -40,6 +40,7 @@ Estados: 1 terminada y comprobada · 2 implementada, pendiente de pruebas · 3 p
 | Perfil profesional, publicación y tareas con tarifas | 1 | Recorridos 21 y 22 |
 | Buscador (dónde, cuándo, qué, duración estimada) | 1 | `buscador.test.js`, E2E A y B. «Prefiero contártelo» con interpretación automática: 7 |
 | Resultados y perfil con precio único | 1 | `precios-unicos.test.js` |
+| Calendario público del perfil (Fase A) | 1 | `disponibilidad.test.js`, `npm run calendario` |
 | Mapa | 3 | Esquema SVG con agrupación y tarjeta; cartografía real: 6 |
 | Chat y mensajes sugeridos editables | 1 | Recorridos 32 y 33; nunca se envían solos |
 | Solicitud, aceptación, rechazo y contrapropuesta | 1 | Plataforma y finanzas |

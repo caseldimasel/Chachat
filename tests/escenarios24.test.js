@@ -47,7 +47,7 @@ test('Escenario 4 · cuatro casas el mismo día y una solicitud que no deja lleg
   const pm = (await ok(jorge, 'POST', '/api/paymethods', { last4: '4242' })).method;
   const bad = await call(jorge, 'POST', '/api/requests', { profileId: 'ana', spec: { type: 'once', date: fri, start: H(16), dur: 60 }, tasks: ['habitual'], homeId: h.id, payMethodId: pm.id });
   assert.equal(bad.status, 409);
-  assert.match(bad.data.error, /necesita unos \d+ min para llegar/);
+  assert.match(bad.data.error, /No le daría tiempo a llegar (desde otra visita|a su siguiente visita)/);
 });
 
 test('Escenario 5 · dos semanas de vacaciones con una visita confirmada: se avisa, no se cancela y no entran solicitudes nuevas', async () => {
