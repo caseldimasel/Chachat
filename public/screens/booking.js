@@ -482,20 +482,11 @@ route('/reservar/resumen', async () => {
   const total = ok.reduce((a, x) => a + x.totalCents, 0);
   const isSeries = b.spec.type === 'weekly';
   const s0 = ok[0] || m.per[0];
-  const uniform = ok.every((x) => x.totalCents === s0.totalCents && x.dur === s0.dur);
-  const perWeek = isSeries && uniform ? (b.spec.days.length * s0.totalCents) : null;
-  const weeks = isSeries ? (b.spec.weeks || 4) : 1;
   const removedCount = isSeries ? (b.spec.removed || []).length : 0;
   const pm = methods.find((x) => x.id === b.payMethodId) || methods[0];
   if (pm && !b.payMethodId) { b.payMethodId = pm.id; saveBooking(b); }
   const excludes = [...new Set(b.tasks.flatMap((t) => taskById(t)?.excludes || []))];
   const prios = b.priorities?.length ? b.priorities : [];
-  const rows = [
-    `<tr><td>${durLabel(s0.dur)} × ${money(m.rateCents)}/h</td><td class="r">${money(s0.totalCents)}</td></tr>`,
-    perWeek && !removedCount ? `<tr><td>${b.spec.days.length} ${b.spec.days.length === 1 ? 'visita' : 'visitas'} por semana</td><td class="r">${money(perWeek)} por semana</td></tr>` : '',
-    isSeries ? `<tr><td>${ok.length} visitas en ${weeks} ${weeks === 1 ? 'semana' : 'semanas'}</td><td class="r">${money(total)} en total</td></tr>` : '',
-    `<tr><td>Al enviar la solicitud</td><td class="r">0 €</td></tr>`,
-  ].join('');
   const body = `<div class="pad section">
     ${bad.length ? `<div class="note warn" role="alert">${icon('alert')}<div><b>Ha cambiado ${bad.length === 1 ? 'una fecha' : `${bad.length} fechas`}.</b> ${bad.map((x) => `${esc(fmtSlot(x))}: ${esc(x.reasons.join('. '))}`).join('; ')}. Conservamos el resto.${isSeries ? ` <button class="link-btn" data-act="dropBad">Quitar ${bad.length === 1 ? 'esa fecha' : 'esas fechas'}</button>` : ''}</div></div>` : ''}
     <div class="card"><div class="row">${avatar(prof.profile, 52)}<div class="grow"><p class="h3">${esc(m.displayName)}</p><p class="small muted">${esc(m.zone?.label || '')}</p></div></div>
@@ -536,18 +527,24 @@ export function economicSummary(qt, { isSeries = false, firstName = 'quien viene
     pv.fee ? line('Gastos de gestión de Chachat', money(pv.fee)) : '',
     pv.discount ? line(`Descuento${qt.promo ? ` (${esc(qt.promo.code)})` : ''}`, `−${money(pv.discount)}`) : '',
     pv.taxMode === 'added' && pv.taxCents ? line('Impuestos', money(pv.taxCents)) : '',
-    line(isSeries ? 'Total por visita' : 'Total', money(pv.total), 'bold'),
+    line(isSeries ? 'Total de la primera visita' : 'Total', money(pv.total), 'bold'),
   ].join('');
+  const nv = qt.nextVisit;
+  const differs = nv && nv.total !== pv.total;
+  const wk = (w) => `${w.count} ${w.count === 1 ? 'visita' : 'visitas'}`;
   const series = isSeries ? [
-    qt.weekly ? line(`Por semana (${qt.weekly.count} ${qt.weekly.count === 1 ? 'visita' : 'visitas'})`, money(qt.weekly.total)) : '',
-    qt.fourWeeks ? line(`Cuatro semanas (${qt.fourWeeks.count} visitas)`, money(qt.fourWeeks.total)) : '',
-    line(`Todas las visitas solicitadas (${t.count})`, money(t.total), 'bold'),
+    nv ? line(differs ? `Siguientes visitas (gastos de gestión ${money(nv.fee)})` : 'Cada visita', money(nv.total)) : '',
+    qt.weekly ? line(`Primera semana (${wk(qt.weekly)})`, money(qt.weekly.total)) : '',
+    qt.laterWeek && qt.laterWeek.total !== qt.weekly?.total ? line(`Semanas siguientes (${wk(qt.laterWeek)})`, money(qt.laterWeek.total)) : '',
+    line(`Servicios (${t.count} ${t.count === 1 ? 'visita' : 'visitas'})`, money(t.service)),
+    t.fee ? line('Gastos de gestión en total', money(t.fee)) : '',
+    line(`Total de las ${t.count} visitas`, money(t.total), 'bold'),
   ].join('') : '';
-  return `<div class="card section" aria-live="polite"><h2 class="h3">Resumen económico</h2>
+  return `<div class="card section" aria-live="polite"><h2 class="h3">${isSeries ? 'Tu primera visita' : 'Resumen económico'}</h2>
     <table class="table" style="margin-top:4px"><tbody>${per}</tbody></table>
     ${pv.taxMode !== 'added' && pv.includedTax ? `<p class="xs muted">Impuestos incluidos: ${money(pv.includedTax)}.</p>` : ''}
     ${qt.feeExplain ? `<p class="xs muted" style="margin-top:4px">${esc(qt.feeExplain)}</p>` : ''}
-    ${series ? `<table class="table" style="margin-top:8px"><tbody>${series}</tbody></table><p class="xs muted">Cuatro semanas no son un mes natural: sumamos las visitas reales.</p>` : ''}
+    ${series ? `<h2 class="h3" style="margin-top:12px">Todas las visitas</h2><table class="table" style="margin-top:4px"><tbody>${series}</tbody></table>${differs ? `<p class="xs muted">La primera visita con una persona lleva unos gastos de gestión algo mayores; a partir de la segunda son menores.</p>` : ''}` : ''}
     <p class="bold" id="sumLine" style="margin-top:10px">${t.count} ${t.count === 1 ? 'visita' : 'visitas'} · ${money(t.total)}</p>
     <hr><p class="bold">Cuánto se autoriza ahora</p><p class="small">${esc(qt.authorize.text)}</p>
     <p class="bold" style="margin-top:8px">Cuándo se cobra</p><p class="small">${esc(qt.captureText)}${qt.recurringText ? ` ${esc(qt.recurringText)}` : ''}</p>

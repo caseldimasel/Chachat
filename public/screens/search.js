@@ -462,6 +462,12 @@ function offersText(c, d) {
   const rest = c.offers.filter((t) => !want.includes(t) && taskById(t)?.search !== false);
   return tasksText([...want, ...rest]);
 }
+// Precio de una serie tal y como lo calcula el servidor (única fuente): la primera visita con una persona
+// nueva lleva la comisión de primera visita y las siguientes, la de repetición. La interfaz no recalcula.
+export function seriesPrice(pr, { short = false } = {}) {
+  const next = pr.nextCents !== pr.firstCents ? ` · <span class="num">${money(pr.nextCents)}</span> las siguientes` : ' cada visita';
+  return `<b class="num">${money(pr.firstCents)}</b> ${pr.nextCents !== pr.firstCents ? 'la primera' : 'cada visita'}${pr.nextCents !== pr.firstCents ? next : ''}${short ? '' : `<br><span class="num">${pr.count} visitas · ${money(pr.totalCents)}</span>`}`;
+}
 export function proCard(c, d, { compact = false } = {}) {
   const fav = S.favs.has(c.id);
   const cov = c.coverage;
@@ -478,10 +484,8 @@ export function proCard(c, d, { compact = false } = {}) {
   } else fit = '<span class="muted">Sin huecos en las próximas tres semanas.</span>';
   const rate = `<span class="nowrap">${money(c.rateCents)}/h</span>`;
   const price = d?.durMode === 'chat' ? `<b class="num">${money(c.rateCents)}</b> la hora · Las horas las acordáis por chat` : cov
-    ? `<b class="num">${money(c.perVisitCents)}</b> por visita · ${n > 1 ? (d && d.freq === 'weekly' && d.weekly?.days?.length && !d.weekly.custom
-      ? `<span class="num">${money(Math.round(c.perVisitCents * (d.weekly.anyOf > 0 && d.weekly.anyOf < d.weekly.days.length ? d.weekly.anyOf : d.weekly.days.length) / (d.weekly.interval || 1)))} ${d.weekly.interval === 2 ? 'cada dos semanas' : 'por semana'}</span>`
-      : `<span class="num">${n} visitas · ${money(c.totalCents)}</span>`) : rate}`
-    : `<b class="num">${money(c.perVisitCents)}</b> por ${durShort(c.perVisitDur)} · ${rate}`;
+    ? (n > 1 ? seriesPrice(c.price) : `<b class="num">${money(c.price.firstCents)}</b> la visita · ${rate}`)
+    : `<b class="num">${money(c.price.firstCents)}</b> por ${durShort(c.perVisitDur)} · ${rate}`;
   const where = (c.zone?.label || '').replace(/^Trabaja en /, '');
   const exp = c.experienceYears ? `${c.experienceYears} ${c.experienceYears === 1 ? 'año' : 'años'} de experiencia` : '';
   const rating = c.stats?.avg ? `<span class="stars num" aria-label="${(Math.round(c.stats.avg * 10) / 10).toFixed(1).replace('.', ',')} de 5 estrellas, ${c.stats.reviewCount} ${c.stats.reviewCount === 1 ? 'reseña' : 'reseñas'}">★ ${(Math.round(c.stats.avg * 10) / 10).toFixed(1).replace('.', ',')} (${c.stats.reviewCount})</span>` : '<span class="chip new xs">Nuevo en Chachat</span>';
@@ -858,7 +862,8 @@ route('/p/:id', async ({ params, query }) => {
   else if (ok) main = `<button class="btn secondary" data-act="startBooking" data-id="${p.id}" data-alt="${esc(query.alt || '')}" data-spec="${esc(query.alt ? '' : JSON.stringify(eff))}">${n === 1 ? 'Solicitar visita' : `Solicitar ${n} visitas`}</button>`;
   else if (partialOk) main = `<button class="btn secondary" data-act="reviewDates" data-id="${p.id}">Revisar fechas</button>`;
   else main = `<button class="btn secondary" data-act="seeWhen">Ver disponibilidad</button>`;
-  const bar = `<div class="sum"><span class="t">${money(m.perVisitCents)} por visita</span><span class="small muted">${n > 1 ? `<span class="num">${ok ? `${n} visitas · ${money(total)}` : `${cov.ok} de ${n} fechas`}</span>` : 'Escribir es gratis'}</span></div><div class="btns col">${m.paused ? '' : `<a class="btn primary xl" href="/mensajes/nuevo?p=${p.id}">${icon('chat')} Escribir a ${esc(p.firstName)}</a>`}${main}</div>`;
+  const pr = m.price;
+  const bar = `<div class="sum"><span class="t">${money(pr.firstCents)} ${n > 1 ? 'la primera visita' : 'por visita'}</span><span class="small muted">${n > 1 ? `<span class="num">${ok ? `${pr.nextCents !== pr.firstCents ? `${money(pr.nextCents)} las siguientes · ` : ''}${n} visitas · ${money(total)}` : `${cov.ok} de ${n} fechas`}</span>` : 'Escribir es gratis'}</span></div><div class="btns col">${m.paused ? '' : `<a class="btn primary xl" href="/mensajes/nuevo?p=${p.id}">${icon('chat')} Escribir a ${esc(p.firstName)}</a>`}${main}</div>`;
   return { title: p.displayName, header: '', body, actionBar: bar, mainClass: 'profile' };
 });
 // Horario habitual agrupado: «Lunes a viernes · 9:00–14:00»

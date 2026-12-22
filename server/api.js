@@ -105,35 +105,59 @@ function resolveSpecFor(db, p, spec, { tasks, now }) {
   }
   return best || candidateSpecs(spec, 1)[0];
 }
+// Precios de una búsqueda o un perfil con el mismo criterio que el presupuesto definitivo: solo la
+// primera visita con una persona nueva lleva la comisión de primera visita; las demás, la de repetición.
+// Es la única fuente para tarjetas, perfil y resumen: la interfaz no vuelve a calcular importes.
+function planPrices(db, p, tasks, slots, clientId) {
+  const first = firstVisitFor(db, clientId, p.id);
+  const kind = slots.length > 1 ? 'series' : 'single';
+  const durs = slots.length ? slots.map((s) => s.dur) : [Math.max(minFor(p, tasks), 120)];
+  const list = durs.map((dur, i) => priceSlot(p, tasks, dur, { first: first && i === 0, kind: durs.length > 1 ? 'series' : 'single' }));
+  const next = priceSlot(p, tasks, durs[0], { first: false, kind: 'series' });
+  const sum = sumQuotes(list);
+  const week = (from, to) => slots.length > 1 ? sumQuotes(list.filter((_, i) => slots[i].date >= from && slots[i].date < to)) : null;
+  const mon = slots.length ? mondayOf(slots[0].date) : null;
+  const w1 = mon && week(mon, addDays(mon, 7));
+  const w2 = mon && week(addDays(mon, 7), addDays(mon, 14));
+  return {
+    first: list[0], totalCents: sum.total, list: slots.length ? list : [],
+    view: {
+      firstCents: list[0].total, nextCents: first ? next.total : list[0].total, isFirst: first, serviceCents: list[0].service, firstFeeCents: list[0].fee, nextFeeCents: next.fee,
+      count: slots.length, totalCents: slots.length ? sum.total : null, totalServiceCents: slots.length ? sum.service : null, totalFeeCents: slots.length ? sum.fee : null,
+      firstWeek: w1 && w1.count ? { cents: w1.total, count: w1.count } : null, laterWeek: w2 && w2.count ? { cents: w2.total, count: w2.count } : null, kind,
+    },
+  };
+}
 function card(db, p, ctx, m) {
   const pub = publicProfile(db, p);
   const cov = coversZone(p, ctx.zoneId, ctx.radiusKm);
   const rate = rateFor(p, ctx.tasks);
   const slots = ctx.slots;
-  const perVisit = slots.length ? priceSlot(p, ctx.tasks, slots[0].dur) : priceSlot(p, ctx.tasks, Math.max(minFor(p, ctx.tasks), 120));
+  const plan = planPrices(db, p, ctx.tasks, slots, ctx.clientId);
+  const perVisit = plan.first;
   const okSlots = m ? m.per.filter((x) => x.ok) : [];
-  const total = slots.length ? sumQuotes(slots.map((s) => priceSlot(p, ctx.tasks, s.dur))).total : null;
+  const total = slots.length ? plan.totalCents : null;
   const why = [];
   if (m) why.push(m.okCount === m.total ? `Puede venir ${m.total === 1 ? 'en la fecha elegida' : `las ${m.total} fechas`}` : `Puede venir ${m.okCount} de ${m.total} fechas`);
   why.push(cov.inZone ? `Trabaja en ${zoneById(ctx.zoneId)?.name}` : `Su zona está a unos ${Math.round(cov.km * 10) / 10} km del centro de tu búsqueda`);
   why.push(`Ofrece ${ctx.tasks.map((t) => taskById(t)?.name.toLowerCase()).join(' y ')}`);
   if (pub.isNew) why.push('Es un perfil nuevo que cumple tus requisitos: le damos visibilidad');
   return {
-    ...pub, rateCents: rate, perVisitCents: perVisit.total, perVisitDur: perVisit.durMin, totalCents: total, zone: cov, coverage: m ? { ok: m.okCount, flex: m.flexCount, total: m.total } : null,
+    ...pub, rateCents: rate, perVisitCents: perVisit.total, perVisitDur: perVisit.durMin, totalCents: total, price: plan.view, zone: cov, coverage: m ? { ok: m.okCount, flex: m.flexCount, total: m.total } : null,
     next: !slots.length ? nextFreeSlot(db, p, ctx.now) : null,
-    per: m ? m.per.map((x) => ({ date: x.date, start: x.start, dur: x.dur, ok: x.ok, reasons: x.reasons.map((r) => r.text), alt: x.alt ? { ...x.alt, totalCents: priceSlot(p, ctx.tasks, x.alt.dur).total } : null, withinFlex: x.withinFlex, totalCents: priceSlot(p, ctx.tasks, x.dur).total })) : [],
+    per: m ? m.per.map((x, i) => ({ date: x.date, start: x.start, dur: x.dur, ok: x.ok, reasons: x.reasons.map((r) => r.text), alt: x.alt ? { ...x.alt, totalCents: priceSlot(p, ctx.tasks, x.alt.dur, { first: plan.view.isFirst && i === 0, kind: plan.view.kind }).total } : null, withinFlex: x.withinFlex, totalCents: plan.list[i]?.total ?? priceSlot(p, ctx.tasks, x.dur, { first: plan.view.isFirst && i === 0, kind: plan.view.kind }).total })) : [],
     sentence: m && m.okCount < m.total ? changeSentence(p, m) : null, why, okDates: okSlots.length,
   };
 }
 
-function runSearch(db, body, now) {
+function runSearch(db, body, now, clientId = null) {
   const zoneId = body.zoneId;
   if (!zoneById(zoneId)) fail(400, 'Elige una zona para buscar');
   const radiusKm = Number(body.radiusKm) || CONFIG.booking.defaultRadiusKm;
   const tasks = body.tasks?.length ? body.tasks : ['habitual'];
   const slots = expandSpec(body.spec);
   const f = body.filters || {};
-  const ctx = { zoneId, radiusKm: f.radiusKm || radiusKm, tasks, slots, now };
+  const ctx = { zoneId, radiusKm: f.radiusKm || radiusKm, tasks, slots, now, clientId };
   const flexMin = Number(body.flexMin) || 0;
   const flexible = isFlexible(body.spec);
   const evaluate = (filters) => {
@@ -294,7 +318,7 @@ function versionOf(r, v = r.currentVersion) { return r.versions.find((x) => x.v 
 // Una versión de propuesta: fechas y precio de cada una con la tarifa guardada en la reserva.
 // La comisión de captación se estima solo en la primera fecha y solo si es una relación nueva.
 function makeVersion(db, now, r, profile, tasks, slots, v, by, note = '', terms = {}) {
-  const first = isFirstWithClient(db, r.clientId, profile.id) && !db.requests.some((x) => x.id !== r.id && x.clientId === r.clientId && x.profileId === profile.id && x.status === 'aceptada' && db.visits.some((vv) => vv.requestId === x.id && ACTIVE_VISIT.has(vv.status)));
+  const first = firstVisitFor(db, r.clientId, profile.id, r.id);
   const overrides = {};
   if (terms.rateCents) overrides.rateCents = terms.rateCents;
   if (terms.fixedCents) overrides.fixedCents = terms.fixedCents;
@@ -335,6 +359,13 @@ function relationship(db, clientId, profileId) {
 }
 // ¿La siguiente visita cobrada con esta persona sería la primera válida?
 const isFirstWithClient = (db, clientId, profileId) => !relationship(db, clientId, profileId).acquisitionVisitId;
+// ¿La próxima visita que se presupueste será la primera con esta persona? No lo es si ya hay una
+// visita cobrada (captación) ni si ya hay otra reserva aceptada en curso con ella. Una cancelación no
+// hace perder la condición de primera visita.
+function firstVisitFor(db, clientId, profileId, excludeReqId = null) {
+  if (!clientId || clientId === '_anon' || clientId === '_') return true;
+  return isFirstWithClient(db, clientId, profileId) && !db.requests.some((x) => x.id !== excludeReqId && x.clientId === clientId && x.profileId === profileId && x.status === 'aceptada' && db.visits.some((vv) => vv.requestId === x.id && ACTIVE_VISIT.has(vv.status)));
+}
 
 // Nivel profesional calculado con la trayectoria real y las reglas de la tarifa vigente.
 function levelInfo(db, p, now) {
@@ -952,7 +983,7 @@ route('POST', '/api/search', (c) => {
   const d = localParts(c.now).date;
   c.db.metrics = c.db.metrics || { searchesByDay: {} };
   c.db.metrics.searchesByDay[d] = (c.db.metrics.searchesByDay[d] || 0) + 1;
-  return _runSearch(c.db, c.body, c.now);
+  return _runSearch(c.db, c.body, c.now, c.user?.id || null);
 });
 
 // Portada: profesionales publicadas, primero las de la zona elegida y las que tienen foto.
@@ -996,7 +1027,7 @@ route('POST', '/api/profiles/:id/match', (c) => {
   const spec = resolveSpecFor(c.db, p, c.body.spec || { type: 'none' }, { tasks, now: c.now });
   const slots = expandSpec(spec);
   const m = matchProfile(c.db, p, { slots, tasks, flexMin: c.body.flexMin || 0, now: c.now, zoneId: c.body.zoneId || null });
-  return { ...card(c.db, p, { zoneId: c.body.zoneId || p.areas[0], radiusKm: c.body.radiusKm || 3, tasks, slots, now: c.now }, slots.length ? m : null), spec, paused: p.status !== 'published' };
+  return { ...card(c.db, p, { zoneId: c.body.zoneId || p.areas[0], radiusKm: c.body.radiusKm || 3, tasks, slots, now: c.now, clientId: c.user?.id || null }, slots.length ? m : null), spec, paused: p.status !== 'published' };
 });
 function reviewView(r) {
   return { id: r.id, stars: r.stars, categories: r.categories, text: r.text, task: taskById(r.task)?.name || r.task, kind: r.kind, verified: r.verified, fictitious: r.fictitious, response: r.response, at: r.at, authorName: r.authorName };
@@ -1344,10 +1375,13 @@ route('POST', '/api/quote', (c) => {
   const S2 = t.params.schedule;
   const firstMs = localToMs(slots[0].date, slots[0].start);
   const authorizeNow = firstMs - c.now <= S2.maxAuthorizationDays * 86400000;
-  const weekly = slots.length > 1 ? sumQuotes(v.slots.filter((s) => s.date < addDays(mondayOf(slots[0].date), 7)).map((s) => s.breakdown)) : null;
+  const mon0 = mondayOf(slots[0].date);
+  const weekly = slots.length > 1 ? sumQuotes(v.slots.filter((s) => s.date < addDays(mon0, 7)).map((s) => s.breakdown)) : null;
+  const week2 = slots.length > 1 ? sumQuotes(v.slots.filter((s) => s.date >= addDays(mon0, 7) && s.date < addDays(mon0, 14)).map((s) => s.breakdown)) : null;
+  const nextSlot = v.slots.find((s, i) => i > 0 && s.breakdown.total !== v.slots[0].breakdown.total) || v.slots[1] || null;
   return {
     slots: v.slots.map((s) => ({ date: s.date, start: s.start, dur: s.dur, breakdown: clientView(s.breakdown) })), totals: clientView(sumQuotes(v.slots.map((s) => s.breakdown))),
-    perVisit: clientView(v.slots[0].breakdown), weekly: weekly ? { total: weekly.total, service: weekly.service, count: weekly.count } : null, fourWeeks: slots.length > 1 ? (() => { const q4 = sumQuotes(v.slots.filter((s) => s.date < addDays(mondayOf(slots[0].date), 28)).map((s) => s.breakdown)); return { total: q4.total, service: q4.service, count: q4.count }; })() : null,
+    perVisit: clientView(v.slots[0].breakdown), nextVisit: nextSlot ? clientView(nextSlot.breakdown) : null, weekly: weekly ? { total: weekly.total, service: weekly.service, count: weekly.count } : null, laterWeek: week2 && week2.count ? { total: week2.total, service: week2.service, count: week2.count } : null, fourWeeks: slots.length > 1 ? (() => { const q4 = sumQuotes(v.slots.filter((s) => s.date < addDays(mondayOf(slots[0].date), 28)).map((s) => s.breakdown)); return { total: q4.total, service: q4.service, count: q4.count }; })() : null,
     authorize: authorizeNow ? { cents: v.slots[0].breakdown.total, when: 'ahora', text: `Al enviar la solicitud se preautorizan ${fmtMoney(v.slots[0].breakdown.total)}. No es un cobro: se anula si no te aceptan.` } : { cents: 0, when: 'despues', text: `Hoy no se retiene nada. Guardamos tu tarjeta y retendremos el importe ${S2.recurringAuthorizeBeforeHours} h antes de la visita.` },
     captureText: S2.captureMode === 'on_accept' ? 'El cobro se confirma cuando quien presta el servicio acepta.' : `El cobro definitivo de cada visita se hace ${S2.captureAfterEndHours} h después de terminar, salvo que abras una incidencia.`,
     recurringText: slots.length > 1 ? `Cada visita tiene su propio pago: se retiene ${S2.recurringAuthorizeBeforeHours} h antes y se cobra al terminar. Nunca cobramos varias semanas por adelantado.` : null,
