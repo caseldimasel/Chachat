@@ -721,6 +721,8 @@ route('/reservas', async ({ query }) => {
     if (b.status === 'contrapropuesta') return b.pendingWith === 'client' ? '<span class="chip warn">Revisa la contrapropuesta</span>' : `<span class="chip warn">${esc(b.profile.firstName)} debe responder</span>`;
     if (b.payIssue) return '<span class="chip bad">Necesitamos que revises el pago</span>';
     if (b.toClose) return '<span class="chip warn">Confirma la visita</span>';
+    if (b.status === 'aceptada' && b.pausedAhead && b.next) return `<span class="chip ok">Confirmada</span> <span class="chip warn">${b.pausedAhead} en pausa</span>`;
+    if (b.status === 'aceptada' && b.pausedAhead) return '<span class="chip warn">En pausa</span>';
     if (b.status === 'aceptada' && b.next) return '<span class="chip ok">Confirmada</span>';
     return `<span class="chip line">${esc(b.status === 'aceptada' ? 'Terminada' : statusText.request[b.status])}</span>`;
   };
@@ -765,9 +767,11 @@ export async function bookingDetail(id, roleHint) {
   const payBlock = !isPro && payIssue ? `<div class="note ${payIssue.status === 'fallido' ? 'bad' : 'warn'} section" role="alert">${icon('alert')}<div>${payIssue.checking ? `<b>Estamos comprobando el pago.</b> No lo repitas: te avisaremos con el resultado. <button class="link-btn" data-act="reload">Consultar ahora</button>` : payIssue.status === 'fallido' ? `<b>El pago ha fallado. No se ha cobrado nada.</b> Cambia de método para reservar el importe.` : `<b>Necesitamos que revises el pago.</b> Falta una comprobación adicional.`}
     ${!payIssue.checking ? `<div class="row wrap" style="margin-top:8px">${payIssue.status === 'requiere_accion' && payIssue.methodMasked ? `<button class="btn primary sm" data-act="completeCheck" data-id="${payIssue.id}">Pagar ${money(payIssue.amountCents)}</button>` : ''}<button class="btn secondary sm" data-act="changePm" data-id="${payIssue.id}">Cambiar método</button></div>` : ''}</div></div>` : '';
   const series = q.kind === 'series';
-  const visitList = q.visits.map((v) => `<li class="row between" style="padding:8px 0;border-bottom:1px solid var(--linea)"><a href="/visitas/${v.id}" class="grow" style="color:inherit;text-decoration:none"><span class="small ${v.status === 'cancelada' ? 'muted' : ''}" style="${v.status === 'cancelada' ? 'text-decoration:line-through' : ''}">${esc(fmtSlot(v))}</span><br><span class="xs">${esc(statusText.visit[v.status])}${v.payment ? ` · ${esc(statusText.payment[v.payment.status])}` : ''}${v.pendingChange ? ' · cambio pendiente' : ''}</span></a><span class="small bold num">${money(amount(v))}</span>${!isPro && v.status === 'confirmada' ? `<input type="checkbox" class="sel-visit" value="${v.id}" aria-label="Seleccionar ${esc(fmtDayNum(v.date))}" style="width:24px;height:24px;margin-left:8px;accent-color:var(--frambuesa)"/>` : ''}</li>`).join('');
-  const confirmedCount = q.visits.filter((v) => v.status !== 'cancelada').length;
-  const totalActive = q.visits.filter((v) => v.status !== 'cancelada').reduce((a, v) => a + amount(v), 0);
+  const visitList = q.visits.map((v) => `<li class="row between" style="padding:8px 0;border-bottom:1px solid var(--linea)"><a href="/visitas/${v.id}" class="grow" style="color:inherit;text-decoration:none"><span class="small ${['cancelada', 'pausada'].includes(v.status) ? 'muted' : ''}" style="${v.status === 'cancelada' ? 'text-decoration:line-through' : ''}">${esc(fmtSlot(v))}</span><br><span class="xs">${esc(statusText.visit[v.status])}${v.payment ? ` · ${esc(statusText.payment[v.payment.status])}` : ''}${v.pendingChange ? ' · cambio pendiente' : ''}</span></a><span class="small bold num">${money(amount(v))}</span>${!isPro && v.status === 'confirmada' ? `<input type="checkbox" class="sel-visit" value="${v.id}" aria-label="Seleccionar ${esc(fmtDayNum(v.date))}" style="width:24px;height:24px;margin-left:8px;accent-color:var(--frambuesa)"/>` : ''}</li>`).join('');
+  const confirmedCount = q.visits.filter((v) => !['cancelada', 'pausada'].includes(v.status)).length;
+  const pausedAhead = q.visits.filter((v) => v.status === 'pausada' && localToMs(v.date, v.start) > nowMs());
+  const pausedBlock = series && pausedAhead.length && q.status === 'aceptada' ? `<div class="card section" style="border:2px solid var(--ambar)"><p class="bold">${icon('pause')} ${pausedAhead.length === 1 ? 'Hay 1 visita en pausa' : `Hay ${pausedAhead.length} visitas en pausa`}</p><p class="small">${pausedAhead.length === 1 ? esc(fmtDayNum(pausedAhead[0].date)) : `Del ${esc(fmtDayNum(pausedAhead[0].date).toLowerCase())} al ${esc(fmtDayNum(pausedAhead.at(-1).date).toLowerCase())}`}. No se cobra nada por ellas${isPro ? ' y ese tiempo está libre en tu agenda' : ''}.</p>${upcoming.length ? '<p class="xs muted">Las demás fechas siguen como estaban.</p>' : ''}<button class="btn primary block" style="margin-top:8px" data-act="resumeSeries" data-req="${q.id}">Reanudar visitas</button></div>` : '';
+  const totalActive = q.visits.filter((v) => !['cancelada', 'pausada'].includes(v.status)).reduce((a, v) => a + amount(v), 0);
   const body = `<div class="pad section">
     <div class="card"><div class="row">${isPro ? avatar({ displayName: who, hue: 200 }, 52) : avatar(q.profile, 52)}<div class="grow"><p class="xs muted bold">${isPro ? 'Hogar' : 'Quién viene'}</p><p class="h3">${esc(who)}</p></div><a class="btn soft sm" href="/mensajes/${q.conversationId}">Escribir</a></div>
       <hr><p class="xs muted bold">Cuándo</p><p class="bold">${next ? esc(fmtSlot(next)) : q.visits.length ? 'Sin visitas próximas' : esc(fmtSlot(q.version.slots[0]))}</p>${series ? `<p class="small muted">Serie de ${q.version.slots.length} visitas${confirmedCount !== q.version.slots.length ? ` · ${confirmedCount} activas` : ''}</p>` : ''}
@@ -775,9 +779,10 @@ export async function bookingDetail(id, roleHint) {
     ${payBlock}${changeCards}
     ${q.priorities?.length ? `<div class="section"><h2 class="h3">Prioridades</h2><ol class="small" style="padding-left:20px;margin:6px 0 0">${q.priorities.map((p) => `<li>${esc(p)}</li>`).join('')}</ol></div>` : ''}
     ${r.home ? `<div class="section"><h2 class="h3">Hogar</h2><p class="small">${r.home.address ? `${esc(r.home.address)} · ` : ''}${esc(r.home.zone || '')} · Ascensor: ${r.home.lift ? 'sí' : 'no'} · Mascotas: ${esc(r.home.pets || 'no')}</p>${r.home.addressVisible === false ? `<p class="xs muted">${esc(r.home.addressHint)}</p>` : ''}${r.home.access && isPro ? `<p class="small"><b>Acceso:</b> ${esc(r.home.access)}</p>` : ''}</div>` : ''}
+    ${pausedBlock}
     <div class="section"><h2 class="h3">${series ? 'Calendario de visitas' : 'Visita'}</h2><ul style="list-style:none;padding:0;margin:6px 0 0">${visitList}</ul>
-      ${!isPro && upcoming.length && q.status === 'aceptada' ? `<div class="stack" style="margin-top:12px"><button class="btn secondary block" data-act="changeVisit" data-req="${q.id}">Cambiar esta visita</button>${series ? `<button class="btn secondary block" data-act="cancelDates" data-req="${q.id}" data-mode="pause">Pausar próximas fechas</button><button class="btn danger block" data-act="cancelDates" data-req="${q.id}" data-mode="end">Terminar la serie</button>` : `<button class="btn danger block" data-act="cancelDates" data-req="${q.id}" data-mode="end">Cancelar visita</button>`}</div><p class="xs muted" style="margin-top:6px">Marca las visitas en la lista para cambiar o pausar solo esas.</p>` : ''}
-      ${isPro && upcoming.length ? `<div class="stack" style="margin-top:12px"><button class="btn secondary block" data-act="changeVisitPro" data-req="${q.id}">Proponer cambio de horario</button><button class="btn danger block" data-act="cancelDatesPro" data-req="${q.id}">No puedo ir a una visita</button></div>` : ''}
+      ${!isPro && upcoming.length && q.status === 'aceptada' ? `<div class="stack" style="margin-top:12px"><button class="btn secondary block" data-act="changeVisit" data-req="${q.id}">Cambiar esta visita</button>${series ? `<button class="btn secondary block" data-act="pauseSeries" data-req="${q.id}">${icon('pause')} Pausar visitas</button><button class="btn danger block" data-act="cancelDates" data-req="${q.id}" data-mode="end">Terminar la serie</button>` : `<button class="btn danger block" data-act="cancelDates" data-req="${q.id}" data-mode="end">Cancelar visita</button>`}</div><p class="xs muted" style="margin-top:6px">Marca las visitas en la lista para cambiar o cancelar solo esas. Pausar no tiene coste mientras la fecha no esté dentro del plazo de cancelación.</p>` : ''}
+      ${isPro && upcoming.length ? `<div class="stack" style="margin-top:12px"><button class="btn secondary block" data-act="changeVisitPro" data-req="${q.id}">Proponer cambio de horario</button>${series ? `<button class="btn secondary block" data-act="pauseSeries" data-req="${q.id}">${icon('pause')} Pausar visitas</button>` : ''}<button class="btn danger block" data-act="cancelDatesPro" data-req="${q.id}">No puedo ir a una visita</button></div>` : ''}
     </div>
     ${!isPro && r.review.eligible ? `<a class="btn primary block section" href="/visitas/${q.visits.find((v) => v.status === 'completada').id}/cierre">Valorar a ${esc(q.profile.firstName)}</a>` : ''}
     ${!isPro && r.review.done ? `<p class="small muted section">Ya has publicado tu opinión. ${esc(r.review.rule)}${r.review.updatable ? ` <a href="/visitas/${q.visits.filter((v) => v.status === 'completada').at(-1).id}/cierre?actualizar=1">Actualizar mi opinión</a>` : ''}</p>` : ''}
@@ -873,6 +878,60 @@ export async function cancelPanel(reqId, role, mode) {
     } catch (err) { toast(err.message); if (err.data?.preview) prev(); }
   };
 }
+// Pausar y reanudar una serie: sin coste, el hueco queda libre y se puede reanudar cuando se quiera.
+export async function pausePanel(reqId) {
+  const today = localParts(nowMs()).date;
+  const p = panel(`<h2>Pausar visitas</h2>
+    <p class="small muted">Pausar no es cancelar: no se cobra nada, la serie se mantiene y la podéis reanudar cuando queráis, con el mismo precio.</p>
+    <form data-x>
+      <label class="field"><span class="lbl">Desde</span><input type="date" name="from" value="${today}" min="${today}" required/></label>
+      <fieldset class="field" style="border:0;padding:0;margin-top:8px"><legend class="lbl" style="font-weight:700">¿Hasta cuándo?</legend>
+        <label class="check" style="min-height:40px"><input type="radio" name="mode" value="open" checked/> Hasta que la reanudemos</label>
+        <label class="check" style="min-height:40px"><input type="radio" name="mode" value="until"/> Hasta una fecha (después sigue sola)</label>
+        <input type="date" name="until" min="${today}" hidden aria-label="Último día de la pausa"/></fieldset>
+      <label class="field" style="margin-top:8px"><span class="lbl">Motivo (opcional)</span><input name="reason" maxlength="200" placeholder="Vacaciones, obras…"/></label>
+      <div id="psPrev" aria-live="polite" style="margin-top:8px"></div>
+      <div class="stack" style="margin-top:12px"><button class="btn primary block" data-x="confirm" disabled>Pausar</button><button type="button" class="btn secondary block" data-x="keep">No pausar</button></div>
+    </form>`, { label: 'Pausar visitas' });
+  const f = p.el.querySelector('form');
+  const btn = f.querySelector('[data-x="confirm"]');
+  f.querySelector('[data-x="keep"]').onclick = () => p.close();
+  const body = (preview) => { const fd = new FormData(f); return { from: fd.get('from'), until: fd.get('mode') === 'until' ? fd.get('until') || null : null, reason: fd.get('reason') || null, preview }; };
+  const prev = async () => {
+    f.until.hidden = f.mode.value !== 'until';
+    if (f.mode.value === 'until' && !f.until.value) { document.getElementById('psPrev').innerHTML = '<p class="small muted">Elige el último día de la pausa.</p>'; btn.disabled = true; return; }
+    try {
+      const { preview: pv } = await api(`/requests/${reqId}/pause`, { method: 'POST', body: body(true) });
+      document.getElementById('psPrev').innerHTML = `<div class="card flat">${pv.pause.length ? `<p class="small bold">Se pausan ${pv.pause.length === 1 ? '1 visita' : `${pv.pause.length} visitas`}</p>${pv.pause.map((x) => `<p class="small">${esc(fmtSlot(x))}${x.releaseCents ? ` · se libera la retención de ${money(x.releaseCents)}` : ''}</p>`).join('')}` : '<p class="small">No hay visitas que se puedan pausar en esas fechas.</p>'}
+        ${pv.keep.length ? `<hr><p class="small bold">Siguen en pie</p>${pv.keep.map((x) => `<p class="small">${esc(fmtSlot(x))}</p><p class="xs muted">${esc(x.reason)}</p>`).join('')}` : ''}
+        ${pv.pause.length ? '<p class="small" style="margin-top:6px"><b>Sin coste.</b> Avisaremos a la otra parte.</p>' : ''}</div>`;
+      btn.disabled = !pv.pause.length;
+      btn.textContent = pv.pause.length ? `Pausar ${pv.pause.length === 1 ? '1 visita' : `${pv.pause.length} visitas`}` : 'Pausar';
+    } catch (e) { document.getElementById('psPrev').innerHTML = `<div class="note bad" role="alert">${icon('alert')}<div>${esc(e.message)}</div></div>`; btn.disabled = true; }
+  };
+  f.addEventListener('change', prev); prev();
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    try { const r = await api(`/requests/${reqId}/pause`, { method: 'POST', body: body(false) }); p.close(); toast(`${r.paused.length === 1 ? 'Visita pausada' : `${r.paused.length} visitas pausadas`}. No se cobra nada.`); rerender(); }
+    catch (err) { toast(err.message); prev(); }
+  };
+}
+export async function resumePanel(reqId) {
+  let pv;
+  try { pv = (await api(`/requests/${reqId}/resume`, { method: 'POST', body: { preview: true } })).preview; } catch (e) { toast(e.message); return; }
+  const p = panel(`<h2>Reanudar visitas</h2>
+    ${pv.resume.length ? `<p class="small bold">Vuelven ${pv.resume.length === 1 ? '1 visita' : `${pv.resume.length} visitas`}</p>${pv.resume.map((x) => `<p class="small">${esc(fmtSlot(x))}</p>`).join('')}<p class="xs muted">Con el mismo precio que acordasteis. El importe se reserva unos días antes de cada visita, como siempre.</p>` : ''}
+    ${pv.conflicts.length ? `<div class="note warn" style="margin-top:8px">${icon('alert')}<div><b>${pv.conflicts.length === 1 ? 'Esta fecha ya no está libre' : 'Estas fechas ya no están libres'}</b>${pv.conflicts.map((x) => `<p class="small">${esc(fmtSlot(x))}: ${esc(x.reasons.join('. '))}</p>`).join('')}<p class="xs">Siguen en pausa. Podéis proponer otro horario o cancelarlas sin coste.</p></div></div>` : ''}
+    <div class="stack" style="margin-top:12px">${pv.resume.length ? `<button class="btn primary block" data-x="ok">Reanudar ${pv.resume.length === 1 ? '1 visita' : `${pv.resume.length} visitas`}</button>` : ''}<button class="btn secondary block" data-x="close">${pv.resume.length ? 'Ahora no' : 'Cerrar'}</button></div>`, { label: 'Reanudar visitas' });
+  p.el.querySelector('[data-x="close"]').onclick = () => p.close();
+  const ok = p.el.querySelector('[data-x="ok"]');
+  if (ok) ok.onclick = async () => {
+    try { const r = await api(`/requests/${reqId}/resume`, { method: 'POST', body: { visitIds: pv.resume.map((x) => x.visitId) } }); p.close(); toast(`${r.resumed.length === 1 ? 'Visita reanudada' : `${r.resumed.length} visitas reanudadas`}. Hemos avisado a la otra parte.`); rerender(); }
+    catch (e) { toast(e.message); }
+  };
+}
+act('pauseSeries', (el) => pausePanel(el.dataset.req));
+act('resumeSeries', (el) => resumePanel(el.dataset.req));
 act('cancelDates', (el) => cancelPanel(el.dataset.req, 'client', el.dataset.mode));
 act('cancelDatesPro', (el) => cancelPanel(el.dataset.req, 'pro', 'pick'));
 act('clientAbsent', async (el) => {
@@ -896,7 +955,7 @@ route('/visitas/:id', async ({ params }) => {
   const v = r.visit;
   const isPro = r.role === 'pro';
   const ext = v.extensions?.find((e) => e.status === 'pendiente');
-  const evLabels = { confirmada: 'Visita confirmada', de_camino: 'Va de camino', he_llegado: 'Ha llegado', empezar: 'Visita empezada', terminar: 'Visita terminada', no_consigo_entrar: 'No consigue entrar', retraso: 'Aviso de retraso', aviso: 'Aviso', ampliacion_propuesta: 'Propone tiempo adicional', ampliacion_aceptada: 'Tiempo adicional aceptado', ampliacion_rechazada: 'Se mantiene la hora de fin', ampliacion_caducada: 'La propuesta de tiempo caducó: se mantiene lo acordado', completada: 'Confirmada y pagada', reprogramada: 'Horario cambiado', cancelada: 'Cancelada', ayuda_solicitada: 'Ayuda solicitada', situacion_insegura: 'Situación insegura notificada' };
+  const evLabels = { confirmada: 'Visita confirmada', de_camino: 'Va de camino', he_llegado: 'Ha llegado', empezar: 'Visita empezada', terminar: 'Visita terminada', no_consigo_entrar: 'No consigue entrar', retraso: 'Aviso de retraso', aviso: 'Aviso', ampliacion_propuesta: 'Propone tiempo adicional', ampliacion_aceptada: 'Tiempo adicional aceptado', ampliacion_rechazada: 'Se mantiene la hora de fin', ampliacion_caducada: 'La propuesta de tiempo caducó: se mantiene lo acordado', completada: 'Confirmada y pagada', reprogramada: 'Horario cambiado', cancelada: 'Cancelada', pausada: 'Visita en pausa (sin coste)', reanudada: 'Visita reanudada', ayuda_solicitada: 'Ayuda solicitada', situacion_insegura: 'Situación insegura notificada' };
   const evs = v.events.map((e) => `<li class="done"><span class="dotc">${icon('check', 'sm')}</span><div><b class="small">${esc(evLabels[e.type] || e.type)}</b><p class="xs muted">${esc(fmtStamp(e.at))}${e.note ? ` · ${esc(e.note)}` : ''}</p></div></li>`).join('');
   const now = nowMs();
   let actionsHtml = '';

@@ -57,7 +57,14 @@ Estado al 21-12-2026. Todo lo que aparece abajo está en la rama `claude/great-w
   - marcar pagos a mano;
   - notas privadas sobre clientes de Chachat.
   - La invitación solo prepara un texto y un enlace que la persona copia o comparte; **no se envía nada**.
-- **Series recurrentes**: los cambios tienen alcance «Solo esta / Esta y las siguientes / Toda la serie». Las pausas se hacen cancelando fechas, conservando la serie y la condición de primera visita.
+- **Series recurrentes**: los cambios tienen alcance «Solo esta / Esta y las siguientes / Toda la serie».
+- **Pausar y reanudar una serie** (`POST /api/requests/:id/pause` y `/resume`, pantalla de la reserva para el hogar y la profesional):
+  - las fechas pasan a «En pausa», sin coste; el hueco queda libre en la agenda y se anula la retención si la había;
+  - pausa abierta («hasta que la reanudemos») o hasta una fecha, y después la serie sigue sola;
+  - una fecha que ya está dentro del plazo de cancelación, o ya cobrada, no se pausa: sigue en pie y se explica por qué;
+  - al reanudar se comprueba la agenda; las fechas que ya no están libres siguen en pausa y nunca se cancelan solas;
+  - el precio de cada fecha no cambia, y se avisa a la otra parte con un aviso y un mensaje en la conversación;
+  - pruebas en `tests/pausa.test.js`.
 - **Visita**: empezar, terminar con una nota opcional para el hogar, y ampliar. Cada rol ve su detalle.
 - **Ingresos**:
   - periodos;
@@ -88,7 +95,6 @@ Estado al 21-12-2026. Todo lo que aparece abajo está en la rama `claude/great-w
 - Costes del proveedor de pago: tarifas públicas. La tarifa de los envíos a cuenta está pendiente de confirmar con el contrato.
 
 ### Pendiente o bloqueado
-- La pausa y reanudación de una serie de Chachat como una sola acción no existe todavía. Hoy se hace cancelando fechas, de una en una o desde una fecha.
 - Validación legal y fiscal de la diferenciación laboral y de los documentos (ver `RELACIONES-Y-LEGAL.md`).
 - Activar la hipótesis 2026 en producción requiere una decisión de negocio. Según la simulación, pierde dinero en visitas repetidas de 15–60 € y en visitas de unos 200 €.
 - La pantalla de tarifas de gestión todavía no permite editar el porcentaje de visitas repetidas; se cambia por configuración o por API.

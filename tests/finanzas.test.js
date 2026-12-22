@@ -38,7 +38,7 @@ async function signup(name) {
 async function newPro({ rate = 1500, iban = 'ES91 2100 0418 4502 0005 1332' } = {}) {
   const u = await signup('Ana Prueba Bronce');
   await ok(u.token, 'POST', '/api/pro/enable');
-  const week = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [d, [[7 * 60, 21 * 60]]]));
+  const week = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((d) => [d, [[7 * 60, 21 * 60]]]));
   await ok(u.token, 'PUT', '/api/pro/profile', { firstName: 'Ana', lastInitial: 'P', bio: 'Limpio casas con calma y orden desde hace años.', services: [{ taskId: 'habitual', rateCents: rate, minDurationMin: 0, supplementCents: 0, materials: 'cliente', limits: '' }], areas: ['chamberi'], radiusKm: 2, minDurationMin: 60, acceptsOneHour: true, acceptsSeries: true, minNoticeHours: 1, bufferMin: 30, weekly: week });
   await ok(u.token, 'POST', '/api/pro/payout-account', { holderName: 'Ana Prueba Bronce', iban, ownAccount: true });
   const pub = await ok(u.token, 'POST', '/api/pro/publish');

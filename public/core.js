@@ -407,7 +407,7 @@ act('reload', () => rerender());
 
 export const statusText = {
   request: { borrador: 'Borrador', enviada: 'Enviada', contrapropuesta: 'Contrapropuesta', aceptada: 'Aceptada', rechazada: 'Rechazada', retirada: 'Retirada', caducada: 'Caducada', pendiente_pago: 'Pendiente de confirmar el pago', pago_fallido: 'Pago no autorizado' },
-  visit: { pendiente_confirmacion: 'Pendiente de confirmación', confirmada: 'Confirmada', en_curso: 'En curso', pendiente_cierre: 'Pendiente de cierre', completada: 'Completada', cancelada: 'Cancelada', incidencia: 'En revisión por incidencia' },
+  visit: { pendiente_confirmacion: 'Pendiente de confirmación', confirmada: 'Confirmada', en_curso: 'En curso', pendiente_cierre: 'Pendiente de cierre', completada: 'Completada', cancelada: 'Cancelada', pausada: 'En pausa', incidencia: 'En revisión por incidencia' },
   payment: { sin_iniciar: 'Sin iniciar', requiere_accion: 'Requiere acción', autorizado: 'Preautorizado (no cobrado)', cobrado: 'Cobrado', fallido: 'Rechazado por el banco', anulado: 'Preautorización anulada', caducado: 'Preautorización caducada', disputado: 'En disputa con el banco', reembolsado_parcial: 'Reembolsado parcialmente', reembolsado: 'Reembolsado' },
   incident: { abierta: 'Abierta', en_revision: 'En revisión', pendiente_info: 'Pendiente de información', resuelta: 'Resuelta' },
   payout: { pendiente: 'Pendiente', retenido: 'Retenido por incidencia', disponible: 'Disponible', anulado: 'Anulado', enviada: 'Enviada', confirmada: 'Confirmada', fallida: 'Fallida' },

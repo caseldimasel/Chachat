@@ -1607,6 +1607,88 @@ route('POST', '/api/requests/:id/cancel-dates', (c) => {
   return { preview, reviewOpened: justified && preview.feeCents > 0, request: requestSummary(c.db, c.user, r), replacement: role === 'pro' ? { zoneId: r.zoneId, tasks: r.tasks, slots: vis.map((v) => ({ date: v.date, start: v.start, dur: v.dur })) } : null };
 });
 
+// ── Pausar y reanudar una serie
+// Pausar no es cancelar: las fechas elegidas pasan a «pausada», el hueco queda libre en la agenda
+// de la profesional y se anula la retención si la había. No se cobra nada. Las fechas que ya están
+// dentro del plazo con coste de cancelación no se pausan: se avisa y siguen como estaban (si no se
+// puede ir, se cancelan por el camino normal, con su desglose). El precio de cada fecha no cambia.
+const PAUSE_STOP = new Set(['busy', 'travel', 'travel_next', 'no_window', 'blocked', 'max_day', 'max_week', 'past']);
+function pausePlan(c, r, role, from, until) {
+  const vis = c.db.visits.filter((v) => v.requestId === r.id && v.status === 'confirmada' && v.date >= from && (!until || v.date <= until) && localToMs(v.date, v.start) > c.now)
+    .sort((a, b) => localToMs(a.date, a.start) - localToMs(b.date, b.start));
+  const lines = vis.length ? cancelPreview(c, r, role, vis) : [];
+  const pause = [], keep = [];
+  for (const v of vis) {
+    const l = lines.find((x) => x.visitId === v.id);
+    const pay = v.paymentId && c.db.payments.find((p) => p.id === v.paymentId);
+    const it = { visitId: v.id, date: v.date, start: v.start, dur: v.dur, totalCents: v.breakdown.total };
+    if (pay && pay.status === 'cobrado') keep.push({ ...it, reason: 'Ya está pagada: si no se va a hacer, cancélala para recibir la devolución.' });
+    else if (l.chargeCents > 0) keep.push({ ...it, reason: `Está a menos de ${Math.round(l.hoursBefore)} h y ya tendría coste. Sigue en pie; si no se puede, cancélala.` });
+    else pause.push({ ...it, releaseCents: l.releaseCents });
+  }
+  return { pause, keep };
+}
+route('POST', '/api/requests/:id/pause', (c) => {
+  const r = reqFor(c);
+  const role = roleIn(c.user, r);
+  if (r.kind !== 'series' || r.status !== 'aceptada') fail(400, 'Solo se pueden pausar visitas recurrentes confirmadas');
+  const date = /^\d{4}-\d{2}-\d{2}$/;
+  const from = c.body.from || localParts(c.now).date;
+  const until = c.body.until || null;
+  if (!date.test(from) || (until && (!date.test(until) || until < from))) fail(400, 'Revisa las fechas de la pausa');
+  const plan = pausePlan(c, r, role, from, until);
+  if (c.body.preview) return { preview: plan };
+  if (!plan.pause.length) fail(400, plan.keep.length ? 'Las fechas de ese periodo ya no se pueden pausar sin coste' : 'No hay visitas confirmadas en ese periodo');
+  const reason = String(c.body.reason || '').slice(0, 200) || null;
+  for (const it of plan.pause) {
+    const v = c.db.visits.find((x) => x.id === it.visitId);
+    const pay = v.paymentId && c.db.payments.find((p) => p.id === v.paymentId);
+    if (pay && pay.status !== 'cobrado') { voidPayment(c.db, c.now, pay, 'visita pausada'); v.paymentId = null; }
+    v.status = 'pausada';
+    v.paused = { by: role, at: c.now, reason };
+    v.events.push({ type: 'pausada', at: c.now, by: role, note: reason });
+  }
+  (r.pauses = r.pauses || []).push({ from, until, by: role, at: c.now, reason, visitIds: plan.pause.map((x) => x.visitId) });
+  const other = role === 'client' ? r.proUserId : r.clientId;
+  const who = role === 'client' ? firstName(c.db, r.clientId) : profileOf(c.db, r.profileId).firstName;
+  const span = until ? `del ${fmtDayNum(plan.pause[0].date).toLowerCase()} al ${fmtDayNum(plan.pause.at(-1).date).toLowerCase()}` : `desde el ${fmtDayNum(plan.pause[0].date).toLowerCase()}`;
+  const n = plan.pause.length;
+  notify(c.db, c.now, other, `${who} ha pausado ${n === 1 ? 'una visita' : `${n} visitas`} ${span}. No se cobra nada${role === 'client' ? ' y ese tiempo queda libre en tu agenda' : ''}.`, role === 'client' ? `/profesional/solicitudes/${r.id}` : `/reservas/${r.id}`, { group: r.id });
+  sysMessage(c.db, c.now, r.conversationId, `Pausadas ${n === 1 ? 'una visita' : `${n} visitas`} ${span}`);
+  return { paused: plan.pause, kept: plan.keep, request: requestSummary(c.db, c.user, r) };
+});
+route('POST', '/api/requests/:id/resume', (c) => {
+  const r = reqFor(c);
+  const role = roleIn(c.user, r);
+  if (r.kind !== 'series' || r.status !== 'aceptada') fail(400, 'Esta reserva no se puede reanudar');
+  const p = profileOf(c.db, r.profileId);
+  const ids = c.body.visitIds || null;
+  const vis = c.db.visits.filter((v) => v.requestId === r.id && v.status === 'pausada' && localToMs(v.date, v.start) > c.now && (!ids || ids.includes(v.id)))
+    .sort((a, b) => localToMs(a.date, a.start) - localToMs(b.date, b.start));
+  if (!vis.length) fail(400, 'No hay visitas pausadas por delante');
+  const resume = [], conflicts = [];
+  for (const v of vis) {
+    const chk = checkSlot(c.db, p, { date: v.date, start: v.start, dur: v.dur }, { now: c.now, tasks: r.tasks, zoneId: r.zoneId, ignoreNotice: true, excludeVisitIds: [v.id] });
+    const stop = chk.reasons.filter((x) => PAUSE_STOP.has(x.code));
+    const it = { visitId: v.id, date: v.date, start: v.start, dur: v.dur, totalCents: v.breakdown.total };
+    if (stop.length) conflicts.push({ ...it, reasons: stop.map((x) => x.text) }); else resume.push(it);
+  }
+  if (c.body.preview) return { preview: { resume, conflicts } };
+  if (!resume.length) fail(409, `${p.firstName} ya no tiene libre ninguna de esas fechas. Podéis buscar otro horario o terminar la serie.`, { conflicts });
+  for (const it of resume) {
+    const v = c.db.visits.find((x) => x.id === it.visitId);
+    v.status = 'confirmada';
+    v.events.push({ type: 'reanudada', at: c.now, by: role });
+  }
+  (r.resumes = r.resumes || []).push({ by: role, at: c.now, visitIds: resume.map((x) => x.visitId) });
+  const other = role === 'client' ? r.proUserId : r.clientId;
+  const who = role === 'client' ? firstName(c.db, r.clientId) : p.firstName;
+  const n = resume.length;
+  notify(c.db, c.now, other, `${who} ha reanudado ${n === 1 ? 'una visita' : `${n} visitas`}: la próxima es el ${fmtDayNum(resume[0].date).toLowerCase()} a las ${fmtTime(resume[0].start)}.`, role === 'client' ? `/profesional/solicitudes/${r.id}` : `/reservas/${r.id}`, { group: r.id });
+  sysMessage(c.db, c.now, r.conversationId, `Reanudadas ${n === 1 ? 'una visita' : `${n} visitas`}`);
+  return { resumed: resume, conflicts, request: requestSummary(c.db, c.user, r) };
+});
+
 // ── Lista de reservas del cliente
 route('GET', '/api/bookings', (c) => {
   const u = needUser(c);
@@ -1618,8 +1700,9 @@ route('GET', '/api/bookings', (c) => {
     const toClose = s.visits.some((v) => v.status === 'pendiente_cierre');
     let tab = 'historial';
     if (['enviada', 'contrapropuesta', 'pendiente_pago', 'pago_fallido'].includes(r.status) || payIssue || toClose) tab = 'pendientes';
-    else if (r.status === 'aceptada' && next) tab = 'proximas';
-    return { ...s, next, tab, payIssue, toClose, receipts: s.visits.filter((v) => v.payment?.receiptId).map((v) => v.payment.receiptId) };
+    const pausedAhead = s.visits.filter((v) => v.status === 'pausada' && localToMs(v.date, v.start) > c.now).length;
+    if (tab === 'historial' && r.status === 'aceptada' && (next || pausedAhead)) tab = 'proximas';
+    return { ...s, next, tab, payIssue, toClose, pausedAhead, receipts: s.visits.filter((v) => v.payment?.receiptId).map((v) => v.payment.receiptId) };
   });
   return { bookings: list };
 });
@@ -2237,7 +2320,7 @@ route('GET', '/api/pro/agenda', (c) => {
   const out = [];
   for (let i = 0; i < days; i++) {
     const date = addDays(from, i);
-    const visits = c.db.visits.filter((v) => v.profileId === p.id && v.date === date && !v.historical && v.status !== 'cancelada').sort((a, b) => a.start - b.start).map((v) => ({ ...visitLite(c.db, v), clientName: firstName(c.db, v.clientId), zone: zoneById(c.db.requests.find((r) => r.id === v.requestId)?.zoneId)?.name, requestId: v.requestId }));
+    const visits = c.db.visits.filter((v) => v.profileId === p.id && v.date === date && !v.historical && !['cancelada', 'pausada'].includes(v.status)).sort((a, b) => a.start - b.start).map((v) => ({ ...visitLite(c.db, v), clientName: firstName(c.db, v.clientId), zone: zoneById(c.db.requests.find((r) => r.id === v.requestId)?.zoneId)?.name, requestId: v.requestId }));
     const plan = dayPlan(c.db, p, date, c.now);
     out.push({ date, windows: windowsFor(p, date), visits, pending: pendingFor(c.db, p, date, c.now), blocks: c.db.blocks.filter((b) => b.profileId === p.id && b.date === date), buffer: p.bufferMin, exception: plan.exception, items: plan.items, totals: plan.totals });
   }
@@ -2406,7 +2489,7 @@ route('PUT', '/api/pro/client-notes/:clientId', (c) => {
 // estimado y el tiempo libre entre una casa y la siguiente.
 function dayPlan(db, p, date, now) {
   const items = [];
-  for (const v of db.visits.filter((x) => x.profileId === p.id && x.date === date && !x.historical && x.status !== 'cancelada')) {
+  for (const v of db.visits.filter((x) => x.profileId === p.id && x.date === date && !x.historical && !['cancelada', 'pausada'].includes(x.status))) {
     const r = db.requests.find((x) => x.id === v.requestId);
     items.push({ kind: 'chachat', id: v.id, start: v.start, end: v.start + v.dur, dur: v.dur, status: v.status, zoneId: r?.zoneId || null, zone: zoneById(r?.zoneId)?.name, name: firstName(db, v.clientId), requestId: v.requestId, conversationId: r?.conversationId, proCents: v.breakdown.proReceives, tasks: r?.tasks || [] });
   }
