@@ -333,15 +333,15 @@ route('/mi-hogar', async ({ query }) => {
     ${h.equipment.length ? `<p class="xs muted">Hay: ${esc(h.equipment.join(', '))}</p>` : ''}</div>`;
   const person = (e) => `<div class="card" style="margin-top:8px"><div class="row"><span class="grow"><b>${esc(e.profile.displayName)}</b><br><span class="small muted">${plural(e.done, 'visita hecha', 'visitas hechas')}${e.upcoming ? ` · ${e.upcoming} programadas` : ''}</span></span></div>
     ${e.next ? `<p class="small" style="margin-top:6px">Próxima: <b>${esc(cap(fmtDayNum(e.next.date)))} a las ${fmtTime(e.next.start)}</b></p>` : ''}
-    <div class="row wrap" style="gap:6px;margin-top:8px">${e.next ? `<a class="btn secondary sm" href="/reservas/${e.next.requestId}">Ver visitas</a>` : `<a class="btn primary sm" href="/p/${e.profile.id}">¿Quieres volver a contar con ${esc(e.profile.firstName)}?</a>`}${e.conversationId ? `<a class="btn ghost sm" href="/mensajes/${e.conversationId}">${icon('chat', 'sm')} Mensaje</a>` : ''}</div></div>`;
+    <div class="row wrap" style="gap:6px;margin-top:8px"><a class="btn ${e.next ? 'secondary' : 'primary'} sm" href="/relacion/${encodeURIComponent(`${S.me.id}~${e.profile.id}`)}">${e.done && !e.upcoming ? `¿Seguir con ${esc(e.profile.firstName)}?` : `Con ${esc(e.profile.firstName)}`}</a>${e.conversationId ? `<a class="btn ghost sm" href="/mensajes/${e.conversationId}">${icon('chat', 'sm')} Mensaje</a>` : ''}</div></div>`;
   const body = `<div class="pad section">
     <a class="card link" href="/cuenta/pagos"><p class="xs muted bold">${esc(cap(monthName(sp.month)))}</p>
       <p class="h3 num" style="margin-top:2px">${money(sp.paidCents)} <span class="small muted">pagados</span></p>
       <p class="small">${sp.remainingCents ? `Faltan <b class="num">${money(sp.remainingCents)}</b> de ${plural(sp.visitsThisMonth, 'visita programada', 'visitas programadas')} este mes.` : 'No te quedan visitas por pagar este mes.'}</p>
       <p class="small muted">${sp.visitsNextMonth ? `En ${esc(monthName(sp.nextMonth))}: ${plural(sp.visitsNextMonth, 'visita', 'visitas')} en tu calendario · ${money(sp.nextMonthCents)}` : `En ${esc(monthName(sp.nextMonth))} aún no hay visitas en tu calendario.`}</p>
       <p class="xs muted" style="margin-top:4px">Previsión según las visitas que tienes programadas. Si cambian, cambia la previsión. Ver pagos y recibos ›</p></a>
-    <h2 class="h3 section">${o.regular.length > 1 ? 'Las personas que vienen' : 'Tu persona habitual'}</h2>
-    ${o.regular.map(person).join('') || '<p class="small muted" style="margin-top:6px">Cuando alguien venga más de una vez, la verás aquí con su próxima visita.</p>'}
+    <h2 class="h3 section">${o.regular.length > 1 ? 'Las personas que vienen' : 'Quién viene a casa'}</h2>
+    ${o.regular.map(person).join('') || '<p class="small muted" style="margin-top:6px">Cuando reserves una visita, verás aquí a esa persona: vuestras visitas, el chat y, si os gusta, las visitas habituales.</p>'}
     <h2 class="h3 section">${o.homes.length > 1 ? 'Tus viviendas' : 'Tu vivienda'}</h2>
     ${o.homes.map(homeCard).join('') || '<p class="small muted" style="margin-top:6px">Aún no has guardado ninguna vivienda. La añadirás al pedir tu primera visita.</p>'}
     <div class="section"><a class="list-item" href="/cuenta/pagos">${icon('euroCircle')}<span class="grow">Pagos y recibos</span>${icon('chev', 'sm')}</a><a class="list-item" href="/guardados">${icon('heart')}<span class="grow">Perfiles guardados</span>${icon('chev', 'sm')}</a></div>

@@ -1,5 +1,5 @@
 // Recorrido en el navegador del calendario público (pruebas 131–140): perfil de Sara, mes siguiente,
-// duración de 3 h, hora, precio, repetir martes y jueves, fecha ocupada resuelta y reserva hasta la vivienda.
+// desplegables de llegada y salida, precio, primera visita; después, el espacio «Con Sara», aplazar y visitas habituales con pago semanal.
 // Uso: node scripts/calendario.mjs   (CAL_SHOTS=carpeta para guardar capturas)
 import { startServer } from '../server/index.js';
 import os from 'node:os'; import fs from 'node:fs'; import path from 'node:path';
@@ -47,7 +47,6 @@ for (const width of [320, 390]) {
     return `${m1} → ${m2}`;
   });
   await step(`[${width}] 133 · Un día completo se ve tachado y explica por qué`, async () => {
-    await page.click('[data-av=dur][data-v="180"]'); await w(800);
     let d = page.locator(`.avd[data-v="${busyTue}"]`);
     if (!(await d.count())) { await page.click('[data-av=month][data-v="1"]'); await w(700); d = page.locator(`.avd[data-v="${busyTue}"]`); }
     if (!(await d.getAttribute('class')).includes('full')) throw new Error(await d.getAttribute('class'));
@@ -55,41 +54,95 @@ for (const width of [320, 390]) {
     if (!(await page.getByText('ya tiene todo ocupado').count())) throw new Error('sin explicación: ' + (await page.locator('#avBox').innerText()).replace(/\n+/g, ' | ').slice(-300));
     if (await page.locator('[data-av=today]').count()) { await page.click('[data-av=today]'); await w(500); }
   });
-  await step(`[${width}] 135-137 · 3 horas, hora de llegada, precio real y «Solicitar esta visita»`, async () => {
+  await step(`[${width}] 135-137 · Desplegables «Llegada» y «Salida», precio real y «Reservar la primera visita»`, async () => {
     const tue = addDays(ref, 8);
     let d = page.locator(`.avd[data-v="${tue}"]`);
     if (!(await d.count())) { await page.click('[data-av=month][data-v="1"]'); await w(700); d = page.locator(`.avd[data-v="${tue}"]`); }
-    await d.click(); await w(400);
-    if (!(await page.getByText('¿A qué hora te viene bien?').count())) throw new Error('no aparecen las horas');
-    const hours = await page.locator('[data-av=start]').allInnerTexts();
-    if (hours.includes('11:30') || hours.includes('12:00')) throw new Error(`ofrece horas que no caben: ${hours}`);
-    await page.click('[data-av=start][data-v="540"]'); await w(900);
+    await d.click(); await w(900);
+    const starts = await page.locator('#avStart option').allInnerTexts();
+    if (!starts.includes('08:00') || !starts.includes('12:00')) throw new Error(`llegadas: ${starts}`);
+    if (starts.includes('12:30') || starts.includes('13:00')) throw new Error(`ofrece llegadas sin el mínimo de 2 h: ${starts}`);
+    await page.selectOption('#avStart', '540'); await w(400);
+    const ends = await page.locator('#avEnd option').allInnerTexts();
+    if (ends[0] !== '11:00' || ends.at(-1) !== '14:00') throw new Error(`salidas: ${ends}`);
+    await page.selectOption('#avEnd', '720'); await w(600);
     const sum = await page.locator('.av-sum').innerText();
     if (!sum.includes('Sara puede venir de 09:00 a 12:00') || !/53,55\s€/.test(sum)) throw new Error(sum.replace(/\n+/g, ' | ').slice(0, 260));
-    if (shots) await page.locator('#cuando').screenshot({ path: `${shots}/cal-${width}-hora.png` });
-    return hours.join(' ');
-  });
-  await step(`[${width}] 138-140 · Repetir martes y jueves: 7 de 8 y la fecha ocupada se resuelve`, async () => {
-    await page.click('[data-av=repeatOpen]'); await w(1200);
-    await page.click('[data-av=repMode][data-v=multi]'); await w(300);
-    await page.click('[data-av=repDay][data-v="4"]'); await w(1500);
-    await page.click('[data-av=repWeeks][data-v="4"]'); await w(1500);
-    const t = await page.locator('.av-rep').innerText();
-    if (!t.includes('Sara tiene disponibles 7 de las 8 visitas')) throw new Error(t.slice(0, 200));
-    if (!(await page.locator('[data-av=bookSeries]').isDisabled())) throw new Error('deja enviar sin decidir la fecha ocupada');
-    await page.click('[data-av=skip]'); await w(300);
-    const btn = page.locator('[data-av=bookSeries]');
-    if ((await btn.innerText()) !== 'Solicitar 7 visitas') throw new Error(await btn.innerText());
-    if (shots) await page.locator('#cuando').screenshot({ path: `${shots}/cal-${width}-repetir.png` });
+    if (!(await page.getByText('Primero, una visita para conoceros').count())) throw new Error('falta la explicación de la primera visita');
+    if (await page.locator('[data-av=repeatOpen], [data-av=dur]').count()) throw new Error('quedan chips de duración o repetir');
+    if (shots) await page.locator('#cuando').screenshot({ path: `${shots}/cal-${width}-horas.png` });
     if (await overflow() > 0) throw new Error(`desborda ${await overflow()} px`);
-    await btn.click(); await w(1200);
+    await page.locator('#avBox [data-av=book]').click(); await w(1200);
     if (!page.url().includes('/reservar/hogar')) throw new Error(page.url());
     const b = await page.evaluate(() => JSON.parse(sessionStorage.getItem('ch.booking') || 'null'));
-    if (!b || b.spec.days.join() !== '2,4' || b.spec.removed[0] == null || b.spec.start !== 540 || b.spec.dur !== 180) throw new Error(JSON.stringify(b?.spec));
-    return 'llega a la vivienda con martes y jueves, 9:00, 3 h y la fecha ocupada fuera';
+    if (!b || b.spec.type !== 'once' || b.spec.date !== tue || b.spec.start !== 540 || b.spec.dur !== 180) throw new Error(JSON.stringify(b?.spec));
+    return `${starts.length} llegadas · 09:00–12:00 · 53,55 € · una sola visita`;
   });
   if (errs.length) { results.push(['✗', `[${width}] errores de JavaScript`]); console.log('✗', errs); }
   await ctx.close();
+}
+
+// Después de la primera visita: el espacio «Con Sara», aplazar, y organizar las visitas habituales con pago semanal.
+{
+  const jorge = (await api('POST', '/api/demo/login', { userId: 'u_jorge', mode: 'client' })).token;
+  const home = (await api('POST', '/api/homes', { alias: 'Casa', address: 'Calle de Prueba 1', zoneId: 'salamanca' }, jorge)).home;
+  const pm = (await api('POST', '/api/paymethods', { last4: '4242' }, jorge)).method;
+  const r = (await api('POST', '/api/requests', { profileId: 'sara', spec: { type: 'once', date: addDays(ref, 1), start: 540, dur: 180 }, tasks: ['habitual'], homeId: home.id, payMethodId: pm.id }, jorge)).request;
+  await api('POST', `/api/requests/${r.id}/accept`, {}, sara);
+  const v = (await api('GET', `/api/requests/${r.id}`, null, jorge)).request.visits[0];
+  await api('POST', '/api/demo/clock', { visitId: v.id, phase: 'start' });
+  await api('POST', `/api/visits/${v.id}/event`, { type: 'empezar' }, sara);
+  await api('POST', '/api/demo/clock', { visitId: v.id, phase: 'end' });
+  await api('POST', `/api/visits/${v.id}/event`, { type: 'terminar', tasksDone: [] }, sara);
+  await api('POST', `/api/visits/${v.id}/confirm`, {}, jorge);
+  const r2 = (await api('POST', '/api/requests', { profileId: 'sara', spec: { type: 'once', date: addDays(ref, 9), start: 540, dur: 180 }, tasks: ['habitual'], homeId: home.id, payMethodId: pm.id }, jorge)).request;
+  await api('POST', `/api/requests/${r2.id}/accept`, {}, sara);
+  for (const width of [320, 390]) {
+    const ctx = await browser.newContext({ viewport: { width, height: 800 }, locale: 'es-ES' });
+    const page = await ctx.newPage();
+    const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+    const w = (ms = 500) => page.waitForTimeout(ms);
+    const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    await page.goto(base + '/cuenta'); await w(600); await page.click('[data-act=openDemo]'); await page.click('[data-login=u_jorge]'); await w(700);
+    await step(`[${width}] Mi hogar lleva al espacio «Con Sara»`, async () => {
+      await page.goto(base + '/mi-hogar'); await w(1000);
+      await page.locator('a[href^="/relacion/"]').first().click(); await w(1200);
+      if (!(await page.locator('.pad h1').innerText()).includes('Con Sara')) throw new Error(await page.locator('.pad h1').innerText());
+      if (!(await page.getByText('PRÓXIMA VISITA').count())) throw new Error('sin próxima visita');
+      if (await overflow() > 0) throw new Error(`desborda ${await overflow()} px`);
+      if (shots) await page.screenshot({ path: `${shots}/rel-${width}.png`, fullPage: true });
+    });
+    await step(`[${width}] Aplazar una visita desde la relación abre el cambio de solo esa visita`, async () => {
+      await page.locator('[data-act=relMove]').first().click(); await w(800);
+      const t = await page.locator('.panel').innerText();
+      if (!/hora|día|fecha/i.test(t)) throw new Error(t.slice(0, 200));
+      await page.keyboard.press('Escape'); await w(300);
+      if (await page.locator('.panel').count()) await page.locator('.panel [data-close]').first().click().catch(() => {});
+      await w(300);
+    });
+    await step(`[${width}] Organizar visitas habituales: días, desplegables, pago semanal y envío`, async () => {
+      await page.locator('[data-act=relOrganize]').click(); await w(1500);
+      const P = page.locator('.panel');
+      await P.locator('[data-k=day][data-v="4"]').click(); await w(1200);
+      await P.locator('select[data-s=weeks]').selectOption('4'); await w(1200);
+      await P.locator('input[value=semana]').check(); await w(300);
+      const t = await P.innerText();
+      if (!/Sara puede \d+ de \d+ fechas/.test(t)) throw new Error(t.replace(/\n+/g, ' | ').slice(0, 300));
+      if (!t.includes('cada viernes')) throw new Error('no explica cuándo se cobra');
+      if (shots) await P.screenshot({ path: `${shots}/rel-habitual-${width}.png` });
+      if (await overflow() > 0) throw new Error(`desborda ${await overflow()} px`);
+      if (width === 390) {
+        const send = P.locator('[data-k=send]');
+        if (await send.isDisabled()) { for (const b of await P.locator('[data-k=skip]').all()) await b.click(); await w(200); }
+        await send.click(); await w(1500);
+        if (!(await page.getByText('Pendiente').count())) throw new Error('no aparece la propuesta pendiente');
+        return 'enviada; queda pendiente de Sara';
+      }
+      await P.locator('[data-close]').last().click(); await w(300);
+    });
+    if (errs.length) { results.push(['✗', `[${width}] errores de JavaScript`]); console.log('✗', errs); }
+    await ctx.close();
+  }
 }
 await browser.close(); server.close();
 const bad = results.filter((r) => r[0] === '✗').length;

@@ -905,3 +905,12 @@ fieldset.field { border: 0; padding: 0; margin: 12px 0 0; }
 .av .chip.xs { min-height: 36px; font-size: 13px; padding: 0 10px; }
 .av button.chip.on { background: var(--marca); border-color: var(--marca); color: #fff; font-weight: 700; }
 .av .row.wrap { gap: 8px; }
+
+/* ───────── Relación («Con Sara» / «Casa de Jaime») ───────── */
+.rel-ph { width: 56px; height: 56px; border-radius: 50%; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; background: var(--superficie); flex: none; }
+.rel-ph img, .rel-ph .portrait { width: 56px; height: 56px; object-fit: cover; }
+.rel-next { border-color: var(--tinta); }
+.rel-list { list-style: none; padding: 0; margin: 6px 0 0; }
+.rel-v { padding: 10px 0; border-bottom: 1px solid var(--linea); }
+.rel-v:last-child { border-bottom: 0; }
+.rel-cta { border-color: var(--marca); }

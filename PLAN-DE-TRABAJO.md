@@ -5,11 +5,11 @@
 |---|---|---|
 | A | Calendario público, disponibilidad y reserva por horas | **Hecha** (pruebas 131–145) |
 | B | Calendario profesional y desplazamientos | Existe (día, semana, mes, lista, trayectos, bloqueos, casas externas). Pendiente: «Estoy disponible este día» y descansos |
-| C | Calendario compartido y espacio privado de cada relación | Siguiente |
+| C | Calendario compartido y espacio privado de cada relación | **Primera parte hecha**: `/relacion/:id` con próxima visita, chat, aplazar/cancelar, visitas habituales y pago. Falta: calendario compartido en vista de mes |
 | D | Chat con acciones de la relación y tarjetas con estado | Parcial: propuestas, cambios y ampliaciones ya son tarjetas; falta la próxima visita fija arriba y el menú de acciones |
 | E | Tareas diarias, semanales, mensuales y «Preparar la visita» | Por construir (antes Fase 4) |
 | F | «Lo que hemos acordado», historial de acuerdos y registro de horas | Por construir |
-| G | Pagos por visita, semanales, quincenales y mensuales | Por visita existe. Agrupados: requieren proveedor real (BLOQUEOS B-02); se prepararán como resumen agrupado de cobros individuales |
+| G | Pagos por visita, semanales, quincenales y mensuales | Por visita, cada semana y cada mes **hechos con el proveedor simulado** (cobros individuales agrupados por periodo). Quincenal no se ofrece. Con dinero real: BLOQUEOS B-02 y B-13 |
 | H | Excepciones reales (ver CASOS-REALES-Y-EXCEPCIONES.md) | Parcial |
 | I | Contratación laboral (hogar y empresa) | Solo preparación de datos y guía; nada se presenta ni se marca como confirmado (BLOQUEOS B-09, B-12) |
 | J–K | Pruebas, accesibilidad, rendimiento y producción | Continuo |

@@ -1,12 +1,12 @@
 # Estado del proyecto
 
-> **Para retomar en otra sesión**: lee este archivo, después AUDITORIA-CHACHAT.md y PLAN-DE-TRABAJO.md. Ejecuta `npm test` (124/124) antes de tocar nada. Para dejar `docs/evidencias/` como estaba después de las pruebas: `git checkout docs/evidencias`.
+> **Para retomar en otra sesión**: lee este archivo, después AUDITORIA-CHACHAT.md y PLAN-DE-TRABAJO.md. Ejecuta `npm test` (129/129) antes de tocar nada. Para dejar `docs/evidencias/` como estaba después de las pruebas: `git checkout docs/evidencias`.
 
 - **Última actualización**: 22-12-2026
 - **Rama**: `claude/great-wright-lqehsy` (PR #1 contra `main`). GitHub Pages se despliega solo con cada envío a esta rama.
 - **Encargo vigente**: documento maestro (secciones 01–61) ampliado el 22-12 con la visión de la relación completa (secciones 01–44, fases A–K).
-- **Fase actual**: A (calendario público) terminada y comprobada.
-- **Siguiente tarea exacta**: Fase C/E. Espacio privado de cada relación («Con Carmen» / «Casa de Jaime») con próxima visita, chat y tareas por niveles; después «Preparar la visita». Ver PLAN-DE-TRABAJO.md.
+- **Fase actual**: A, C (primera parte) y G (pago semanal o mensual, simulado) comprobadas. Flujo acordado el 22-12: primero una visita para conoceros; si os gusta, la relación se organiza en «Con Sara».
+- **Siguiente tarea exacta**: Fase E. Tareas por niveles y «Preparar la visita» dentro del espacio de la relación; después F («Lo que hemos acordado» con historial). Ver PLAN-DE-TRABAJO.md.
 
 ## Hecho en esta etapa (comprobado)
 | Cambio | Cómo se ha comprobado |
@@ -17,15 +17,18 @@
 | Error 08: plazo de respuesta | Prueba: una solicitud el jueves a las 22:00 para el viernes a las 16:00 caduca el viernes a las 14:00 |
 | Errores 09 y 10 | Revisión del código y rastreador; no hay prueba automática del texto del mapa con un solo resultado |
 | Fase A: calendario público en el perfil (estados de día, duración, horas por mañana y tarde, precio real, reserva directa, repetir horario con 7 de 8 y la fecha ocupada resuelta, primer hueco, festivos) | `tests/disponibilidad.test.js` (pruebas 131–145) y `npm run calendario` en 320 y 390 px: 10/10 |
+| Horas con desplegables «Llegada» y «Salida» (todas las horas posibles, sin saltar huecos ocupados) y el perfil reserva solo una primera visita | `tests/relacion.test.js` (endpoint `/api/profiles/:id/day`) y `npm run calendario` |
+| Espacio de la relación `/relacion/:id` («Con Sara» / «Casa de Jorge»): próxima visita, chat, aplazar y cancelar cada visita, visitas anteriores, «Organizar visitas habituales» (días, horas, desde cuándo, durante cuánto y forma de pago) | `tests/relacion.test.js` (acceso solo de las dos personas, misma visita en ambas cuentas, aplazar mantiene la original hasta aceptar) y `npm run calendario` en 320 y 390 px |
+| Pago cada semana o cada mes con el proveedor simulado: cada visita se confirma, queda pendiente del periodo y se cobra el viernes (o el último día del mes) a las 20:00, una sola vez, con su pago y recibo; si falla, no se cobra nada, se avisa a las dos personas y se cobra al cambiar la tarjeta | `tests/relacion.test.js` |
 | Pausa y reanudación de series | `tests/pausa.test.js` y comprobación en el navegador |
 
 ## Resultados de la última ejecución
-- `npm test`: 124 de 124.
-- `npm run calendario`: 10 de 10 (320 y 390 px).
+- `npm test`: 129 de 129.
+- `npm run calendario`: 14 de 14 (320 y 390 px).
 - `node scripts/e2e.mjs`: 21 de 21.
 - `node scripts/recorridos.mjs`: 11 de 11.
 - `node scripts/movil-320.mjs`: todas las pantallas caben en 320 px.
-- `RUTAS_MAX=60 node scripts/rutas-pages.mjs`: 239 pantallas sin errores.
+- `RUTAS_MAX=60 node scripts/rutas-pages.mjs`: 238 pantallas sin errores.
 
 ## Qué es simulado
 Pagos, verificación de identidad y de cuenta, correos y SMS, notificaciones push, mapa y tiempos de trayecto. Todo está señalado en pantalla. Ver BLOQUEOS-PRODUCCION.md.

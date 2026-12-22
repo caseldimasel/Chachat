@@ -770,6 +770,8 @@ export async function bookingDetail(id, roleHint) {
   const pausedBlock = series && pausedAhead.length && q.status === 'aceptada' ? `<div class="card section" style="border:2px solid var(--ambar)"><p class="bold">${icon('pause')} ${pausedAhead.length === 1 ? 'Hay 1 visita en pausa' : `Hay ${pausedAhead.length} visitas en pausa`}</p><p class="small">${pausedAhead.length === 1 ? esc(fmtDayNum(pausedAhead[0].date)) : `Del ${esc(fmtDayNum(pausedAhead[0].date).toLowerCase())} al ${esc(fmtDayNum(pausedAhead.at(-1).date).toLowerCase())}`}. No se cobra nada por ellas${isPro ? ' y ese tiempo está libre en tu agenda' : ''}.</p>${upcoming.length ? '<p class="xs muted">Las demás fechas siguen como estaban.</p>' : ''}<button class="btn primary block" style="margin-top:8px" data-act="resumeSeries" data-req="${q.id}">Reanudar visitas</button></div>` : '';
   const totalActive = q.visits.filter((v) => !['cancelada', 'pausada'].includes(v.status)).reduce((a, v) => a + amount(v), 0);
   const body = `<div class="pad section">
+    <a class="list-item" href="/relacion/${encodeURIComponent(q.relationId)}" style="margin-bottom:8px">${icon(isPro ? 'home' : 'user')}<span class="grow"><b>${esc(isPro ? `Casa de ${who.split(' ')[0]}` : `Con ${q.profile.firstName}`)}</b><br><span class="xs muted">Todas vuestras visitas, el chat y ${isPro ? 'lo acordado' : 'las visitas habituales'}</span></span>${icon('chev', 'sm')}</a>
+    ${q.payPlan !== 'visita' ? `<p class="small" style="margin-bottom:8px">Pago: <b>${esc(q.payPlanText)}</b></p>` : ''}
     <div class="card"><div class="row">${isPro ? avatar({ displayName: who, hue: 200 }, 52) : avatar(q.profile, 52)}<div class="grow"><p class="xs muted bold">${isPro ? 'Hogar' : 'Quién viene'}</p><p class="h3">${esc(who)}</p></div><a class="btn soft sm" href="/mensajes/${q.conversationId}">Escribir</a></div>
       <hr><p class="xs muted bold">Cuándo</p><p class="bold">${next ? esc(fmtSlot(next)) : q.visits.length ? 'Sin visitas próximas' : esc(fmtSlot(q.version.slots[0]))}</p>${series ? `<p class="small muted">Serie de ${q.version.slots.length} visitas${confirmedCount !== q.version.slots.length ? ` · ${confirmedCount} activas` : ''}</p>` : ''}
       <hr><p class="xs muted bold">Qué hemos acordado</p><p class="small">${esc(q.tasks.map((t) => taskById(t)?.name).join(', '))} · ${esc(q.zone || '')}</p><p class="num"><b style="font-size:18px">${money(totalActive)}</b> <span class="small muted">${isPro ? 'que recibirás' : `en total · ${series ? 'cada visita se paga por separado' : 'se paga al terminar'}`}</span></p><p class="xs muted">Acuerdo versión ${q.version.v} · ${esc(statusText.request[q.status])}</p></div>
@@ -826,10 +828,10 @@ export function changePanel(reqId, visits, role) {
 }
 act('changeVisit', async (el) => { const r = await api(`/requests/${el.dataset.req}`); changePanel(el.dataset.req, r.request.visits, 'client'); });
 act('changeVisitPro', async (el) => { const r = await api(`/requests/${el.dataset.req}`); changePanel(el.dataset.req, r.request.visits, 'pro'); });
-export async function cancelPanel(reqId, role, mode) {
+export async function cancelPanel(reqId, role, mode, preselect = null) {
   const r = await api(`/requests/${reqId}`);
   const opts = r.request.visits.filter((v) => v.status === 'confirmada');
-  let sel = role === 'client' ? selectedVisits() : [];
+  let sel = preselect || (role === 'client' ? selectedVisits() : []);
   if (mode === 'end') sel = opts.map((v) => v.id);
   if (!sel.length) sel = [opts[0]?.id];
   const p = panel(`<h2>${mode === 'end' ? (opts.length > 1 ? 'Terminar la serie' : 'Cancelar visita') : role === 'pro' ? 'No puedo ir' : 'Pausar próximas fechas'}</h2>
@@ -962,7 +964,7 @@ route('/visitas/:id', async ({ params }) => {
     else if (v.status === 'pendiente_cierre') actionsHtml = `<div class="note info">${icon('clock')}<div>Esperando a que ${esc(r.clientName)} confirme. Si no responde en ${CONFIG.booking.closeReviewHours} h, soporte lo revisará.</div></div>`;
   } else {
     if (ext) actionsHtml = `<div class="card" style="border:2px solid var(--frambuesa)" role="alert"><p class="bold">${esc(r.profile.firstName)} propone añadir ${ext.minutes} min</p><p class="small">Nuevo final: <b>${fmtTime(ext.newEnd)}</b> · Total: <s class="muted">${money(ext.previousTotal)}</s> → <b class="num">${money(ext.newTotal)}</b></p><p class="xs muted">Si no respondes antes de las ${fmtTime(localParts(ext.expiresAt).min)}, se mantiene lo acordado.</p><div class="row" style="margin-top:8px"><button class="btn primary sm grow" data-act="respondExt" data-id="${v.id}" data-a="1" data-total="${ext.newTotal}">Aceptar por ${money(ext.priceDelta)}</button><button class="btn secondary sm grow" data-act="respondExt" data-id="${v.id}">Mantener la hora de fin</button></div></div>`;
-    if (v.status === 'pendiente_cierre') actionsHtml += `<a class="btn primary block section" href="/visitas/${v.id}/cierre">¿Todo bien? Confirmar y pagar ${money(v.breakdown.total)}</a>`;
+    if (v.status === 'pendiente_cierre') actionsHtml += `<a class="btn primary block section" href="/visitas/${v.id}/cierre">${r.request?.payPlan && r.request.payPlan !== 'visita' ? '¿Todo bien? Confirmar la visita' : `¿Todo bien? Confirmar y pagar ${money(v.breakdown.total)}`}</a>`;
     if (['confirmada', 'en_curso'].includes(v.status)) actionsHtml += `<div class="row section"><button class="btn secondary grow sm" data-act="visitNote" data-id="${v.id}" data-t="retraso">Avisar de un retraso</button><button class="btn secondary grow sm" data-act="visitNote" data-id="${v.id}" data-t="aviso">Dejar un aviso</button></div>`;
   }
   const body = `<div class="pad section">
@@ -1012,7 +1014,7 @@ route('/visitas/:id/cierre', async ({ params, query }) => {
   const req = await api(`/requests/${r.request.id}`);
   const body = `<div class="pad section">
     ${!done ? `<h1>¿Todo bien con la visita?</h1><div class="card section"><p class="bold">${esc(fmtSlot(v))}</p><p class="small">${esc(r.profile.displayName)} · ${durLabel(v.dur)}</p>${v.bookedDur && v.bookedDur > v.dur ? `<p class="small badge-ok">${icon('check', 'sm')} Terminó antes: pagas ${durLabel(v.dur)} en lugar de ${durLabel(v.bookedDur)}</p>` : ''}${v.extensions?.filter((e) => e.status === 'aceptada').map((e) => `<p class="small">Incluye ${e.minutes} min adicionales aceptados (${money(e.priceDelta)})</p>`).join('') || ''}${(v.tasksDone || []).map((t) => `<p class="small badge-ok">${icon('check', 'sm')} ${esc(t)}</p>`).join('')}${(v.tasksPending || []).map((t) => `<p class="small badge-warn">Pendiente: ${esc(t)}</p>`).join('')}<p class="num" style="margin-top:8px;font-size:20px;font-weight:700">${money(v.breakdown.total)}</p></div>
-      ${v.status === 'pendiente_cierre' ? `<div class="stack section"><button class="btn primary block" data-act="confirmPay" data-id="${v.id}" data-total="${v.breakdown.total}">Confirmar y pagar ${money(v.breakdown.total)}</button><button class="btn secondary block" data-act="needHelp" data-id="${v.id}">Necesito ayuda</button></div><p class="xs muted">Si no respondes en ${CONFIG.booking.closeReviewHours} h, el caso pasa a revisión manual de soporte.</p>` : `<p class="note info">${icon('info')} La visita aún no ha terminado.</p>`}`
+      ${v.status === 'pendiente_cierre' ? `<div class="stack section"><button class="btn primary block" data-act="confirmPay" data-id="${v.id}" data-total="${v.breakdown.total}">${r.request?.payPlan && r.request.payPlan !== 'visita' ? `Confirmar la visita · se paga ${esc(r.request.payPlanText.toLowerCase())}` : `Confirmar y pagar ${money(v.breakdown.total)}`}</button><button class="btn secondary block" data-act="needHelp" data-id="${v.id}">Necesito ayuda</button></div><p class="xs muted">Si no respondes en ${CONFIG.booking.closeReviewHours} h, el caso pasa a revisión manual de soporte.</p>` : `<p class="note info">${icon('info')} La visita aún no ha terminado.</p>`}`
     : `<div class="note ok">${icon('checkCircle')}<div><b>Visita confirmada.</b> Cobrado ${money(r.payment?.capturedCents || v.breakdown.total)}. ${r.payment?.receiptId ? `<a href="/cuenta/pagos/${r.payment.receiptId}">Ver recibo</a>` : ''}</div></div>`}
     ${done && (req.review.eligible || (req.review.updatable && query.actualizar)) ? reviewForm(r, req, !!query.actualizar) : ''}
     ${done && req.review.done && !query.actualizar ? `<p class="small muted section">Ya has publicado una opinión. ${esc(req.review.rule)}${req.review.updatable ? ` <a href="?actualizar=1">Actualizar mi opinión</a>` : ''}</p>` : ''}
@@ -1039,7 +1041,7 @@ act('finishVisit', async (f, data) => {
 act('confirmPay', async (el) => {
   await busy(el, async () => {
     el.textContent = 'Confirmando…';
-    try { const r = await api(`/visits/${el.dataset.id}/confirm`, { method: 'POST', body: { expectedTotal: Number(el.dataset.total), idempotencyKey: el.dataset.id } }); toast(`Pago de ${money(r.payment.capturedCents)} confirmado`); }
+    try { const r = await api(`/visits/${el.dataset.id}/confirm`, { method: 'POST', body: { expectedTotal: Number(el.dataset.total), idempotencyKey: el.dataset.id } }); toast(r.grouped ? r.message : `Pago de ${money(r.payment.capturedCents)} confirmado`); }
     catch (e) { toast(e.message); }
   });
   rerender();

@@ -9,6 +9,7 @@ import './screens/pro.js';
 import './screens/agenda.js';
 import './screens/ops.js';
 import './screens/dinero.js';
+import './screens/relacion.js';
 
 async function boot() {
   try {
