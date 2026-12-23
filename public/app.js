@@ -12,6 +12,7 @@ import './screens/dinero.js';
 import './screens/relacion.js';
 import './screens/tareas.js';
 import './screens/resumen.js';
+import './screens/acuerdo.js';
 import './screens/formalizar.js';
 
 async function boot() {

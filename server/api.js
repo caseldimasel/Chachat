@@ -15,7 +15,7 @@ import { migrate } from './migrations.js';
 import { uid } from './uid.js';
 import { AUTH, normalizeContact, maskContact, issueCode, checkCode, createSession, sessionFor, purgeAuth } from './auth.js';
 import { fromBase64, toBase64, utf8, concat } from './bytes.js';
-import { receiptPdf, statementPdf } from './pdf.js';
+import { receiptPdf, statementPdf, monthPdf } from './pdf.js';
 
 export class HttpError extends Error {
   constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; }
@@ -1041,6 +1041,9 @@ route('POST', '/api/me/close', (c) => {
   c.db.payMethods = c.db.payMethods.filter((m) => m.userId !== u.id);
   c.db.favorites = c.db.favorites.filter((f) => f.userId !== u.id);
   c.db.notifications = c.db.notifications.filter((n) => n.userId !== u.id);
+  c.db.taskPlans = (c.db.taskPlans || []).filter((x) => x.clientId !== u.id);
+  c.db.proNotes = (c.db.proNotes || []).filter((x) => x.proUserId !== u.id && x.clientId !== u.id);
+  for (const t of c.db.agreements || []) if ((t.by === 'client' ? t.clientId : profileOf(c.db, t.profileId)?.userId) === u.id) t.text = 'Texto borrado al eliminar la cuenta';
   for (const [k, s] of Object.entries(c.db.sessions)) if (s.userId === u.id) delete c.db.sessions[k];
   Object.assign(u, { name: 'Cuenta eliminada', contact: null, contactHistory: [], marketing: false, deletedAt: c.now, roles: [] });
   c.db.audit.push({ id: uid('au'), operator: u.id, operatorName: 'titular', at: c.now, action: 'eliminar_cuenta', target: u.id, reason: 'solicitud del titular', result: 'datos personales borrados' });
@@ -1394,6 +1397,7 @@ function relationView(c, { u, role, clientId, p, reqs, visits }) {
   const past = visits.filter((v) => !ACTIVE_VISIT.has(v.status) && v.status !== 'pausada').sort(byTime).reverse();
   const done = visits.filter((v) => v.status === 'completada').length;
   const habitual = reqs.filter((r) => r.kind === 'series' && ['aceptada'].includes(r.status)).sort((a, b) => b.createdAt - a.createdAt)[0] || null;
+  const series = seriesOf(c, { role, reqs, visits });
   const pending = reqs.filter((r) => ['enviada', 'contrapropuesta', 'pendiente_pago'].includes(r.status)).map((r) => ({ id: r.id, kind: r.kind, status: r.status, pendingWith: r.pendingWith, payPlan: r.payPlan || 'visita', count: versionOf(r).slots.length }));
   const vrow = (v) => ({ ...visitLite(c.db, v, role), requestId: v.requestId, series: c.db.requests.find((r) => r.id === v.requestId)?.kind === 'series', pendingChange: c.db.changes.some((ch) => ch.status === 'pendiente' && ch.visitIds.includes(v.id)) });
   const plan = habitual?.payPlan || 'visita';
@@ -1407,11 +1411,12 @@ function relationView(c, { u, role, clientId, p, reqs, visits }) {
     title: role === 'client' ? `Con ${p.firstName}` : `Casa de ${client?.name?.split(' ')[0] || 'tu cliente'}`,
     profile: publicProfile(c.db, p), clientName: client?.name?.split(' ')[0] || null,
     conversationId: conv?.id || null,
-    stage: habitual ? 'habitual' : done ? 'conocidos' : 'primera',
+    stage: series.length ? 'habitual' : done ? 'conocidos' : 'primera',
     done, next: upcoming[0] ? vrow(upcoming[0]) : null,
     upcoming: upcoming.slice(0, 40).map(vrow), past: past.slice(0, 20).map(vrow),
-    habitual: habitual ? { requestId: habitual.id, spec: habitual.spec, payPlan: plan, payPlanText: PAY_PLANS[plan], tasks: habitual.tasks } : null,
-    pending, payPlans: PAY_PLANS,
+    hadSeries: !!habitual,
+    habitual: habitual && series.length ? { requestId: habitual.id, spec: habitual.spec, payPlan: plan, payPlanText: PAY_PLANS[plan], tasks: habitual.tasks } : null,
+    pending, payPlans: PAY_PLANS, series, termsToAnswer: termsOf(c.db, relId(clientId, p.id)).filter((t) => t.status === 'propuesto' && t.by !== role).length,
   };
 }
 route('GET', '/api/relations', (c) => {
@@ -1511,25 +1516,38 @@ route('POST', '/api/visits/:id/checks', (c) => {
 
 // ── Resumen del mes (hogar y profesional): visitas, horas e importes por relación y por vivienda.
 // Sale de las visitas y pagos que ya existen, con los mismos desgloses: no recalcula precios.
-function monthSummary(c, u, role, month) {
-  if (!/^\d{4}-\d{2}$/.test(month)) fail(400, 'Mes no válido');
-  const mine = c.db.visits.filter((v) => !v.historical && v.date.startsWith(month) && (role === 'client' ? v.clientId === u.id : v.proUserId === u.id));
+function monthSummary(c, u, role, month, { relationId = null, homeId = null } = {}) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) fail(400, 'Mes no válido');
+  const all = c.db.visits.filter((v) => !v.historical && (role === 'client' ? v.clientId === u.id : v.proUserId === u.id) && (!relationId || relId(v.clientId, v.profileId) === relationId) && (!homeId || v.homeId === homeId));
+  const mine = all.filter((v) => v.date.startsWith(month));
   const amount = (v) => (role === 'client' ? v.breakdown.total : v.breakdown.proReceives);
   const payOf = (v) => (v.paymentId ? c.db.payments.find((p) => p.id === v.paymentId) : null);
+  // Lo que de verdad se ha cobrado de esa visita, ya restadas las devoluciones (también lo cobrado por cancelar).
+  const netPaid = (v) => {
+    const pay = payOf(v);
+    if (!pay || !['cobrado', 'reembolsado_parcial'].includes(pay.status)) return 0;
+    if (role === 'client') return pay.capturedCents - pay.refundedCents;
+    return c.db.payouts.filter((po) => po.visitId === v.id && po.status !== 'anulado').reduce((a, po) => a + po.amountCents + (po.adjustments || []).reduce((x, y) => x + y.amountCents, 0), 0);
+  };
   const kindOf = (v) => {
     if (['cancelada', 'no_presentado'].includes(v.status)) return 'cancelada';
-    if (['confirmada', 'en_curso', 'pausada'].includes(v.status)) return 'programada';
+    if (v.status === 'pausada') return 'pausada';
+    if (['confirmada', 'en_curso'].includes(v.status)) return 'programada';
     const pay = payOf(v);
-    if (v.status === 'completada' && pay && ['cobrado', 'reembolsado_parcial'].includes(pay.status) && v.billing !== 'fallido' && v.billing !== 'pendiente_periodo') return 'pagada';
+    if (v.status === 'completada' && pay?.status === 'reembolsado') return 'devuelta';
+    if (v.status === 'completada' && pay && ['cobrado', 'reembolsado_parcial'].includes(pay.status)) return 'pagada';
+    if (v.status === 'incidencia' || openIncidentOn(c.db, v.id)) return 'revision';
     return 'pendiente';
   };
-  const blank = () => ({ visits: 0, minutes: 0, paidCents: 0, pendingCents: 0, plannedCents: 0, cancelled: 0 });
-  const add = (t, v, k) => {
-    if (k === 'cancelada') { t.cancelled++; return; }
-    t.visits++;
-    if (k === 'programada') { t.plannedCents += amount(v); return; }
-    t.minutes += v.dur;
-    if (k === 'pagada') t.paidCents += amount(v); else t.pendingCents += amount(v);
+  const centsOf = (v, k) => (k === 'pagada' || k === 'cancelada' ? netPaid(v) : k === 'pausada' || k === 'devuelta' ? 0 : amount(v));
+  const blank = () => ({ visits: 0, minutes: 0, agreedMinutes: 0, paidCents: 0, pendingCents: 0, plannedCents: 0, cancelled: 0, cancelFeeCents: 0, paused: 0 });
+  const add = (t, r) => {
+    if (r.kind === 'pausada') { t.paused++; return; }
+    if (r.kind === 'cancelada') { t.cancelled++; t.paidCents += r.cents; t.cancelFeeCents += r.cents; return; }
+    t.visits++; t.agreedMinutes += r.agreedMin;
+    if (r.kind === 'programada') { t.plannedCents += r.cents; return; }
+    t.minutes += r.doneMin;
+    if (r.kind === 'pagada' || r.kind === 'devuelta') t.paidCents += r.cents; else t.pendingCents += r.cents;
   };
   const total = blank(), byRel = new Map(), byHome = new Map(), rows = [];
   for (const v of mine) {
@@ -1540,34 +1558,189 @@ function monthSummary(c, u, role, month) {
     const home = v.homeId ? c.db.homes.find((h) => h.id === v.homeId) : null;
     const hid = v.homeId || 'sin';
     if (!byHome.has(hid)) byHome.set(hid, { id: hid, name: role === 'client' ? home?.alias || 'Vivienda' : `Casa de ${firstName(c.db, v.clientId)}`, zone: zoneById(home?.zoneId || v.zoneId)?.name || '', ...blank() });
-    add(total, v, k); add(byRel.get(rid), v, k); add(byHome.get(hid), v, k);
     const pay = payOf(v);
-    rows.push({ id: v.id, date: v.date, start: v.start, dur: v.dur, kind: k, cents: amount(v), who: byRel.get(rid).name, home: byHome.get(hid).name, receiptId: role === 'client' ? pay?.receiptId || null : null });
+    const extra = (v.extensions || []).filter((e) => e.status === 'aceptada').reduce((a, e) => a + e.minutes, 0);
+    const done = ['pagada', 'devuelta', 'pendiente'].includes(k) || (k === 'revision' && v.status !== 'incidencia');
+    const row = {
+      id: v.id, date: v.date, start: v.start, dur: v.dur, kind: k, cents: centsOf(v, k), who: byRel.get(rid).name, home: byHome.get(hid).name, homeId: v.homeId || null, receiptId: role === 'client' ? pay?.receiptId || null : null,
+      // Horas: lo acordado, lo que se pagó como hecho y las horas que quien limpia marcó al empezar y al terminar.
+      agreedMin: (v.bookedDur || v.dur) - extra, extraMin: extra, doneMin: done ? v.dur : 0, startedAt: v.startedAt || null, finishedAt: v.finishedAt || null,
+      closedBy: done ? v.events.find((e) => e.type === 'completada')?.by || null : null,
+    };
+    add(total, row); add(byRel.get(rid), row); add(byHome.get(hid), row);
+    rows.push(row);
   }
   rows.sort((a, b) => (a.date + String(a.start).padStart(4, '0')).localeCompare(b.date + String(b.start).padStart(4, '0')));
   // Casas de fuera que la profesional lleva en su agenda: solo lo que ella ha apuntado, aparte.
   let outside = null;
-  if (role === 'pro') {
-    const hs = (c.db.proHomes || []).filter((h) => h.proUserId === u.id && h.kind === 'casa');
-    const items = hs.map((h) => { const pays = Object.entries(h.payments || {}).filter(([d]) => d.startsWith(month)); return { id: h.id, name: h.name, noted: pays.length, paidCents: pays.filter(([, x]) => x.status === 'cobrado').reduce((a, [, x]) => a + (x.amountCents || 0), 0), pendingCount: pays.filter(([, x]) => x.status !== 'cobrado').length }; }).filter((x) => x.noted);
+  if (role === 'pro' && !relationId) {
+    const hs = (c.db.proHomes || []).filter((h) => h.proUserId === u.id && h.kind === 'casa' && h.status !== 'archivada');
+    const items = (c.db.proHomes || []).filter((h) => h.proUserId === u.id && h.kind === 'casa').map((h) => { const pays = Object.entries(h.payments || {}).filter(([d, x]) => d.startsWith(month) && x.status !== 'no_aplica'); return { id: h.id, name: h.name, noted: pays.length, paidCents: pays.filter(([, x]) => x.status === 'pagado').reduce((a, [, x]) => a + (x.amountCents || 0), 0), pendingCount: pays.filter(([, x]) => x.status === 'pendiente').length }; }).filter((x) => x.noted);
     outside = { homes: hs.length, items };
   }
-  const months = [...new Set(c.db.visits.filter((v) => !v.historical && (role === 'client' ? v.clientId === u.id : v.proUserId === u.id)).map((v) => v.date.slice(0, 7)))].sort();
+  const months = [...new Set(all.map((v) => v.date.slice(0, 7)))].sort();
   return { month, role, total, relations: [...byRel.values()], homes: [...byHome.values()], rows, outside, months };
 }
 // La tarjeta de «Mi hogar» usa el mismo cálculo que el resumen del mes (una sola fuente).
 function spendOf(c, u, month, nextMonth) {
   const a = monthSummary(c, u, 'client', month), b = monthSummary(c, u, 'client', nextMonth);
-  const open = (r) => r.kind === 'programada' || r.kind === 'pendiente';
+  const open = (r) => ['programada', 'pendiente', 'revision'].includes(r.kind);
   return { month, paidCents: a.total.paidCents, remainingCents: a.total.pendingCents + a.total.plannedCents, visitsThisMonth: a.rows.filter(open).length, nextMonth, nextMonthCents: b.total.plannedCents + b.total.pendingCents, visitsNextMonth: b.rows.filter(open).length };
+}
+// El resumen y el registro de horas, para guardar o imprimir. Informativos: ni factura ni registro oficial.
+const ROW_KIND = { pagada: 'Pagada', pendiente: 'Pendiente de pago', programada: 'Programada', pausada: 'En pausa', cancelada: 'Cancelada', devuelta: 'Devuelta', revision: 'En revisión' };
+const hm = (min) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`;
+const clockOf = (ms) => (ms ? fmtTime(localParts(ms).min) : '');
+const monthName = (m) => new Intl.DateTimeFormat('es-ES', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${m}-01T12:00:00Z`));
+function summaryFile(R, format, { title, name }) {
+  const t = R.total;
+  const note = R.role === 'pro' ? 'Importes que recibes, ya descontada la comisión.' : 'Importes con la gestión incluida.';
+  const legal = 'Documento informativo de Chachat. No es una factura, una nómina ni un registro oficial de jornada. Pagos simulados en la versión de pruebas.';
+  if (format === 'csv') return { __raw: utf8(toCsv([
+    ['Fecha', R.role === 'pro' ? 'Casa' : 'Persona', 'Vivienda', 'Hora acordada', 'Tiempo acordado', 'Empezó', 'Terminó', 'Tiempo hecho', 'Estado', 'Importe'],
+    ...R.rows.map((r) => [r.date, r.who, r.home, `${fmtTime(r.start)}-${fmtTime(r.start + r.agreedMin)}`, hm(r.agreedMin), clockOf(r.startedAt), clockOf(r.finishedAt), r.doneMin ? hm(r.doneMin) : '', ROW_KIND[r.kind], cents(r.cents)]),
+    [], ['Tiempo hecho', hm(t.minutes)], ['Pagado', cents(t.paidCents)], ['Pendiente de pago', cents(t.pendingCents)], ['Programado', cents(t.plannedCents)], [], [note], [legal],
+  ])), type: 'text/csv; charset=utf-8', filename: `${name}-${R.month}.csv` };
+  return { __raw: monthPdf({ title: `${title} · ${monthName(R.month)}`, totals: [['Visitas', String(t.visits)], ['Tiempo hecho', hm(t.minutes)], ['Pagado', fmtMoney(t.paidCents)], ['Pendiente de pago', fmtMoney(t.pendingCents)], ['Programado', fmtMoney(t.plannedCents)]], rows: R.rows.map((r) => [fmtDayNum(r.date), `${fmtTime(r.start)}-${fmtTime(r.start + (r.doneMin || r.agreedMin))}`, r.doneMin ? hm(r.doneMin) : '-', R.role === 'pro' || R.homes.length < 2 ? r.who : `${r.who}, ${r.home}`, ROW_KIND[r.kind], fmtMoney(r.cents)]), notes: [note, legal] }), type: 'application/pdf', filename: `${name}-${R.month}.pdf` };
 }
 route('GET', '/api/summary/month', (c) => {
   const u = needUser(c);
   const role = c.query.role === 'pro' || (c.query.role !== 'client' && u.activeMode === 'pro') ? 'pro' : 'client';
   if (role === 'pro' && !c.db.profiles.some((p) => p.userId === u.id)) fail(403, 'No tienes perfil profesional');
   const month = c.query.month || localParts(c.now).date.slice(0, 7);
-  return monthSummary(c, u, role, month);
+  const R = monthSummary(c, u, role, month, { homeId: role === 'client' ? c.query.home || null : null });
+  if (['csv', 'pdf'].includes(c.query.format)) return summaryFile(R, c.query.format, { title: 'Resumen del mes', name: 'resumen-visitas' });
+  return R;
+}, { allowQueryToken: true });
+
+// ── Lo que hemos acordado: condiciones de ahora, otros acuerdos por escrito e historial de cambios.
+// Las condiciones y el historial se leen de lo que ya guardan solicitudes, visitas, cambios y pausas.
+// «Otros acuerdos» son frases cortas que propone una parte y solo valen si la otra dice que sí;
+// el silencio nunca es un sí, y no cambian horario, precio ni nada de lo reservado.
+const TERM_TOPICS = { vacaciones: 'Vacaciones y festivos', llaves: 'Llaves y entrada', productos: 'Productos y material', avisos: 'Avisos y cambios', otra: 'Otra cosa' };
+function seriesOf(c, { role, reqs, visits }) {
+  const ahead = (v) => ['confirmada', 'en_curso', 'pausada'].includes(v.status) && localToMs(v.date, v.start + v.dur) > c.now;
+  return reqs.filter((r) => r.kind === 'series' && r.status === 'aceptada').sort((a, b) => b.createdAt - a.createdAt).map((r) => {
+    const left = visits.filter((v) => v.requestId === r.id && ahead(v)).sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
+    if (!left.length) return null;
+    // El horario de ahora sale de las visitas que quedan: si se cambió la hora, aquí sale la nueva.
+    const byDay = new Map();
+    for (const v of left) { const d = weekday(v.date); const k = `${v.start}|${v.dur}`; const m = byDay.get(d) || byDay.set(d, new Map()).get(d); m.set(k, (m.get(k) || 0) + 1); }
+    const lines = [], base = r.spec?.days || [];
+    let other = 0;
+    for (const [d, m] of [...byDay].sort((a, b) => a[0] - b[0])) {
+      const [k, n] = [...m].sort((a, b) => b[1] - a[1])[0];
+      const total = [...m.values()].reduce((a, x) => a + x, 0);
+      if (base.length && !base.includes(d) && total < 2) { other += total; continue; }
+      const [start, dur] = k.split('|').map(Number);
+      lines.push({ weekday: d, start, dur }); other += total - n;
+    }
+    const last = left[left.length - 1];
+    const home = c.db.homes.find((h) => h.id === r.homeId);
+    // El precio que se enseña es el de la mayoría: la primera visita lleva otra gestión y no representa a las demás.
+    const cost = (v) => (role === 'client' ? v.breakdown.total : v.breakdown.proReceives);
+    const prices = left.map(cost), often = (x) => prices.filter((y) => y === x).length;
+    const visitCents = [...prices].sort((x, y) => often(y) - often(x) || prices.lastIndexOf(y) - prices.lastIndexOf(x))[0];
+    const payPlan = r.payPlan || 'visita';
+    return {
+      requestId: r.id, lines, otherDates: other, interval: r.spec?.interval === 2 ? 2 : 1, continuous: !!r.spec?.continuous, left: left.length, paused: left.filter((v) => v.status === 'pausada').length, lastDate: last.date,
+      tasks: r.tasks, rateCents: left[left.length - 1].breakdown.rateCents, visitCents, otherPrices: prices.some((x) => x !== visitCents), payPlan, payPlanText: PAY_PLANS[payPlan], homeId: role === 'client' ? r.homeId : null, homeName: role === 'client' ? home?.alias || null : zoneById(home?.zoneId || r.zoneId)?.name || null, agreedAt: r.acceptedAt || r.createdAt,
+    };
+  }).filter(Boolean);
+}
+const termsOf = (db, id) => (db.agreements || []).filter((x) => x.relationId === id);
+const termView = (t, role) => ({ id: t.id, topic: t.topic, topicName: TERM_TOPICS[t.topic], text: t.text, by: t.by, mine: t.by === role, status: t.status, at: t.at, respondedAt: t.respondedAt || null, replaces: t.replaces || null, remove: !!t.remove });
+function agreementHistory(c, { role, clientId, p, reqs, visits }, id) {
+  const out = [];
+  const push = (at, by, title, detail = '', link = null) => { if (at) out.push({ at, by, title, detail, link }); };
+  const n = (k, one, many) => (k === 1 ? `1 ${one}` : `${k} ${many}`);
+  const day = (d) => fmtDateLong(d).toLowerCase();
+  const slotText = (x) => `${fmtDateLong(x.date)}, ${fmtTime(x.start)}–${fmtTime(x.start + x.dur)}`;
+  const span = (a, b) => (!b ? `Desde el ${day(a)}` : a === b ? `El ${day(a)}` : `Del ${day(a)} al ${day(b)}`);
+  for (const r of reqs) {
+    const slots = versionOf(r).slots;
+    const link = role === 'client' ? `/reservas/${r.id}` : `/profesional/solicitudes/${r.id}`;
+    if (r.acceptedAt) push(r.acceptedAt, versionOf(r).by === 'pro' ? 'client' : 'pro', slots.length > 1 ? `Acordadas ${slots.length} visitas` : 'Acordada una visita', slots.length > 1 ? `Desde el ${day(slots[0].date)} · pago: ${PAY_PLANS[r.payPlan || 'visita'].toLowerCase()}` : slotText(slots[0]), link);
+    for (const x of r.pauses || []) push(x.at, x.by, `En pausa ${n(x.visitIds.length, 'visita', 'visitas')}`, `${span(x.from, x.until)}${x.reason ? ` · ${x.reason}` : ''}`, link);
+    for (const x of r.resumes || []) push(x.at, x.by, `Reanudadas ${n(x.visitIds.length, 'visita', 'visitas')}`, '', link);
+  }
+  const ids = new Set(reqs.map((r) => r.id));
+  for (const ch of c.db.changes.filter((x) => ids.has(x.requestId) && ['aceptado', 'rechazado'].includes(x.status))) {
+    const it = ch.items[0];
+    push(ch.resolvedAt || ch.at, ch.proposedBy === 'client' ? 'pro' : 'client', ch.status === 'aceptado' ? 'Cambio de horario aceptado' : 'Cambio de horario no aceptado', ch.items.length === 1 ? `${slotText(it.from)} → ${ch.status === 'aceptado' ? '' : 'proponía '}${slotText(it.to)}` : n(ch.items.length, 'visita', 'visitas'));
+  }
+  const cancels = new Map();
+  for (const v of visits) {
+    if (v.cancel) { const k = `${v.cancel.at}|${v.cancel.by}`; (cancels.get(k) || cancels.set(k, []).get(k)).push(v); }
+    for (const e of v.extensions || []) if (e.status === 'aceptada') push(e.respondedAt, 'client', `Aceptados ${e.minutes} min más`, `Visita del ${day(v.date)}`, `/visitas/${v.id}`);
+  }
+  for (const list of cancels.values()) { const v = list[0]; push(v.cancel.at, v.cancel.by, list.length === 1 ? 'Visita cancelada' : `${list.length} visitas canceladas`, list.length === 1 ? slotText(v) : span(list.map((x) => x.date).sort()[0], list.map((x) => x.date).sort().at(-1))); }
+  for (const plan of (c.db.taskPlans || []).filter((x) => x.clientId === clientId && x.profileId === p.id)) for (const h of plan.history || []) push(h.at, 'client', 'Actualizado lo que hay que hacer', '', `/relacion/${id}/tareas`);
+  for (const t of termsOf(c.db, id)) if (t.status !== 'propuesto' && t.status !== 'retirado') push(t.respondedAt, t.by === 'client' ? 'pro' : 'client', t.status === 'rechazado' ? `No aceptado: ${TERM_TOPICS[t.topic]}` : t.remove ? `Ya no se aplica: ${TERM_TOPICS[t.topic]}` : `Aceptado: ${TERM_TOPICS[t.topic]}`, t.text);
+  return out.sort((a, b) => b.at - a.at).slice(0, 80);
+}
+route('GET', '/api/relations/:id/agreement', (c) => {
+  const rel = relationFor(c, c.params.id);
+  const id = relId(rel.clientId, rel.p.id);
+  const terms = termsOf(c.db, id).map((t) => termView(t, rel.role));
+  return {
+    id, role: rel.role, firstName: rel.p.firstName, clientName: firstName(c.db, rel.clientId), topics: TERM_TOPICS, series: seriesOf(c, rel),
+    terms: terms.filter((t) => t.status === 'aceptado' && !t.remove).sort((a, b) => a.at - b.at), proposed: terms.filter((t) => t.status === 'propuesto').sort((a, b) => b.at - a.at), history: agreementHistory(c, rel, id),
+  };
 });
+// Una clave escrita en un acuerdo la verían las dos partes siempre: se rechaza y se explica dónde va.
+const looksSecret = (t) => /(c[oó]digo|clave|contrase[nñ]a|pin|alarma|portal|cajet[ií]n)\D{0,25}\d{3,}/i.test(t) || /\d{3,}\D{0,15}(c[oó]digo|clave|contrase[nñ]a|pin|alarma)/i.test(t);
+function otherSide(c, rel) { return rel.role === 'client' ? { userId: rel.p.userId, me: firstName(c.db, rel.clientId) } : { userId: rel.clientId, me: rel.p.firstName }; }
+route('POST', '/api/relations/:id/terms', (c) => {
+  const rel = relationFor(c, c.params.id);
+  const id = relId(rel.clientId, rel.p.id);
+  c.db.agreements ||= [];
+  const prev = c.body.replaces ? termsOf(c.db, id).find((t) => t.id === c.body.replaces && t.status === 'aceptado' && !t.remove) || fail(404, 'Ese acuerdo ya no está vigente') : null;
+  const remove = !!(prev && c.body.remove);
+  const topic = prev ? prev.topic : TERM_TOPICS[c.body.topic] ? c.body.topic : fail(400, 'Elige de qué trata');
+  const text = remove ? prev.text : String(c.body.text || '').trim().replace(/\s+/g, ' ').slice(0, 300);
+  if (text.length < 5) fail(400, 'Escribe el acuerdo en una o dos frases');
+  if (looksSecret(text)) fail(400, 'No guardes aquí códigos ni claves. Dáselos por el chat el día que hagan falta.');
+  if (prev && !remove && prev.text === text) fail(400, 'El texto es igual que el de ahora');
+  if (prev && termsOf(c.db, id).some((t) => t.status === 'propuesto' && t.replaces === prev.id)) fail(409, 'Ya hay un cambio de este acuerdo esperando respuesta');
+  if (termsOf(c.db, id).filter((t) => t.status === 'propuesto').length >= 10) fail(409, 'Hay muchos acuerdos esperando respuesta. Respondedlos antes de añadir más.');
+  const t = { id: uid('agr'), relationId: id, clientId: rel.clientId, profileId: rel.p.id, topic, text, by: rel.role, status: 'propuesto', at: c.now, replaces: prev?.id || null, remove };
+  c.db.agreements.push(t);
+  const { userId, me } = otherSide(c, rel);
+  notify(c.db, c.now, userId, `${me} te propone ${remove ? 'quitar un acuerdo' : prev ? 'cambiar un acuerdo' : 'un acuerdo'}: ${TERM_TOPICS[topic].toLowerCase()}. Solo vale si dices que sí.`, `/relacion/${id}/acuerdo`, { kind: 'action', group: t.id });
+  const conv = c.db.conversations.find((x) => x.clientId === rel.clientId && x.profileId === rel.p.id);
+  sysMessage(c.db, c.now, conv?.id, `${me} propone ${remove ? 'quitar' : prev ? 'cambiar' : 'añadir'} un acuerdo sobre ${TERM_TOPICS[topic].toLowerCase()}. Está pendiente de respuesta.`);
+  return { term: termView(t, rel.role) };
+});
+route('POST', '/api/relations/:id/terms/:tid/respond', (c) => {
+  const rel = relationFor(c, c.params.id);
+  const id = relId(rel.clientId, rel.p.id);
+  const t = termsOf(c.db, id).find((x) => x.id === c.params.tid) || fail(404, 'No encontramos ese acuerdo');
+  if (t.status !== 'propuesto') fail(409, 'Este acuerdo ya tiene respuesta');
+  if (c.body.withdraw) {
+    if (t.by !== rel.role) fail(403, 'Solo puede retirarlo quien lo propuso');
+    t.status = 'retirado'; t.respondedAt = c.now;
+    return { term: termView(t, rel.role) };
+  }
+  if (t.by === rel.role) fail(409, 'Tiene que responder la otra persona');
+  if (typeof c.body.accept !== 'boolean') fail(400, 'Di si lo aceptas o no');
+  const prev = t.replaces && termsOf(c.db, id).find((x) => x.id === t.replaces);
+  if (c.body.accept && t.replaces && prev?.status !== 'aceptado') fail(409, 'El acuerdo que cambiaba ya no está vigente');
+  t.status = c.body.accept ? 'aceptado' : 'rechazado'; t.respondedAt = c.now;
+  if (c.body.accept && prev) { prev.status = 'sustituido'; prev.endedAt = c.now; }
+  const { userId, me } = otherSide(c, rel);
+  notify(c.db, c.now, userId, c.body.accept ? `${me} ha aceptado el acuerdo: ${TERM_TOPICS[t.topic].toLowerCase()}` : `${me} no ha aceptado el acuerdo: ${TERM_TOPICS[t.topic].toLowerCase()}. Todo sigue como estaba.`, `/relacion/${id}/acuerdo`, { group: t.id });
+  return { term: termView(t, rel.role) };
+});
+// Registro de horas del mes de una relación: lo acordado y lo hecho, igual para las dos partes.
+route('GET', '/api/relations/:id/hours', (c) => {
+  const rel = relationFor(c, c.params.id);
+  const id = relId(rel.clientId, rel.p.id);
+  const month = c.query.month || localParts(c.now).date.slice(0, 7);
+  const R = monthSummary(c, c.user, rel.role, month, { relationId: id });
+  if (['csv', 'pdf'].includes(c.query.format)) return summaryFile(R, c.query.format, { title: `Horas · ${rel.role === 'client' ? rel.p.firstName : `Casa de ${firstName(c.db, rel.clientId)}`}`, name: 'horas' });
+  return { ...R, id, firstName: rel.p.firstName, clientName: firstName(c.db, rel.clientId) };
+}, { allowQueryToken: true });
 
 // ── Solicitudes
 function createRequestRecord(c, { client, profile, slots, tasks, spec, priorities, homeId, zoneId, payMethodId, by, conv, details = {}, note = '', terms = {}, promoDiscount = null, preview = false }) {

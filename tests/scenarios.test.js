@@ -282,7 +282,9 @@ test('E · concurrencia, reintentos, pagos y permisos', async () => {
 
 test('E2 · pago que requiere acción, rechazado y en comprobación', async () => {
   const marina = await login('u_marina', 'client');
-  const day = addDays(ref, 1);
+  // Más allá de la validez de una retención (6 días), sea cual sea el día en que se pasa la prueba:
+  // así la solicitud se entrega primero y el banco responde cuando toca retener.
+  const day = addDays(ref, 8);
   for (const [last4, expect] of [['3155', 'requiere_accion'], ['0002', 'fallido']]) {
     await reset();
     const m = await login('u_marina', 'client');

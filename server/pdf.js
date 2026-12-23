@@ -115,3 +115,25 @@ export function statementPdf(st, { monthLabel, externalCents = 0 } = {}) {
   y -= 14; text(st.notice, { size: 8 });
   return assemble(lines.join('\n'));
 }
+
+// Tabla de un mes: resumen de visitas o registro de horas de una relación. Una página; el detalle largo, en el CSV.
+export function monthPdf({ title, totals, rows, notes }) {
+  const lines = [];
+  let y = 762;
+  const cell = (t, x, { size = 10, bold = false } = {}) => lines.push(`BT 0.125 0.125 0.137 rg /${bold ? 'F2' : 'F1'} ${size} Tf ${x} ${y} Td (${enc(t)}) Tj ET`);
+  const logoW = 130, logoH = Math.round(130 * FIRMA_TINTA.h / FIRMA_TINTA.w);
+  if (CONFIG.brand.name === 'Chachat') lines.push(`q ${logoW} 0 0 ${logoH} 50 ${800 - logoH + 20} cm /Im1 Do Q`);
+  cell(title, 50, { size: 13, bold: true });
+  y -= 28;
+  for (const [a, b] of totals) { cell(a, 50, { size: 11 }); cell(b, 200, { size: 11, bold: true }); y -= 17; }
+  y -= 8;
+  const cols = [50, 130, 210, 255, 400, 490];
+  ['Fecha', 'Horario', 'Hecho', 'Con', 'Estado', 'Importe'].forEach((h, i) => cell(h, cols[i], { size: 9, bold: true }));
+  y -= 6; lines.push(`0.902 0.902 0.910 RG 50 ${y} m 545 ${y} l S`); y -= 14;
+  const list = rows.slice(0, 34);
+  for (const r of list) { r.forEach((x, i) => cell(i === 3 ? String(x).slice(0, 27) : x, cols[i], { size: 9 })); y -= 15; }
+  if (rows.length > list.length) { cell(`y ${rows.length - list.length} visitas más (están todas en el CSV)`, 50, { size: 9 }); y -= 15; }
+  y -= 8;
+  for (const n of notes) { const words = n.split(' '); let l = ''; for (const w of words) { if ((l + w).length > 105) { cell(l.trim(), 50, { size: 8 }); y -= 11; l = ''; } l += `${w} `; } cell(l.trim(), 50, { size: 8 }); y -= 13; }
+  return assemble(lines.join('\n'));
+}

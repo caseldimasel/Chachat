@@ -974,3 +974,7 @@ li.wk-row { cursor: default; align-items: center; }
 .alta-list, .alta-steps { margin: 6px 0 0; padding-left: 20px; }
 .alta-list li, .alta-steps li { font-size: 15px; line-height: 1.45; margin-top: 6px; }
 .rel-more summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--marca); }
+
+/* Lo acordado e historial */
+.hist-a { display: block; color: inherit; text-decoration: none; min-height: 44px; }
+.rel-link { display: inline-flex; align-items: center; min-height: 44px; }
