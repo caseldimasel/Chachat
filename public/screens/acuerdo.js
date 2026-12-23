@@ -10,17 +10,17 @@ const enc = encodeURIComponent;
 export function seriesLines(s) {
   const by = new Map();
   for (const l of s.lines) { const k = `${l.start}|${l.dur}`; (by.get(k) || by.set(k, []).get(k)).push(l.weekday); }
-  return [...by].map(([k, days]) => { const [a, d] = k.split('|').map(Number); return `${cap(daysLabel(days))} · ${fmtTime(a)}–${fmtTime(a + d)}`; });
+  return [...by].map(([k, days]) => { const [a, d] = k.split('|').map(Number); return `${days.length === 1 ? cap(dayNameByIdx(days[0])) : cap(daysLabel(days))} · ${fmtTime(a)}–${fmtTime(a + d)}`; });
 }
 export function seriesCard(s, role, rel, { link = true } = {}) {
   const detail = role === 'client' ? `/reservas/${s.requestId}` : `/profesional/solicitudes/${s.requestId}`;
   return `<div class="card flat" style="margin-top:8px">${s.homeName ? `<p class="xs muted bold">${icon('home', 'sm')} ${esc(s.homeName)}</p>` : ''}${seriesLines(s).map((l) => `<p class="bold">${esc(l)}</p>`).join('')}
     ${s.interval === 2 ? '<p class="small">Cada dos semanas</p>' : ''}
-    <p class="small">Pago: <b>${esc(s.payPlanText)}</b> · <span class="num">${money(s.visitCents)}</span> ${role === 'client' ? 'cada visita' : 'recibes por visita'}</p>
-    ${s.otherPrices ? `<p class="small muted">Alguna fecha tiene otro importe${role === 'client' ? ', como la primera visita' : ''}. Lo ves en cada una.</p>` : ''}
-    <p class="small muted">${s.left === 1 ? 'Queda 1 visita' : `Quedan ${s.left} visitas`}, la última el ${esc(fmtDateLong(s.lastDate))}${s.paused ? ` · ${s.paused} en pausa` : ''}</p>
+    <p class="small"><span class="num">${money(s.visitCents)}</span> cada visita · se paga ${esc(s.payPlanText.toLowerCase())}</p>
+    ${s.otherPrices ? `<p class="small muted">Alguna fecha tiene otro importe.</p>` : ''}
+    <p class="small muted">${s.left === 1 ? 'Queda 1 visita' : `Quedan ${s.left} visitas`}, hasta el ${esc(fmtDateLong(s.lastDate).toLowerCase())}${s.paused ? ` · ${s.paused} en pausa` : ''}</p>
     ${s.otherDates ? `<p class="small muted">${s.otherDates === 1 ? 'Una fecha tiene' : `${s.otherDates} fechas tienen`} otro horario.</p>` : ''}
-    ${s.renewable ? (role === 'client' ? `<button type="button" class="btn primary block" style="margin-top:10px" data-act="relRenew" data-rel="${esc(rel)}" data-req="${s.requestId}">Seguir cuatro semanas más</button>` : '<p class="small">Se acaban pronto. Si el hogar quiere seguir, te llegará para que lo aceptes.</p>') : ''}
+    ${s.renewable ? (role === 'client' ? `<button type="button" class="btn primary block" style="margin-top:10px" data-act="relRenew" data-rel="${esc(rel)}" data-req="${s.requestId}">Seguir cuatro semanas más</button>` : '<p class="small">Se acaban pronto.</p>') : ''}
     ${link ? `<a class="small rel-link" href="${detail}">Ver las fechas, pausar o terminar</a>` : ''}</div>`;
 }
 act('relRenew', async (el) => {
@@ -30,7 +30,7 @@ act('relRenew', async (el) => {
     <p class="small">${P.dates.length} visitas, del ${esc(fmtDateLong(P.dates[0].date).toLowerCase())} al ${esc(fmtDateLong(P.dates.at(-1).date).toLowerCase())}.</p>
     ${P.busy.length ? `<div class="note section">${icon('info')}<div><b>${P.busy.length === 1 ? 'Una fecha no puede' : `${P.busy.length} fechas no puede`}</b>${P.busy.map((x) => `<p class="small">${esc(cap(fmtDateLong(x.date)))}. ${esc(x.reason)}</p>`).join('')}<p class="small">No se incluye${P.busy.length === 1 ? '' : 'n'}.</p></div></div>` : ''}
     <p class="section"><span class="num bold">${money(P.visitCents)}</span> cada visita · pago: ${esc(P.payPlanText.toLowerCase())}</p>${P.visitCents !== P.beforeCents ? `<p class="small"><b>El precio cambia:</b> hasta ahora eran ${money(P.beforeCents)}.</p>` : '<p class="small muted">El mismo precio que ahora.</p>'}
-    <p class="small muted">Tiene que aceptarlo. Hasta entonces no hay nada reservado.</p><div data-err></div>
+    <p class="small muted">Tiene que aceptarlo.</p><div data-err></div>
     <div class="stack" style="margin-top:12px"><button type="button" class="btn primary block" data-x="ok">Enviar</button><button type="button" class="btn ghost block" data-close>Ahora no</button></div>`, { label: 'Seguir con las visitas' });
   p.el.querySelector('[data-x="ok"]').onclick = async (e) => {
     e.target.disabled = true;
@@ -51,14 +51,14 @@ route('/relacion/:id/acuerdo', async ({ params }) => {
   const terms = A.terms.map((t) => `<li class="rel-v"><p class="xs muted bold">${esc(t.topicName)}</p><p>${esc(t.text)}</p><p class="xs muted">Aceptado por los dos el ${esc(stamp(t.respondedAt))}</p><button type="button" class="btn ghost sm" data-act="termEdit" data-id="${esc(A.id)}" data-t="${t.id}">Cambiar o quitar</button></li>`).join('');
   const hrow = (h) => { const inner = `<b class="small">${esc(h.title)}</b>${h.detail ? `<br><span class="small">${esc(h.detail)}</span>` : ''}<br><span class="xs muted">${esc(stamp(h.at))} · ${whoIs(h.by)}</span>`; return `<li class="rel-v">${h.link ? `<a href="${esc(h.link.split('/').map((p) => (p.includes('~') ? enc(p) : p)).join('/'))}" class="hist-a">${inner}</a>` : inner}</li>`; };
   const H = A.history;
-  const body = `<div class="pad section"><h1>Lo que habéis acordado</h1><p class="small muted">${esc(other)} ve lo mismo que tú.</p>
+  const body = `<div class="pad section"><h1>Lo que habéis acordado</h1>
     ${ask}
     <div class="section"><h2 class="h3">Visitas habituales</h2>${A.series.length ? A.series.map((s) => seriesCard(s, A.role, A.id)).join('') : '<p class="small muted" style="margin-top:6px">Ahora no tenéis visitas habituales.</p>'}
       ${A.series.length ? `<p class="small" style="margin-top:8px">Tareas: ${esc([...new Set(A.series.map((s) => tasksText(s.tasks)))].join(' · '))}. <a href="/relacion/${enc(A.id)}/tareas">Qué hacer cada día</a></p>` : ''}</div>
-    <div class="section"><h2 class="h3">Otros acuerdos</h2>${terms ? `<ul class="rel-list">${terms}</ul>` : '<p class="small muted" style="margin-top:6px">Todavía no hay ninguno. Por ejemplo: qué pasa en agosto, quién compra los productos o cómo se devuelven las llaves.</p>'}
+    <div class="section"><h2 class="h3">Otros acuerdos</h2>${terms ? `<ul class="rel-list">${terms}</ul>` : '<p class="small muted" style="margin-top:6px">Todavía no hay ninguno. Por ejemplo: vacaciones, productos o llaves.</p>'}
       <button type="button" class="btn secondary block" style="margin-top:10px" data-act="termEdit" data-id="${esc(A.id)}">Proponer un acuerdo</button>
-      <p class="xs muted" style="margin-top:6px">Son notas entre vosotros, no un contrato. No cambian el horario ni el precio de las visitas.</p></div>
-    <div class="section"><a class="list-item" href="/relacion/${enc(A.id)}/horas">${icon('clock')}<span class="grow">Horas de cada mes<br><span class="xs muted">Lo acordado y lo hecho, visita a visita</span></span>${icon('chev', 'sm')}</a></div>
+      <p class="xs muted" style="margin-top:6px">Son notas entre vosotros, no un contrato.</p></div>
+    <div class="section"><a class="list-item" href="/relacion/${enc(A.id)}/horas">${icon('clock')}<span class="grow">Horas de cada mes</span>${icon('chev', 'sm')}</a></div>
     <div class="section"><h2 class="h3">Cambios hasta hoy</h2>${H.length ? `<ul class="rel-list">${H.slice(0, 5).map(hrow).join('')}</ul>${H.length > 5 ? `<details class="rel-more"><summary class="small bold">Ver los ${H.length - 5} anteriores</summary><ul class="rel-list">${H.slice(5).map(hrow).join('')}</ul></details>` : ''}` : '<p class="small muted" style="margin-top:6px">Ninguno todavía.</p>'}</div></div>`;
   return { title: 'Lo acordado', body, backTo: `/relacion/${enc(A.id)}` };
 });
@@ -76,7 +76,7 @@ act('termEdit', async (el) => {
   const p = panel(`<h2>${t ? 'Cambiar o quitar el acuerdo' : 'Proponer un acuerdo'}</h2><form id="termForm">
       ${t ? `<p class="small muted">${esc(t.topicName)}</p>` : `<label class="field"><span class="lbl">¿Sobre qué?</span><select class="input" name="topic">${Object.entries(A.topics).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select></label>`}
       <label class="field"><span class="lbl">¿Qué acordáis?</span><textarea class="input" name="text" rows="3" maxlength="300" required placeholder="Ej.: en agosto no hay visitas y retomamos en septiembre">${esc(t?.text || '')}</textarea></label>
-      <p class="small muted">Solo vale cuando ${esc(other)} lo acepte. Para cambiar días, horas o precio, usa las visitas. No escribas códigos ni claves.</p>
+      <p class="small muted">Vale cuando ${esc(other)} lo acepte. Sin códigos ni claves.</p>
       <div data-err></div>
       <div class="stack" style="margin-top:12px"><button class="btn primary block">Enviar a ${esc(other)}</button>${t ? `<button type="button" class="btn secondary block" data-x="remove">Proponer quitarlo</button>` : ''}<button type="button" class="btn ghost block" data-close>Ahora no</button></div></form>`, { label: 'Acuerdo' });
   const f = p.el.querySelector('#termForm');
@@ -110,6 +110,6 @@ route('/relacion/:id/horas', async ({ params, query }) => {
     <div class="card section"><div class="res-grid"><div><p class="xs muted bold">HECHO</p><p class="h3 num">${R.total.minutes ? durLabel(R.total.minutes) : '0 h'}</p></div><div><p class="xs muted bold">ACORDADO EN EL MES</p><p class="h3 num">${R.total.agreedMinutes ? durLabel(R.total.agreedMinutes) : '0 h'}</p></div></div>
       <p class="small muted" style="margin-top:8px">${R.total.cancelled || R.total.paused ? `${[R.total.cancelled ? `${R.total.cancelled} ${R.total.cancelled === 1 ? 'cancelada' : 'canceladas'}` : '', R.total.paused ? `${R.total.paused} en pausa` : ''].filter(Boolean).join(' y ')}, sin contar en las horas.` : 'Lo acordado incluye las visitas que aún quedan este mes.'}</p></div>
     ${rows ? `<ul class="rel-list section">${rows}</ul><div class="row wrap section" style="gap:8px"><a class="btn secondary sm" href="${file('pdf')}" download="horas-${R.month}.pdf" data-native="1">${icon('download', 'sm')} PDF</a><a class="btn secondary sm" href="${file('csv')}" download="horas-${R.month}.csv" data-native="1">${icon('download', 'sm')} CSV</a></div>` : `<p class="small muted section">No hay visitas en ${esc(monthLabel(R.month))}.</p>`}
-    <p class="xs muted section">«Empezó» y «terminó» es lo que ${R.role === 'client' ? `marcó ${esc(other)}` : 'marcaste tú'} en la visita. Es un resumen para vosotros, no un registro oficial de jornada.</p></div>`;
+    <p class="xs muted section">No es un registro oficial de jornada.</p></div>`;
   return { title: 'Horas del mes', body, backTo: `/relacion/${enc(R.id)}/acuerdo` };
 });

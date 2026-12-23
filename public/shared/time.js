@@ -99,7 +99,8 @@ export const monthName = (m) => MONTHS[m - 1];
 
 // «Viernes 15»
 export function fmtDayNum(date) {
-  return `${cap(dayName(date))} ${parseDate(date).d}`;
+  const { m, d } = parseDate(date);
+  return `${cap(dayName(date))} ${d} ${MONTHS[m - 1].slice(0, 3)}`;
 }
 // «viernes 15 de enero»
 export function fmtDateLong(date) {
@@ -117,7 +118,7 @@ export function fmtDateFull(date) {
 }
 // «Viernes 15 · De 17:00 a 18:00 · 1 hora»
 export function fmtSlot(s) {
-  return `${fmtDayNum(s.date)} · De ${fmtTime(s.start)} a ${fmtTime(s.start + s.dur)} · ${durLabel(s.dur)}`;
+  return `${fmtDayNum(s.date)} · ${fmtTime(s.start)}–${fmtTime(s.start + s.dur)}`;
 }
 export function fmtStamp(ms) {
   const lp = localParts(ms);

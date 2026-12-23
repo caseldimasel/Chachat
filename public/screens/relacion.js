@@ -2,6 +2,7 @@
 // Primero hay una visita para conoceros; si sale bien, desde aquí se organizan las visitas habituales
 // (días, horas y forma de pago) y se gestiona cada visita: aplazarla o cancelarla.
 // Todo sale de /api/relations/:id, que se calcula de las solicitudes, visitas y pagos que ya existen.
+import { fullAddress, mapsHref } from './casa.js';
 import { route, act, api, navigate, rerender, S, esc, icon, money, toast, panel, statusText, portrait, nowMs } from '../core.js';
 import { expandSpec } from '../shared/schedule.js';
 import { fmtTime, fmtDayNum, durLabel, addDays, weekday, localParts, fmtDateLong, cap, DAY_INITIALS, dayNameByIdx, daysLabel, mondayOf } from '../shared/time.js';
@@ -12,45 +13,56 @@ import { uncoveredCards } from './ausencias.js';
 const when = (v) => `${cap(fmtDateLong(v.date))} · ${fmtTime(v.start)}–${fmtTime(v.start + v.dur)}`;
 const ST = { confirmada: 'Confirmada', en_curso: 'En curso', pendiente_cierre: 'Pendiente de cerrar', pausada: 'En pausa', completada: 'Hecha', cancelada: 'Cancelada', no_presentado: 'No se presentó' };
 
+const manageBtn = (v, R, cls = 'ghost sm') => `<button type="button" class="btn ${cls}" data-act="visitManage" data-req="${v.requestId}" data-v="${v.id}" data-role="${R.role}" data-label="${esc(when(v))}">Cambiar</button>`;
 function visitRow(v, R, { actions = true } = {}) {
   const can = actions && v.status === 'confirmada' && !v.pendingChange;
-  return `<li class="rel-v"><div class="row between" style="gap:8px"><a href="/reservas/${v.requestId}" class="grow" style="text-decoration:none;color:inherit"><b class="small">${esc(when(v))}</b><br><span class="xs muted">${esc(ST[v.status] || statusText.visit?.[v.status] || v.status)}${v.home ? ` · ${esc(v.home)}` : ''}${v.pendingChange ? ' · cambio pendiente de respuesta' : ''} · <span class="num">${money(R.role === 'client' ? v.totalCents : v.proCents ?? v.serviceCents)}</span></span></a></div>
-    ${can ? `<div class="row" style="gap:8px;margin-top:6px"><button type="button" class="btn secondary sm" data-act="relMove" data-req="${v.requestId}" data-v="${v.id}">Aplazar</button><button type="button" class="btn ghost sm" data-act="relCancel" data-req="${v.requestId}" data-v="${v.id}">${R.role === 'pro' ? 'No puedo ir' : 'Cancelar'}</button></div>` : ''}</li>`;
+  const cents = v.cash?.status === 'confirmado' ? v.cash.cents : R.role === 'client' ? v.totalCents : v.proCents ?? v.serviceCents;
+  const st = v.pendingChange ? 'Cambio por responder' : v.cash ? (v.cash.status === 'confirmado' ? 'En efectivo' : 'Efectivo por confirmar') : v.status === 'confirmada' ? '' : ST[v.status] || statusText.visit?.[v.status] || v.status;
+  return `<li class="rel-v"><div class="row between" style="gap:8px"><a href="/visitas/${v.id}" class="grow" style="text-decoration:none;color:inherit"><b class="small">${esc(cap(fmtDateLong(v.date)))}</b><br><span class="small muted">${esc([`${fmtTime(v.start)}–${fmtTime(v.start + v.dur)}`, v.home, st].filter(Boolean).join(' · '))} · <span class="num">${money(cents)}</span></span></a>${can ? manageBtn(v, R) : ''}</div></li>`;
 }
+const li = (href, ic, t, sub = '') => `<a class="list-item" href="${href}">${icon(ic)}<span class="grow">${t}${sub ? `<br><span class="xs muted">${sub}</span>` : ''}</span>${icon('chev', 'sm')}</a>`;
 
 route('/relacion/:id', async ({ params }) => {
   if (!S.me) { navigate('/acceso'); return { body: '' }; }
   const { relation: R } = await api(`/relations/${encodeURIComponent(params.id)}`);
-  const other = R.role === 'client' ? R.profile.firstName : R.clientName;
-  const chat = R.conversationId ? `/mensajes/${R.conversationId}` : null;
-  const next = R.next;
-  const hero = next ? `<div class="card rel-next"><p class="xs bold muted">PRÓXIMA VISITA</p><p class="h3" style="margin-top:2px">${esc(cap(fmtDateLong(next.date)))}</p><p>${fmtTime(next.start)}–${fmtTime(next.start + next.dur)} · ${durLabel(next.dur)}${next.home ? ` · ${esc(next.home)}` : ''}</p>
-      <div class="row wrap" style="gap:8px;margin-top:10px">${chat ? `<a class="btn primary sm" href="${chat}">${icon('chat', 'sm')} Escribir a ${esc(other)}</a>` : ''}${next.status === 'confirmada' && !next.pendingChange ? `<button type="button" class="btn secondary sm" data-act="relMove" data-req="${next.requestId}" data-v="${next.id}">Aplazar</button><button type="button" class="btn ghost sm" data-act="relCancel" data-req="${next.requestId}" data-v="${next.id}">${R.role === 'pro' ? 'No puedo ir' : 'Cancelar'}</button>` : ''}</div></div>`
-    : `<div class="card"><p>No tenéis ninguna visita programada.</p>${chat ? `<a class="btn primary sm" style="margin-top:8px" href="${chat}">${icon('chat', 'sm')} Escribir a ${esc(other)}</a>` : ''}</div>`;
-  let stage = '';
-  if (R.role === 'client') {
-    if (R.stage === 'primera') stage = `<p class="small muted section">Es vuestra primera visita. Cuando termine, podréis decidir si queréis seguir y organizar las siguientes desde aquí.</p>`;
-    else if (R.stage === 'conocidos' && !R.pending.some((x) => x.kind === 'series')) stage = `<div class="card section rel-cta"><p class="h3">${R.hadSeries ? 'Vuestras visitas habituales han terminado' : `¿Qué tal con ${esc(other)}?`}</p><p class="small" style="margin-top:4px">Si queréis seguir, elegid los días y las horas y cómo preferís pagar. ${esc(other)} lo acepta o te propone otra cosa.</p><button type="button" class="btn primary block" style="margin-top:10px" data-act="relOrganize" data-id="${esc(R.id)}">Organizar visitas habituales</button></div>`;
-  }
-  const habitual = R.series.length ? `<div class="section"><h2 class="h3">Lo que hemos acordado</h2>${R.series.map((x) => seriesCard(x, R.role, R.id)).join('')}</div>` : '';
-  const terms = R.termsToAnswer ? `<a class="list-item" href="/relacion/${encodeURIComponent(R.id)}/acuerdo">${icon('clock')}<span class="grow">${R.termsToAnswer === 1 ? 'Un acuerdo' : `${R.termsToAnswer} acuerdos`} de ${esc(other)}<br><span class="xs muted">Te toca responder</span></span>${icon('chev', 'sm')}</a>` : '';
-  const pend = R.pending.length || terms ? `<div class="section"><h2 class="h3">Pendiente</h2>${terms}${R.pending.map((x) => `<a class="list-item" href="/reservas/${x.id}">${icon('clock')}<span class="grow">${x.kind === 'series' ? `${x.count} visitas habituales · pago ${esc(R.payPlans[x.payPlan].toLowerCase())}` : 'Una visita'}<br><span class="xs muted">${x.pendingWith === R.role ? 'Te toca responder' : `Esperando a ${esc(other)}`}</span></span>${icon('chev', 'sm')}</a>`).join('')}</div>` : '';
+  const isClient = R.role === 'client', other = isClient ? R.profile.firstName : R.clientName;
+  const base = `/relacion/${encodeURIComponent(R.id)}`;
+  const chat = R.conversationId ? `<a class="btn primary grow" href="/mensajes/${R.conversationId}">${icon('chat', 'sm')} Escribir</a>` : '';
+  const next = R.next, H = R.nextHome;
+  const hero = next ? `<div class="card rel-next"><p class="xs bold muted">PRÓXIMA VISITA</p><p class="h3" style="margin-top:2px">${esc(cap(fmtDateLong(next.date)))}</p><p>${fmtTime(next.start)}–${fmtTime(next.start + next.dur)}${next.home ? ` · ${esc(next.home)}` : ''}</p>
+      ${H?.addressVisible ? `<p class="small" style="margin-top:4px">${esc(fullAddress(H))} · <a href="${mapsHref(H)}" target="_blank" rel="noopener" data-native="1">Cómo llegar</a></p>` : ''}
+      <div class="row" style="gap:8px;margin-top:12px">${chat}${next.status === 'confirmada' && !next.pendingChange ? manageBtn(next, R, 'secondary grow') : `<a class="btn secondary grow" href="/visitas/${next.id}">Ver visita</a>`}</div></div>`
+    : `<div class="card"><p>No hay visitas programadas.</p>${chat ? `<div class="row" style="margin-top:10px">${chat}</div>` : ''}</div>`;
+  const stage = isClient && R.stage === 'conocidos' && !R.pending.some((x) => x.kind === 'series') ? `<div class="card section rel-cta"><p class="h3">${R.hadSeries ? `¿Seguís con ${esc(other)}?` : `¿Qué tal con ${esc(other)}?`}</p><p class="small muted" style="margin-top:4px">Elige días, horas y cómo pagar.</p><button type="button" class="btn primary block" style="margin-top:10px" data-act="relOrganize" data-id="${esc(R.id)}">Organizar visitas habituales</button></div>` : '';
+  const anotherHome = isClient && R.series.length && R.myHomes.some((h) => h.covered && !R.series.some((s) => s.homeId === h.id));
+  const habitual = R.series.length ? `<div class="section"><h2 class="h3">Visitas habituales</h2>${R.series.map((x) => seriesCard(x, R.role, R.id)).join('')}${anotherHome ? `<button type="button" class="btn ghost block" style="margin-top:8px" data-act="relOrganize" data-id="${esc(R.id)}">Organizar visitas en otra casa</button>` : ''}</div>` : '';
+  const pend = R.pending.length || R.termsToAnswer ? `<div class="section"><h2 class="h3">Pendiente</h2>${R.termsToAnswer ? li(`${base}/acuerdo`, 'clock', `${R.termsToAnswer === 1 ? 'Un acuerdo' : `${R.termsToAnswer} acuerdos`} de ${esc(other)}`, 'Te toca responder') : ''}${R.pending.map((x) => li(`/reservas/${x.id}`, 'clock', x.kind === 'series' ? `${x.count} visitas habituales` : 'Una visita', x.pendingWith === R.role ? 'Te toca responder' : `Esperando a ${esc(other)}`)).join('')}</div>` : '';
+  const P = R.period, nv = (n) => (n === 1 ? '1 visita' : `${n} visitas`);
+  const period = P ? `<div class="card section"><p class="xs bold muted">${isClient ? 'POR PAGAR' : 'POR COBRAR'}</p>
+      ${P.owedCount ? `<p class="h3 num" style="margin-top:2px">${money(P.owedCents)}</p><p class="small muted">${nv(P.owedCount)} · se cobra el ${esc(fmtDateLong(P.nextCharge).toLowerCase())}</p>` : ''}
+      ${P.failedCount ? `<p class="small" role="alert" style="margin-top:6px">${icon('alert', 'sm')} ${isClient ? `No se ha podido cobrar ${nv(P.failedCount)} (${money(P.failedCents)}). <a href="/cuenta/pagos">Revisa tu método de pago</a>.` : `Falta por cobrar ${nv(P.failedCount)} (${money(P.failedCents)}).`}</p>` : ''}</div>` : '';
+  const rest = R.upcoming.filter((v) => v.id !== next?.id);
+  const list = (vs, o) => `<ul class="rel-list">${vs.map((v) => visitRow(v, R, o)).join('')}</ul>`;
+  const day = (d) => esc(fmtDateLong(d).toLowerCase());
+  const active = R.done || R.habitual || R.upcoming.length;
   const body = `<div class="pad section">
-    <div class="row" style="gap:12px;align-items:center"><span class="rel-ph">${R.role === 'client' ? portrait(R.profile, 56) : icon('home')}</span><div><h1 style="font-size:22px">${esc(R.title)}</h1><p class="small muted">${R.done ? `${R.done} ${R.done === 1 ? 'visita hecha' : 'visitas hechas'}` : 'Aún no ha habido ninguna visita'}</p></div></div>
+    <div class="row" style="gap:12px;align-items:center"><span class="rel-ph">${isClient ? portrait(R.profile, 56) : icon('home')}</span><div><h1 style="font-size:22px">${esc(R.title)}</h1><p class="small muted">${R.done ? `${R.done} ${R.done === 1 ? 'visita hecha' : 'visitas hechas'}` : 'Primera visita'}</p></div></div>
     <div class="section">${hero}</div>
-    ${R.period ? `<div class="card section"><p class="xs bold muted">PAGO ${R.habitual?.payPlan === 'mes' ? 'DEL MES' : 'DE LA SEMANA'}</p>
-      ${R.period.owedCount ? `<p style="margin-top:4px">${R.role === 'client' ? `Llevas <b class="num">${money(R.period.owedCents)}</b> en ${R.period.owedCount === 1 ? '1 visita hecha' : `${R.period.owedCount} visitas hechas`}.` : `${esc(R.clientName)} tiene <b class="num">${money(R.period.owedCents)}</b> pendientes de pago (${R.period.owedCount === 1 ? '1 visita' : `${R.period.owedCount} visitas`}).`}</p><p class="small muted">Se cobra el ${esc(fmtDateLong(R.period.nextCharge))}. ${R.role === 'pro' ? 'Hasta entonces no es dinero cobrado.' : 'Nunca se cobra por adelantado.'}</p>` : ''}
-      ${R.period.failedCount ? `<p class="small" role="alert" style="margin-top:6px">${icon('alert', 'sm')} ${R.role === 'client' ? `No hemos podido completar el pago de ${R.period.failedCount === 1 ? 'una visita' : `${R.period.failedCount} visitas`} (${money(R.period.failedCents)}). <a href="/cuenta/pagos">Revisa tu método de pago</a>.` : `Hay ${R.period.failedCount === 1 ? 'una visita' : `${R.period.failedCount} visitas`} sin cobrar todavía (${money(R.period.failedCents)}). Te avisamos cuando se cobre.`}</p>` : ''}</div>` : ''}
-    ${uncoveredCards(R.uncovered)}${R.absences.map((a) => `<div class="note section">${icon('calendar')}<div>${R.role === 'client' ? `${esc(other)} no estará` : 'No estarás'} ${a.from === a.until ? `el ${esc(fmtDateLong(a.from).toLowerCase())}` : `del ${esc(fmtDateLong(a.from).toLowerCase())} al ${esc(fmtDateLong(a.until).toLowerCase())}`}.</div></div>`).join('')}
-    ${stage}${pend}${habitual}${R.role === 'client' && R.series.length && R.myHomes.some((h) => h.covered && !R.series.some((s) => s.homeId === h.id)) ? `<div class="section"><button type="button" class="btn secondary block" data-act="relOrganize" data-id="${esc(R.id)}">Organizar visitas en otra casa</button></div>` : ''}
-    ${R.done || R.habitual || R.upcoming.length ? `<div class="section"><a class="list-item" href="/relacion/${encodeURIComponent(R.id)}/acuerdo">${icon('file')}<span class="grow">Acuerdos y cambios<br><span class="xs muted">Lo hablado por escrito y las horas de cada mes</span></span>${icon('chev', 'sm')}</a><a class="list-item" href="/relacion/${encodeURIComponent(R.id)}/tareas">${icon('list')}<span class="grow">${R.role === 'client' ? 'Lo que hay que hacer cada día' : 'Qué hacer en esta casa'}<br><span class="xs muted">${R.role === 'client' ? `Qué toca cada día y por dónde empezar` : `Lo que ha indicado ${esc(R.clientName)}`}</span></span>${icon('chev', 'sm')}</a>${R.habitual ? `<a class="list-item" href="/relacion/${encodeURIComponent(R.id)}/alta">${icon('file')}<span class="grow">${R.role === 'client' ? `Dar de alta a ${esc(R.profile.firstName)} en la Seguridad Social` : 'Alta como empleada de hogar'}<br><span class="xs muted">Qué hace falta y cómo prepararlo</span></span>${icon('chev', 'sm')}</a>` : ''}</div>` : ''}
-    <div class="section"><h2 class="h3">Próximas visitas</h2>${R.upcoming.length ? `<ul class="rel-list">${R.upcoming.slice(0, 4).map((v) => visitRow(v, R)).join('')}</ul>${R.upcoming.length > 4 ? `<details class="rel-more"><summary class="small bold">Ver ${R.upcoming.length - 4 === 1 ? 'la siguiente' : `las ${R.upcoming.length - 4} siguientes`}</summary><ul class="rel-list">${R.upcoming.slice(4).map((v) => visitRow(v, R)).join('')}</ul></details>` : ''}` : '<p class="small muted" style="margin-top:6px">Ninguna.</p>'}</div>
-    ${R.past.length ? `<details class="section"><summary class="h3" style="cursor:pointer;min-height:44px">Visitas anteriores (${R.past.length})</summary><ul class="rel-list">${R.past.map((v) => visitRow(v, R, { actions: false })).join('')}</ul></details>` : ''}
-    <div class="section">${R.role === 'client' ? `<a class="list-item" href="/p/${R.profile.id}">${icon('calendar')}<span class="grow">Su disponibilidad y una visita más</span>${icon('chev', 'sm')}</a><a class="list-item" href="/resumen?como=hogar">${icon('list')}<span class="grow">Resumen del mes</span>${icon('chev', 'sm')}</a><a class="list-item" href="/cuenta/pagos">${icon('euro')}<span class="grow">Pagos y recibos</span>${icon('chev', 'sm')}</a>` : `<a class="list-item" href="/resumen?como=pro">${icon('list')}<span class="grow">Resumen del mes</span>${icon('chev', 'sm')}</a><a class="list-item" href="/profesional/ingresos">${icon('euro')}<span class="grow">Ingresos</span>${icon('chev', 'sm')}</a>`}</div>
+    ${period}${uncoveredCards(R.uncovered)}${R.absences.map((a) => `<div class="note section">${icon('calendar')}<div>${isClient ? `${esc(other)} no estará` : 'No estarás'} ${a.from === a.until ? `el ${day(a.from)}` : `del ${day(a.from)} al ${day(a.until)}`}.</div></div>`).join('')}
+    ${stage}${pend}${habitual}
+    ${rest.length ? `<div class="section"><h2 class="h3">Próximas visitas</h2>${list(rest.slice(0, 3))}${rest.length > 3 ? `<details class="fold"><summary>${rest.length === 4 ? 'Ver 1 más' : `Ver ${rest.length - 3} más`}</summary>${list(rest.slice(3))}</details>` : ''}</div>` : ''}
+    ${R.past.length ? `<details class="fold section"><summary>Visitas anteriores (${R.past.length})</summary>${list(R.past, { actions: false })}</details>` : ''}
+    <div class="section">${active ? `${li(`${base}/tareas`, 'list', isClient ? 'Lo que hay que hacer' : 'Qué hacer en esta casa')}${li(`${base}/acuerdo`, 'file', 'Acuerdos, cambios y horas')}` : ''}${isClient ? li(`/p/${R.profile.id}`, 'calendar', 'Pedir otra visita') : ''}${li(`/resumen?como=${isClient ? 'hogar' : 'pro'}`, 'euro', 'Resumen del mes')}${R.habitual ? li(`${base}/alta`, 'shield', 'Alta en la Seguridad Social') : ''}</div>
   </div>`;
-  return { title: R.title, body, backTo: R.role === 'client' ? '/mi-hogar' : '/profesional/agenda' };
+  return { title: R.title, body, backTo: isClient ? '/mi-hogar' : '/profesional/agenda' };
 });
 
+// Cambiar una visita: un botón por visita, y aquí las dos opciones.
+act('visitManage', (el) => {
+  const { req, v, role, label } = el.dataset;
+  const pro = role === 'pro';
+  panel(`<h2>${esc(label)}</h2><div class="stack" style="margin-top:12px"><button type="button" class="btn primary block" data-act="relMove" data-req="${req}" data-v="${v}" data-close>Cambiar día u hora</button><button type="button" class="btn secondary block" data-act="relCancel" data-req="${req}" data-v="${v}" data-close>${pro ? 'No puedo ir' : 'Cancelar la visita'}</button></div>`, { label: 'Cambiar visita' });
+});
 act('relMove', async (el) => {
   const r = await api(`/requests/${el.dataset.req}`);
   changePanel(el.dataset.req, r.request.visits.filter((v) => v.id === el.dataset.v), r.request.role === 'pro' ? 'pro' : 'client');
@@ -86,7 +98,7 @@ act('relOrganize', async (el) => {
       <label class="field grow" style="margin-top:0"><span class="lbl">Durante</span><select class="input big" data-s="weeks">${[[4, '1 mes'], [8, '2 meses'], [12, '3 meses'], ['cont', 'Sin fecha final']].map(([v, l]) => `<option value="${v}" ${(v === 'cont' ? sel.cont : !sel.cont && sel.weeks === v) ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <p class="lbl bold" style="margin-top:14px">¿Cómo preferís pagar?</p>
     <div class="stack" role="radiogroup" aria-label="Forma de pago">${Object.entries(R.payPlans).map(([k, l]) => `<label class="check"><input type="radio" name="pay" value="${k}" ${sel.pay === k ? 'checked' : ''} data-s="pay"/> ${esc(l)}</label>`).join('')}</div>
-    <p class="xs muted" style="margin-top:4px">${sel.pay === 'visita' ? 'Cada visita se cobra al terminar.' : `Se cobran juntas, ${sel.pay === 'semana' ? 'cada viernes' : 'el último día del mes'}, las visitas hechas en ese periodo. Nunca se cobra por adelantado.`}</p>
+    <p class="xs muted" style="margin-top:4px">${sel.pay === 'visita' ? 'Cada visita se cobra al terminar.' : `Se cobran ${sel.pay === 'semana' ? 'cada viernes' : 'el último día del mes'} las visitas hechas.`}</p>
     ${!P ? '<p class="small muted" style="margin-top:10px">Comprobando la agenda…</p>' : P.error ? `<p class="small" role="alert">${esc(P.error)}</p>` : `<p class="bold" style="margin-top:12px">${esc(R.profile.firstName)} puede ${P.per.filter((x) => x.ok).length} de ${P.per.length} fechas${sel.cont ? ' (las primeras cuatro semanas)' : ''}.</p>
       ${busy.length ? `<ul class="av-list">${busy.map((x) => `<li class="av-row"><div class="row between"><span>${esc(cap(fmtDateLong(x.date)))}</span>${sel.skip.has(x.date) ? '<span class="muted">Te la saltas</span>' : `<button type="button" class="chip xs" data-k="skip" data-v="${x.date}">Saltar esa fecha</button>`}</div></li>`).join('')}</ul>` : ''}
       ${P.price ? `<p class="small" style="margin-top:6px">${money(P.price.nextCents)} cada visita</p>` : ''}`}

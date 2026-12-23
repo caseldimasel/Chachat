@@ -12,7 +12,7 @@ Cómo responde Chachat a cada situación de la sección 03, para ambas personas.
 | Olvida empezar o terminar | Confirma la corrección | Propone la hora real | Historial; nada liquidado se toca en silencio | ✗ |
 | Cambian las tareas el día anterior | Prepara la visita | Ve qué ha cambiado | Nunca cambia el precio solo | ✗ (Fase 4) |
 | Se añaden tareas durante la visita | Petición adicional | Acepta o lo deja para otra visita | Ampliación solo con aceptación | ✗ (Fase 4) |
-| Pago en efectivo o parcial | Registra lo entregado | Confirma lo recibido | Sin cobro doble; discrepancia a revisión | ✗ (decisión D-07) |
+| Pago en efectivo | Anota lo entregado | Confirma lo recibido o dice que no | Sin cobro doble; si no coincide, la visita vuelve a pagarse con tarjeta o pasa a soporte | ✓ (`tests/efectivo.test.js`) |
 | Tarjeta rechazada | Aviso y cambio de método | Ve que el pago está pendiente | Nada se cobra | ✓ |
 | Cancelación por enfermedad o emergencia | Motivo sin datos médicos, revisión de causa justificada | Lo mismo si cancela ella | Según la política; revisión posible | ✓ |
 | Vacaciones de la profesional | Ve las visitas afectadas | Ve las visitas afectadas; nada se cancela solo | Sin coste | ◐ falta proponer alternativas a los hogares en bloque |

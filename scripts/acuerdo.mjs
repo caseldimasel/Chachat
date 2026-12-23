@@ -40,7 +40,7 @@ const run = async (width) => {
   await step('149 · Desde «Con Sara» se llega a lo acordado, con horario, pago e historial', async () => {
     await go(`/relacion/${rel}`, '.rel-ph'); await shot('149a-relacion'); await fits();
     await page.click(`a[href="/relacion/${rel}/acuerdo"]`); await page.waitForSelector('text=Cambios hasta hoy');
-    await has('Mar · 09:00–12:00', '52,53 € cada visita', 'Quedan 6 visitas', `El ${fmtDateLong(vis[2].date)}`, '1 en pausa', 'Acordadas 6 visitas', 'En pausa 1 visita', 'Viaje'); await fits(); await shot('149b-acuerdo');
+    await has('Martes · 09:00–12:00', '52,53 € cada visita', 'Quedan 6 visitas', `El ${fmtDateLong(vis[2].date)}`, '1 en pausa', 'Acordadas 6 visitas', 'En pausa 1 visita', 'Viaje'); await fits(); await shot('149b-acuerdo');
   });
   await step('150 · Proponer un acuerdo: una clave no se guarda; el texto bueno queda esperando respuesta', async () => {
     await page.click('button:has-text("Proponer un acuerdo")'); await page.waitForSelector('#termForm');

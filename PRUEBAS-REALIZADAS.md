@@ -60,3 +60,7 @@ Todas las pruebas de esta lista **se han ejecutado de verdad** contra el servido
 - `tests/ausencias.test.js` (5) y `npm run ausencias` (154–158): sin cobro, motivo privado, un aviso por casa, el hogar decide, no se crea ninguna reserva sola, volver antes recupera el horario, pausa del hogar por fechas y casas.
 - `tests/recordatorios.test.js` (6) y `npm run casas` (159–165): tareas por casa, casa ajena (404) o fuera de zona (409), recordatorios una sola vez, continuidad con una fecha que no puede y aceptación obligatoria.
 - Fallos encontrados y corregidos: las propuestas del chat iban siempre a la primera casa guardada; «Sin fecha final» prometía preguntar y no lo hacía; «No puedo ir» prometía alternativas que no existían.
+
+## 23-12-2026 · Dirección exacta, efectivo y menos texto
+- `tests/efectivo.test.js` (5) y `npm run efectivo` (166–171, a 320 y 390 px): local con dirección y código postal, dirección y mapa al confirmar, acceso solo el día antes, un paso cada vez, efectivo anotado y confirmado sin tocar la tarjeta ni el saldo, y la misma flecha en todos los desplegables.
+- Encontrado y corregido: fechas sin mes («Martes 5»), botón cortado en la página para profesionales, próxima visita repetida en «Mis visitas».

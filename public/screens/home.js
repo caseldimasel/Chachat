@@ -130,7 +130,7 @@ function whenPanel(d) {
   const seg = `<div class="hs-seg" role="radiogroup" aria-labelledby="hs-q-when">${[['once', 'Una vez'], ['weekly', 'Cada semana'], ['biweekly', 'Cada dos semanas']].map(([v, l]) => `<button type="button" role="radio" aria-checked="${fu === v}" data-act="hsFreq" data-v="${v}">${l}</button>`).join('')}</div>
     <button type="button" class="hs-nodate" data-act="hsFreq" data-v="unsure" aria-pressed="${fu === 'unsure'}">Todavía no tengo fecha</button>`;
   if (!fu) return seg;
-  if (fu === 'unsure') return seg + `<div class="hs-note">${icon('info', 'sm')}<span>Te enseñamos quién trabaja en tu zona. Sin fecha no podemos comprobar su disponibilidad: podrás elegirla después o hablarlo por chat.</span></div><button type="button" class="btn secondary block hs-save" data-act="hsDone" data-k="when">Continuar</button>`;
+  if (fu === 'unsure') return seg + `<div class="hs-note">${icon('info', 'sm')}<span>Sin fecha no podemos comprobar quién está libre.</span></div><button type="button" class="btn secondary block hs-save" data-act="hsDone" data-k="when">Continuar</button>`;
   return seg + (fu === 'once' ? onceFlow(d) : weeklyFlow(d));
 }
 const timeChips = (act, tm, idp) => `<p class="hs-q" id="${idp}">¿A qué hora te viene bien?</p><div class="hs-chips" role="group" aria-labelledby="${idp}">
@@ -144,7 +144,7 @@ function onceFlow(d) {
   let html = `<div class="hs-chips hs-quick" role="group" aria-label="Atajos de fecha">
     ${chip('hsDay', 'hoy', dm === 'hoy', 'Hoy', lateToday ? 'disabled aria-disabled="true" title="Hoy ya no da tiempo"' : '')}${chip('hsDay', 'manana', dm === 'manana', 'Mañana')}${chip('hsDay', 'finde', dm === 'finde', 'Este fin de semana')}</div>
     <div class="hs-cal">${calendarHtml(ym, dm === 'fecha' ? o.date : null, { min: t, max: addDays(t, 90), act: 'hsDate', nav: 'hsMonth' })}</div>`;
-  if (dm === 'flex') html += `<p class="hs-help">Buscamos en los próximos 7 días y te enseñamos el primer hueco de cada persona.</p>`;
+  if (dm === 'flex') html += `<p class="hs-help">El primer hueco de cada persona en 7 días.</p>`;
   if (!onceDates(d).length) return html;
   const tm = o.timeMode;
   html += timeChips('hsTime', tm, 'hs-tq');
@@ -217,7 +217,7 @@ function whatPanel(d) {
     const fuera = FUERA_DE_ALCANCE.some((w) => txt.toLowerCase().includes(w));
     html += `<label class="hs-q" for="hsOtras">¿Qué más necesitas en casa?</label>
       <textarea id="hsOtras" class="input" rows="2" maxlength="200" placeholder="Por ejemplo: regar las plantas o ordenar la despensa" data-change="hsOtras">${esc(txt)}</textarea>
-      <p class="hs-help">Solo tareas del hogar. Chachat no incluye cuidado de personas, reparaciones, tratamientos ni cocina profesional.</p>
+      <p class="hs-help">Solo tareas del hogar. No cuidado de personas ni reparaciones.</p>
       ${fuera ? `<div class="hs-warn" role="alert">${icon('alert', 'sm')}<div><p>Eso queda fuera de lo que se puede contratar en Chachat. Puedes buscar ayuda para las tareas del hogar.</p></div></div>` : ''}
       ${!sel.size ? `<div class="hs-note">${icon('info', 'sm')}<span>Te enseñamos a quien ofrece limpieza de casa. Pregúntale por chat si puede ayudarte con lo demás.</span></div>` : ''}`;
   }
@@ -250,7 +250,7 @@ function prefsHtml(d) {
     <p class="hs-q" id="hs-p4">¿Qué es lo más importante para ti?</p><div class="hs-chips" role="radiogroup" aria-labelledby="hs-p4">${[['recommended', 'Que encaje con mi horario'], ['price', 'El precio'], ['distance', 'Que viva cerca'], ['rating', 'Las valoraciones']].map(([v, l]) => chip('hsSort', v, (d.sort || 'recommended') === v, l, 'role="radio"')).join('')}</div>
     <label class="hs-q" for="hsNote">¿Algo más que debamos saber? <span class="muted">(opcional)</span></label>
     <textarea id="hsNote" class="input" rows="2" maxlength="300" placeholder="Por ejemplo: tengo un gato tranquilo" data-change="hsNote">${esc(d.details?.note || '')}</textarea>
-    <p class="hs-help">No escribas tu dirección exacta: se comparte solo al confirmar la reserva.</p></div>`;
+    <p class="hs-help">No escribas aquí tu dirección.</p></div>`;
 }
 
 // ───────── buscador a pantalla completa ─────────
@@ -525,7 +525,7 @@ function openEstimator() {
   const nothing = !q.casa && !q.plancha && !q.colada && !q.camas && !q.orden;
   const form = () => (nothing
     ? `<h2>No podemos calcularlo por ti</h2><p>Para ${q.sinModelo.includes('especiales') ? 'las limpiezas especiales' : 'estas tareas'} no tenemos una forma fiable de estimar el tiempo. Pregúntaselo al profesional: te dirá cuántas horas necesita.</p><button type="button" class="btn primary block" style="margin-top:16px" data-x="chat">Prefiero hablarlo con el profesional</button><button type="button" class="btn ghost block" data-close>Volver</button>`
-    : `<h2>Vamos a calcularlo</h2><p class="muted">Solo te preguntamos lo que cambia el tiempo de lo que has elegido.</p>
+    : `<h2>Vamos a calcularlo</h2><p class="muted"></p>
     ${q.casa ? `<p class="hs-q">¿Cómo es tu casa?</p><div class="hs-chips">${VIVIENDAS.map(([v, l]) => ch('vivienda', v, l, st.vivienda === v)).join('')}</div>
     <p class="hs-q">¿Qué tamaño tiene?</p><div class="hs-chips">${TAMANOS.map(([v, l]) => ch('tamano', v, l, st.tamano === v)).join('')}</div>
     <div class="row wrap" style="gap:24px"><div><p class="hs-q">Dormitorios</p>${step('dorm', st.dorm, 'Dormitorios')}</div><div><p class="hs-q">Baños</p>${step('banos', st.banos, 'Baños')}</div></div>
@@ -541,7 +541,7 @@ function openEstimator() {
     const title = e.exacto ? `Te recomendamos empezar con unas ${horas(e.recomendado)}.` : `Te recomendamos entre ${horas(e.min)} y ${horas(e.max)}.`;
     return `<h2>${esc(title)}</h2>${e.motivos.length ? `<ul class="small" style="padding-left:20px;margin:8px 0">${e.motivos.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
       ${e.avisos.map((x) => `<div class="hs-note">${icon('info', 'sm')}<span>${esc(x)}</span></div>`).join('')}
-      <p class="small muted">Es una orientación según lo que nos has contado, no un presupuesto. Cada casa es distinta: confírmalo con la persona antes de la visita.</p>
+      <p class="small muted">Es una orientación: confírmalo con la persona.</p>
       <button type="button" class="btn primary block" style="margin-top:16px" data-x="use" data-v="${e.recomendado}">Elegir ${horas(e.recomendado)}</button>
       <button type="button" class="btn secondary block" style="margin-top:8px" data-x="change">Elegir otra duración</button>
       <button type="button" class="btn ghost block" data-x="chat">Prefiero hablarlo con el profesional</button>`;
@@ -623,20 +623,20 @@ route('/buscar', async () => {
     <div class="lp-head"><h2 id="h-people">${esc(featTitle)}</h2><a href="${d.zoneId ? '/resultados' : '/zonas'}" class="lp-more" ${d.zoneId ? 'data-act="hsSeeMore"' : ''}>${searched ? 'Quién puede venir' : 'Ver más'}</a></div>
     ${searched && people.length ? '<p class="xs muted lp-note" style="margin-top:-4px">Aún sin comprobar tus días y horas: eso lo verás en los resultados.</p>' : ''}
     <div class="lp-rail">${people.map(faceCard).join('') || '<p class="muted">Todavía no hay perfiles publicados aquí. <a href="/zonas">Ver zonas</a></p>'}</div>
-    ${people.some((p) => p.example) ? '<p class="xs muted lp-note">Perfiles de ejemplo: personas, retratos y opiniones ficticios para enseñar cómo funciona Chachat.</p>' : ''}
+    ${people.some((p) => p.example) ? '<p class="xs muted lp-note">Perfiles de ejemplo: personas y opiniones inventadas.</p>' : ''}
   </section>
   ${personalModule(summary, d)}
   <section class="lp-sec" aria-labelledby="h-how">
     <h2 id="h-how">Así funciona</h2>
     <ol class="lp-steps">
-      <li><span class="n">01</span><div><b>Busca</b><p>Dinos dónde, cuándo y con qué necesitas ayuda. Ves el precio por hora, la zona y las opiniones de visitas hechas en Chachat.</p></div></li>
-      <li><span class="n">02</span><div><b>Habla</b><p>Escribe a quien te encaje antes de reservar y resuelve tus dudas. Escribir es gratis y no te compromete.</p></div></li>
-      <li><span class="n">03</span><div><b>Reserva</b><p>Ves el total antes de enviar la solicitud. Hasta que termina la visita solo se retiene el importe.</p></div></li>
+      <li><span class="n">01</span><div><b>Busca</b><p>Precio, zona y opiniones, a la vista.</p></div></li>
+      <li><span class="n">02</span><div><b>Habla</b><p>Es gratis y no te compromete.</p></div></li>
+      <li><span class="n">03</span><div><b>Reserva</b><p>Ves el total antes. Se cobra al terminar.</p></div></li>
     </ol>
   </section>
   <section class="lp-sec"><a class="lp-pro" href="/profesional">
-    <span class="lp-pro-t"><b>¿Ayudas en casas?</b><span>Elige tu zona, tu horario, tus tareas y tu tarifa.</span></span><span class="lp-pro-b">Empezar ${icon('chev', 'sm')}</span></a>
-    <a class="lp-stable" href="/continuidad"><span class="ic">${icon('shield')}</span><span class="t"><b>¿Buscas a alguien de forma estable?</b><span>Habla de horario, tareas y condiciones antes de comprometerte.</span></span>${icon('chev')}</a>
+    <span class="lp-pro-t"><b>¿Ayudas en casas?</b><span>Tú pones zona, horario y precio.</span></span><span class="lp-pro-b">Empezar ${icon('chev', 'sm')}</span></a>
+    <a class="lp-stable" href="/continuidad"><span class="ic">${icon('shield')}</span><span class="t"><b>¿Buscas a alguien de forma estable?</b><span>Acordad horario, tareas y pago.</span></span>${icon('chev')}</a>
   </section>
   <footer class="lp-foot">${logo({ white: false, width: 120, title: 'Chachat' })}<p class="small muted">Encuentra u ofrece ayuda en casa. Habla, acuerda el horario y reserva en Chachat.</p>
   <nav class="info-links" aria-label="Información"><a href="/como-funciona">Cómo funciona</a><a href="/ayuda">Ayuda</a><a href="/seguridad">Seguridad</a><a href="/precios">Precios</a><a href="/zonas">Zonas</a><a href="/contacto">Contacto</a><a href="/legal">Legal</a></nav></footer>`;

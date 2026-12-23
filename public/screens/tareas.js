@@ -42,7 +42,7 @@ export function visitPlanCard(r, weekdays = ['', 'lunes', 'martes', 'miércoles'
   return `<div class="card section plan-card"><p class="bold">${icon('list', 'sm')} ${isPro ? 'Qué hacer en esta visita' : 'Lo que hay que hacer'}</p><p class="xs muted">${esc(sourceText(plan, weekdays))}</p>
     <div style="margin-top:6px">${list}</div>
     ${asks ? `<p class="xs muted" style="margin-top:6px">Preparar la comida solo si lo habéis hablado.</p>` : ''}
-    <p class="xs muted" style="margin-top:6px">${isPro ? 'Dentro del tiempo acordado. Si no da tiempo a todo, al terminar dices qué ha quedado pendiente.' : 'Dentro del tiempo acordado: no cambia el horario ni el precio.'}</p>
+    <p class="xs muted" style="margin-top:6px">Dentro del tiempo acordado.</p>
     ${editable ? `<div class="stack" style="margin-top:10px"><button type="button" class="btn secondary block" data-act="prepVisit" data-id="${v.id}">Preparar esta visita</button>${plan.source === 'visita' ? `<button type="button" class="btn ghost block" data-act="prepReset" data-id="${v.id}">Volver a lo de siempre</button>` : ''}</div>` : ''}
     ${!isPro && r.relationId && editable ? `<a class="small" style="display:inline-block;margin-top:8px" href="/relacion/${encodeURIComponent(r.relationId)}/tareas">Cambiar lo de cada día</a>` : ''}
   </div>`;
@@ -53,9 +53,9 @@ function dayForm(d, items, other) {
   const tasks = new Set(d?.tasks || []);
   const skip = new Set(d?.skip || []);
   return `<fieldset class="field"><legend class="lbl">Qué hacer</legend><div class="chips">${items.map((x) => `<label class="chip-opt"><input type="checkbox" name="tasks" value="${x.id}" ${tasks.has(x.id) ? 'checked' : ''}/> ${esc(x.name)}</label>`).join('')}</div>
-      <span class="xs muted">«Preparar la comida» solo si lo habéis hablado con ${esc(other)}.</span></fieldset>
+      <span class="xs muted">La comida, solo si lo habéis hablado.</span></fieldset>
     <label class="field"><span class="lbl">Empieza por</span><select class="input" name="first"><option value="">Como ${esc(other)} prefiera</option>${items.filter((x) => tasks.has(x.id)).map((x) => `<option value="${x.id}" ${d?.first === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
-    <details class="field plan-skip" ${skip.size ? 'open' : ''}><summary class="lbl"><span class="grow">Algo que no haga${skip.size ? ` (${skip.size})` : ' (opcional)'}</span>${icon('plus', 'sm')}</summary><div class="chips">${items.filter((x) => !tasks.has(x.id)).map((x) => `<label class="chip-opt"><input type="checkbox" name="skip" value="${x.id}" ${skip.has(x.id) ? 'checked' : ''}/> ${esc(x.name)}</label>`).join('')}</div></details>
+    <details class="field plan-skip" ${skip.size ? 'open' : ''}><summary class="lbl"><span class="grow">Algo que no haga${skip.size ? ` (${skip.size})` : ' (opcional)'}</span></summary><div class="chips">${items.filter((x) => !tasks.has(x.id)).map((x) => `<label class="chip-opt"><input type="checkbox" name="skip" value="${x.id}" ${skip.has(x.id) ? 'checked' : ''}/> ${esc(x.name)}</label>`).join('')}</div></details>
     <label class="field"><span class="lbl">Nota para ${esc(other)} (opcional)</span><textarea class="input" name="note" rows="2" maxlength="300" placeholder="Ej.: los productos están bajo el fregadero">${esc(d?.note || '')}</textarea></label>`;
 }
 function readForm(f) {
@@ -87,24 +87,23 @@ route('/relacion/:id/tareas', async ({ params, query }) => {
   const other = isClient ? P.firstName : P.clientName;
   const filled = (k) => !!T.draft[k];
   const self = `/relacion/${encodeURIComponent(params.id)}/tareas`;
-  const homeNav = P.homes.length ? `<nav class="plan-tabs section" aria-label="Vivienda">${[{ id: null, name: 'Todas las casas' }, ...P.homes].map((h) => `<a class="plan-tab ${h.id === P.homeId ? 'on' : ''}" ${h.id === P.homeId ? 'aria-current="page"' : ''} href="${self}${h.id ? `?casa=${h.id}` : ''}">${esc(h.name)}</a>`).join('')}</nav><p class="xs muted" style="margin-top:6px">${P.homeId ? 'Solo para esta casa. Lo que dejes vacío sale de «Todas las casas».' : 'Vale para todas, salvo la que tenga lo suyo.'}</p>` : '';
+  const homeNav = P.homes.length ? `<nav class="plan-tabs section" aria-label="Vivienda">${[{ id: null, name: 'Todas las casas' }, ...P.homes].map((h) => `<a class="plan-tab ${h.id === P.homeId ? 'on' : ''}" ${h.id === P.homeId ? 'aria-current="page"' : ''} href="${self}${h.id ? `?casa=${h.id}` : ''}">${esc(h.name)}</a>`).join('')}</nav><p class="xs muted" style="margin-top:6px">${P.homeId ? 'Solo para esta casa.' : 'Vale para todas.'}</p>` : '';
   if (!isClient) {
     const rows = days.filter((k) => P.days[k]).map((k) => `<div class="card flat section"><p class="bold">${esc(k === '0' ? 'Cualquier día' : label(k))}</p><div style="margin-top:4px">${planLines(P.days[k], P.items)}</div></div>`).join('');
     const body = `<div class="pad section"><h1>Qué hacer en casa de ${esc(other)}</h1>
-      <p class="muted small">Lo organiza ${esc(other)}. Se trabaja dentro del tiempo acordado: no cambia el horario ni el precio. Si algo no encaja o no da tiempo, díselo por el chat.</p>${homeNav}
-      ${rows || `<div class="card flat section"><p class="small">${esc(other)} todavía no ha indicado nada. Haz lo que reservó y, si tienes dudas, pregúntale.</p></div>`}
+      <p class="muted small">Dentro del tiempo acordado. Si no da tiempo, díselo.</p>${homeNav}
+      ${rows || `<div class="card flat section"><p class="small">${esc(other)} todavía no ha indicado nada.</p></div>`}
       ${P.upcoming.length ? `<div class="section"><h2 class="h3">Próximas visitas</h2>${P.upcoming.map((u) => `<a class="list-item" href="/visitas/${u.id}"><span class="grow"><b class="small">${esc(cap(fmtDateLong(u.date)))} · ${fmtTime(u.start)}</b><br><span class="xs muted">${u.home ? `${esc(u.home)} · ` : ''}${esc(sourceText(u.plan, P.weekdays))}${u.plan.first ? ` · empieza por ${esc(nameOf(P.items, u.plan.first).toLowerCase())}` : ''}</span></span>${icon('chev', 'sm')}</a>`).join('')}</div>` : ''}
     </div>`;
     return { title: 'Qué hacer', body, backTo: `/relacion/${encodeURIComponent(params.id)}` };
   }
   const tabs = `<div class="plan-tabs" role="tablist" aria-label="Día">${days.map((k) => `<button type="button" role="tab" aria-selected="${T.day === k}" class="plan-tab ${T.day === k ? 'on' : ''}" data-act="planDay" data-k="${k}">${esc(label(k))}${filled(k) ? ' <span class="dot-on" aria-label="con indicaciones"></span>' : ''}</button>`).join('')}</div>`;
   const body = `<div class="pad section"><h1>Lo que hay que hacer</h1>
-    <p class="muted small">Para que ${esc(other)} sepa qué toca cada día y por dónde empezar. Se trabaja dentro del tiempo acordado: no cambia el horario ni el precio.</p>
+    <p class="muted small">Dentro del tiempo acordado.</p>
     ${homeNav}<div class="section">${tabs}</div>
-    <p class="xs muted" style="margin-top:6px">${T.day === '0' ? `«Siempre» vale para cualquier día que no tenga lo suyo.` : `Solo los ${esc(label(T.day).toLowerCase())}. Si lo dejas vacío, vale lo de «Siempre».`}</p>
+    <p class="xs muted" style="margin-top:6px">${T.day === '0' ? 'Vale para todos los días.' : `Solo los ${esc(label(T.day).toLowerCase())}.`}</p>
     <form id="planForm" class="card section" data-k="${T.day}"><div data-dayform>${dayForm(T.draft[T.day], P.items, other)}</div>
       ${filled(T.day) ? `<button type="button" class="btn ghost sm" style="margin-top:8px" data-act="planClear">Vaciar este día</button>` : ''}</form>
-    <p class="xs muted section">Para una visita concreta (hoy toca la nevera, por ejemplo), entra en esa visita y pulsa «Preparar esta visita».</p>
   </div>`;
   return {
     title: 'Lo que hay que hacer', body, backTo: `/relacion/${encodeURIComponent(params.id)}`,
@@ -141,7 +140,7 @@ document.addEventListener('change', async (e) => {
 act('prepVisit', async (el) => {
   const r = await api(`/visits/${el.dataset.id}`);
   const other = r.profile.firstName;
-  const p = panel(`<h2>Preparar la visita</h2><p class="small muted">${esc(cap(fmtDateLong(r.visit.date)))} · ${fmtTime(r.visit.start)}. Solo cambia esta visita; las demás siguen con lo de siempre.</p>
+  const p = panel(`<h2>Preparar la visita</h2><p class="small muted">${esc(cap(fmtDateLong(r.visit.date)))} · ${fmtTime(r.visit.start)}. Solo cambia esta visita.</p>
     <form id="prepForm"><div data-dayform>${dayForm(r.plan, r.planItems, other)}</div>
     <button class="btn primary block" style="margin-top:14px">Guardar y avisar a ${esc(other)}</button></form>`, { label: 'Preparar la visita' });
   const f = p.el.querySelector('#prepForm');

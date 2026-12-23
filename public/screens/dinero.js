@@ -14,7 +14,7 @@ const eur = (cents) => (Number(cents || 0) / 100).toFixed(2);
 const toCents = (v) => Math.round(Number(String(v ?? '').replace(',', '.')) * 100);
 const LEVEL_COLOR = { bronce: '#b87333', plata: '#8a9099', oro: '#c9a227', diamante: '#4aa3c7' };
 const badge = (level) => `<span class="chip" style="background:${LEVEL_COLOR[level]};color:#fff;font-weight:700">${esc(LEVEL_LABEL[level] || level)}</span>`;
-const simulatedNote = (provider) => (provider === 'simulado' ? `<div class="note info" style="margin-top:8px">${icon('info')}<div class="small">Proveedor de pagos <b>simulado</b>: no se mueve dinero real ni se conecta con ningún banco. Los estados y plazos imitan los del proveedor real.</div></div>` : '');
+const simulatedNote = (provider) => (provider === 'simulado' ? `<div class="note info" style="margin-top:8px">${icon('info')}<div class="small">Pagos <b>simulados</b>: no se mueve dinero real.</div></div>` : '');
 
 // ───────── Mi saldo ─────────
 route('/profesional/saldo', async () => {
@@ -79,11 +79,11 @@ route('/profesional/cobros', async () => {
   const a = r.account;
   const body = `<div class="pad section">
     <h1>Tu cuenta de cobro</h1>
-    <p class="small muted" style="margin-top:4px">Aquí recibirás las transferencias de tus servicios. La cuenta tiene que estar a tu nombre: no se puede cobrar en cuentas de otras personas ni en efectivo.</p>
+    <p class="small muted" style="margin-top:4px">Tiene que estar a tu nombre.</p>
     ${a ? `<div class="card section"><div class="row between"><b>${esc(a.holderName)}</b><span class="chip ${a.status === 'verificada' ? 'ok' : 'warn'}">${a.status === 'verificada' ? (a.simulated ? 'Verificada (simulado)' : 'Verificada') : esc(a.status)}</span></div><p class="small">${esc(a.ibanMasked)}</p>${a.requirements.length ? `<p class="small">Pendiente: ${esc(a.requirements.join(', '))}</p>` : ''}</div>` : ''}
     <div class="card section"><p class="bold">Qué te pedirá el proveedor de pagos</p><ul class="small" style="padding-left:18px;margin:6px 0 0">${r.needs.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></div>
     ${r.provider === 'simulado' ? `<form class="card section" data-submit="savePayoutAccount"><p class="bold">${a ? 'Cambiar cuenta' : 'Añadir cuenta'} (simulado)</p>
-      <p class="xs muted">En esta versión no hay proveedor real: comprobamos el formato del IBAN y guardamos solo los 4 últimos dígitos. No escribas datos reales.</p>
+      <p class="xs muted">Es una prueba: no escribas tu IBAN real. Solo guardamos los 4 últimos dígitos.</p>
       <label class="field"><span class="lbl">Nombre y apellidos del titular</span><input class="input" name="holderName" autocomplete="name" value="${esc(a?.holderName || S.me?.name || '')}" required/></label>
       <label class="field"><span class="lbl">IBAN</span><input class="input" name="iban" autocomplete="off" placeholder="ES00 0000 0000 0000 0000 0000" required/></label>
       <label class="check"><input type="checkbox" name="ownAccount" required/> <span class="small">La cuenta está a mi nombre</span></label>
@@ -114,7 +114,7 @@ route('/profesional/calculadora', async ({ query }) => {
       <label class="field grow" style="margin-top:0"><span class="lbl">Duración</span><select class="input" name="min">${[60, 90, 120, 180, 240].map((m) => `<option value="${m}" ${m === c.durMin ? 'selected' : ''}>${durLabel(m)}</option>`).join('')}</select></label><button class="btn primary" style="align-self:flex-end">Calcular</button></form>
     <p class="small muted section">Cálculo con la tarifa vigente (v${c.tariff.version}${c.tariff.scenario === 'prueba' ? ', en pruebas y pendiente de aprobación' : ''}). Es el mismo cálculo que se usa al cobrar.</p>
     <div class="row wrap section" style="gap:8px;align-items:stretch">${col('Primer servicio con un cliente nuevo', c.firstVisit)}${col('Siguientes servicios con ese cliente', c.repeatVisit)}</div>
-    <p class="xs muted section">La comisión de captación solo se aplica una vez por cliente. Los gastos de gestión los paga el cliente y no salen de lo que recibes.</p></div>`;
+    <p class="xs muted section">La gestión la paga el hogar aparte.</p></div>`;
   return { title: 'Calculadora de ingresos', body, backTo: '/profesional/ingresos' };
 });
 act('calcGo', (f, d) => navigate(`/profesional/calculadora?tarifa=${encodeURIComponent(d.tarifa)}&min=${d.min}`, { replace: true }));

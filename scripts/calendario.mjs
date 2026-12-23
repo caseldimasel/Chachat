@@ -127,7 +127,7 @@ for (const width of [320, 390]) {
       if (shots) await page.screenshot({ path: `${shots}/rel-${width}.png`, fullPage: true });
     });
     await step(`[${width}] Aplazar una visita desde la relación abre el cambio de solo esa visita`, async () => {
-      await page.locator('[data-act=relMove]').first().click(); await w(800);
+      await page.locator('[data-act=visitManage]').first().click(); await w(300); await page.locator('.panel [data-act=relMove]').click(); await w(800);
       const t = await page.locator('.panel').innerText();
       if (!/hora|día|fecha/i.test(t)) throw new Error(t.slice(0, 200));
       await page.keyboard.press('Escape'); await w(300);

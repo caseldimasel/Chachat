@@ -39,7 +39,7 @@ Se adelanta a las fases 2 y 3 porque es el núcleo de la retención (secciones 1
 ## Fase 5 · Situaciones reales
 - «Todavía no ha llegado» (hogar), «No consigo entrar» guiado (profesional), retraso con opciones de hora de fin.
 - Terminar antes y corrección de horas olvidadas con historial y doble confirmación.
-- Pagos en efectivo, externos o parciales en visitas de Chachat, con confirmación de la otra parte y sin cobro doble (secciones 30 y 31). Esto requiere decisión comercial: ver DECISIONES-DE-PRODUCTO.md, D-07.
+- Pagos en efectivo: hecho el 23-12 (D-29). Pagos parciales con dos métodos: pendiente.
 - Vacaciones del hogar con opciones; sustitución temporal sin compartir accesos.
 
 ## Fases 2 y 3 · Pulido de experiencias

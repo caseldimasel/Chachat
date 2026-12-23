@@ -69,7 +69,7 @@ function weekHtml(r) {
     <div class="avcal-h"><button type="button" class="icon-btn" data-av="week" data-v="-1" ${A.week > mon0 ? '' : 'disabled'} aria-label="Semana anterior">${icon('back')}</button><b>${esc(weekTitle(A.week))}</b><button type="button" class="icon-btn" data-av="week" data-v="1" ${A.week < addDays(mon0, 77) ? '' : 'disabled'} aria-label="Semana siguiente" style="transform:scaleX(-1)">${icon('back')}</button></div>
     <div class="wk-axis" aria-hidden="true">${ticks.map((h) => `<span style="left:${pct(h)}">${h / 60}</span>`).join('')}</div>
     <ul class="avw-list">${rows}</ul>
-    <p class="wk-leg xs muted"><span><i class="wk-free"></i> Libre</span><span><i class="wk-busy"></i> Ocupado</span><span><i class="wk-gap"></i> No reservable</span></p><p class="xs muted" style="padding:2px 4px 0">«Ocupado» son visitas y otras casas en las que ya trabaja; no se dice dónde ni con quién.</p>
+    <p class="wk-leg xs muted"><span><i class="wk-free"></i> Libre</span><span><i class="wk-busy"></i> Ocupado</span><span><i class="wk-gap"></i> No reservable</span></p>
   </div>`;
 }
 function weekTitle(mon) {
@@ -125,8 +125,8 @@ function summaryHtml() {
   const h = `${String(hours).replace('.', ',')} ${hours === 1 ? 'hora' : 'horas'}`;
   return `<div class="av-sum"><p class="bold">${esc(A.name)} puede venir de ${fmtTime(A.start)} a ${fmtTime(A.end)}.</p>
     ${first ? `<p class="small">${h} × ${money(Math.round(first.service / hours))} · gastos de gestión ${money(first.fee + (first.feeTax || 0))}</p><p>Total: <b class="num">${money(first.total)}</b></p>` : '<p class="small muted">Calculando el precio…</p>'}
-    ${A.known ? `<p class="small" style="margin-top:10px">${icon('swap', 'sm')} ¿Queréis que venga siempre? <a href="${A.known.href}">Organizad las visitas habituales en «Con ${esc(A.name)}»</a></p>`
-      : `<p class="xs muted" style="margin-top:10px">Primero, una visita para conoceros. Si os gusta, desde Chachat organizáis las siguientes: los días, las horas y si pagáis por visita, cada semana o cada mes.</p>`}</div>`;
+    ${A.known ? `<p class="small" style="margin-top:10px">${icon('swap', 'sm')} <a href="${A.known.href}">Organizar visitas habituales</a></p>`
+      : `<p class="xs muted" style="margin-top:10px">Primero, una visita para conoceros. Si os gusta, organizáis las siguientes.</p>`}</div>`;
 }
 
 async function refreshQuote() {

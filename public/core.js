@@ -350,7 +350,7 @@ export function demoBar() {
 }
 
 export function appbar({ title = '', backTo = null, light = false, actions: acts = '', mode = true, hideBack = false } = {}) {
-  const modeLbl = S.me?.roles?.includes('pro') && mode ? `<span class="mode-pill">${S.me.activeMode === 'pro' ? 'Modo profesional' : S.me.activeMode === 'support' ? 'Soporte' : 'Modo cliente'}</span>` : '';
+  const modeLbl = S.me?.roles?.includes('pro') && mode && S.me.activeMode === 'support' ? `<span class="mode-pill">${S.me.activeMode === 'pro' ? 'Modo profesional' : S.me.activeMode === 'support' ? 'Soporte' : 'Modo cliente'}</span>` : '';
   const bk = hideBack ? '' : `<button class="icon-btn" data-act="back" data-fallback="${esc(backTo || '')}" aria-label="Volver">${icon('back')}</button>`;
   return `<header class="appbar ${light ? 'light' : ''}">${bk}<h1>${esc(title)}</h1>${acts}${modeLbl}</header>`;
 }

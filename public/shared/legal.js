@@ -62,7 +62,7 @@ export const HELP = [
     { slug: 'recibos', q: '¿Dónde están mis recibos?', a: () => ['En «Cuenta» → «Pagos y recibos». Cada visita cobrada tiene su recibo descargable.'] },
     { slug: 'cobro-profesional', q: 'Soy profesional: ¿cuándo cobro?', a: () => [
       `El importe de cada visita queda pendiente ${C().booking.payoutHoldHours} h desde que terminas, por si hay una reclamación. Después pasa a «Disponible» y puedes retirarlo a tu cuenta bancaria: transferencia estándar (${T()?.payouts?.standardLabel || 'unos días hábiles'}) o instantánea (${T()?.payouts?.instantLabel || 'en minutos'}, con un coste del ${pct(T()?.payouts?.instantPct)}).`,
-      'No hacemos pagos en efectivo ni a cuentas de otras personas.'] },
+      'Si te pagan en efectivo, confírmalo en la visita: queda anotado y no se cobra la tarjeta. Ese dinero no pasa por Chachat.'] },
   ] },
   { cat: 'Confianza y seguridad', items: [
     { slug: 'quien-entra', q: '¿Quién entra en mi casa?', a: () => [

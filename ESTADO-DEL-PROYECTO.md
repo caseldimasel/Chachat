@@ -1,6 +1,6 @@
 # Estado del proyecto
 
-> **Para retomar en otra sesión**: lee este archivo, después AUDITORIA-CHACHAT.md y PLAN-DE-TRABAJO.md. Ejecuta `npm test` (154/154) antes de tocar nada. Para dejar `docs/evidencias/` como estaba después de las pruebas: `git checkout docs/evidencias`.
+> **Para retomar en otra sesión**: lee este archivo, después AUDITORIA-CHACHAT.md y PLAN-DE-TRABAJO.md. Ejecuta `npm test` (159/159) antes de tocar nada. Para dejar `docs/evidencias/` como estaba después de las pruebas: `git checkout docs/evidencias`.
 
 - **Última actualización**: 23-12-2026
 - **Rama**: `claude/great-wright-lqehsy` (PR #1 contra `main`). GitHub Pages se despliega solo con cada envío a esta rama.
@@ -28,12 +28,13 @@
 | Ausencias de quien limpia, visitas sin cubrir y «No vamos a estar» | `tests/ausencias.test.js` y `npm run ausencias` |
 | Varias viviendas: tareas, visitas, resumen y propuestas por casa | `tests/recordatorios.test.js` y `npm run casas` |
 | Recordatorios y «Seguir cuatro semanas más» | `tests/recordatorios.test.js` y `npm run casas` |
+| Dirección exacta con «Cómo llegar», pago en efectivo confirmado por quien cobra, un solo estilo de desplegable y mucho menos texto | `tests/efectivo.test.js` y `npm run efectivo` |
 | Pausa y reanudación de series | `tests/pausa.test.js` y comprobación en el navegador |
 
 ## Resultados de la última ejecución
 Ejecutado el 23-12-2026:
-- `npm test`: 154 de 154.
-- `npm run acuerdo`: 10 de 10. `npm run ausencias`: 10 de 10. `npm run casas`: 14 de 14. `npm run tareas`: 16 de 16 (320 y 390 px).
+- `npm test`: 159 de 159.
+- `npm run acuerdo`: 10 de 10. `npm run ausencias`: 10 de 10. `npm run casas`: 14 de 14. `npm run efectivo`: 12 de 12. `npm run tareas`: 16 de 16 (320 y 390 px).
 - `npm run calendario`: 14 de 14. `npm run e2e`: 21 de 21. `npm run recorridos`: 11 de 11.
 - `npm run movil-320`: todas las pantallas caben en 320 px.
 - `npm run rutas`: 566 pantallas sin errores.

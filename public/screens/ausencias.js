@@ -38,7 +38,7 @@ function wire(form, { url, render, count, label }) {
 route('/profesional/ausencias', async () => {
   if (!S.me) { navigate('/acceso'); return { body: '' }; }
   const { list } = await api('/pro/absences');
-  const body = `<div class="pad section"><h1>Vacaciones y ausencias</h1><p class="small muted">Di qué días no puedes. Nadie podrá pedirte visitas y avisamos a las casas a las que ibas.</p>
+  const body = `<div class="pad section"><h1>Vacaciones y ausencias</h1><p class="small muted">Nadie te pedirá visitas y avisamos a tus casas.</p>
     ${list.length ? `<div class="section"><h2 class="h3">Apuntadas</h2><ul class="rel-list">${list.map((a) => `<li class="rel-v"><b>${esc(cap(span(a.from, a.until)))}</b>${a.note ? `<br><span class="small">${esc(a.note)}</span>` : ''}<br><span class="xs muted">${a.visits ? `${plural(a.visits, 'visita no se hace', 'visitas no se hacen')}` : 'Sin visitas esos días'}</span><br><button type="button" class="btn ghost sm" data-act="absenceEnd" data-id="${a.id}">${a.from <= today() ? 'Ya he vuelto' : 'Quitar'}</button></li>`).join('')}</ul></div>` : ''}
     <form class="section" id="absForm"><h2 class="h3">Añadir días</h2><div style="margin-top:10px">${dateFields.replaceAll('__T__', today())}</div>
       <label class="field"><span class="lbl">Nota para ti (opcional)</span><input class="input" name="note" maxlength="120" placeholder="Solo la ves tú"/></label>
@@ -49,8 +49,8 @@ route('/profesional/ausencias', async () => {
       const f = document.getElementById('absForm'); if (!f) return;
       wire(f, {
         url: '/pro/absences', count: (p) => p.visits.length, label: (p) => (p.visits.length ? 'Confirmar y avisar' : 'Confirmar'),
-        render: (p) => ({ ok: true, html: `<div class="card flat">${p.visits.length ? `<p class="bold">${plural(p.visits.length, 'visita no se hará', 'visitas no se harán')}</p><ul class="rel-list">${p.visits.map((x) => line(x, `Casa de ${esc(x.clientName)}`)).join('')}</ul><p class="small" style="margin-top:6px">No las cobras. Cada casa decide si espera, busca otro día contigo u otra persona. No les decimos el motivo.</p>` : '<p class="small">Esos días no tienes visitas de Chachat.</p>'}
-          ${p.outside.length ? `<hr><p class="bold">Casas de fuera</p><ul class="rel-list">${p.outside.map((x) => line(x, esc(x.name))).join('')}</ul><p class="small" style="margin-top:6px">Las quitamos de tu agenda, pero a estas casas tienes que avisarlas tú.</p>` : ''}</div>` }),
+        render: (p) => ({ ok: true, html: `<div class="card flat">${p.visits.length ? `<p class="bold">${plural(p.visits.length, 'visita no se hará', 'visitas no se harán')}</p><ul class="rel-list">${p.visits.map((x) => line(x, `Casa de ${esc(x.clientName)}`)).join('')}</ul><p class="small" style="margin-top:6px">No las cobras. No les decimos el motivo.</p>` : '<p class="small">Esos días no tienes visitas de Chachat.</p>'}
+          ${p.outside.length ? `<hr><p class="bold">Casas de fuera</p><ul class="rel-list">${p.outside.map((x) => line(x, esc(x.name))).join('')}</ul><p class="small" style="margin-top:6px">A estas casas avísalas tú.</p>` : ''}</div>` }),
       });
       f.addEventListener('done', (e) => { toast(e.detail.notified ? `Apuntado. Hemos avisado a ${plural(e.detail.notified, 'casa', 'casas')}.` : 'Apuntado en tu agenda'); rerender(); });
     },
@@ -62,7 +62,7 @@ act('absenceEnd', async (el) => { await api(`/pro/absences/${el.dataset.id}/end`
 route('/mi-hogar/fuera', async () => {
   if (!S.me) { store.sset('ch.after', '/mi-hogar/fuera'); navigate('/acceso?motivo=Entra para avisar de tus días'); return { body: '' }; }
   const { homes } = await api('/client/overview');
-  const body = `<div class="pad section"><h1>No vamos a estar</h1><p class="small muted">Pausamos tus visitas habituales de esos días y avisamos a quien viene. Después siguen solas, con el mismo horario y precio.</p>
+  const body = `<div class="pad section"><h1>No vamos a estar</h1><p class="small muted">Pausamos esas visitas y avisamos a quien viene. Después siguen igual.</p>
     <form class="section" id="awayForm">${dateFields.replaceAll('__T__', today())}
       ${homes.length > 1 ? `<label class="field"><span class="lbl">¿En qué casa?</span><select class="input" name="homeId"><option value="">En todas</option>${homes.map((h) => `<option value="${h.id}">${esc(h.alias)}</option>`).join('')}</select></label>` : ''}
       <label class="field"><span class="lbl">Mensaje (opcional)</span><input class="input" name="reason" maxlength="200" placeholder="Ej.: vacaciones"/><span class="xs muted">Lo verá quien viene a tu casa.</span></label>
@@ -92,7 +92,7 @@ act('coverPick', (el) => {
   const v = JSON.parse(el.dataset.v);
   const p = panel(`<h2>${esc(v.firstName)} no puede venir el ${esc(fmtDateLong(v.date).toLowerCase())}</h2><p class="small muted">Era de ${fmtTime(v.start)} a ${fmtTime(v.start + v.dur)}. No pagas esta visita.</p>
     <div class="stack" style="margin-top:14px"><a class="btn secondary block" data-close href="/p/${v.profileId}">Otro día con ${esc(v.firstName)}</a><button type="button" class="btn secondary block" data-act="coverOther" data-v="${esc(el.dataset.v)}">Buscar a otra persona</button><button type="button" class="btn secondary block" data-act="coverSkip" data-id="${v.id}">Dejarla sin hacer</button><button type="button" class="btn ghost block" data-close>Decidir más tarde</button></div>
-    <p class="xs muted" style="margin-top:10px">No enviamos a nadie por nuestra cuenta. Si buscas a otra persona, la eliges tú y no ve tu dirección hasta que haya una visita confirmada.</p>`, { label: 'Qué hacer con esta visita' });
+    <p class="xs muted" style="margin-top:10px">Si buscas a otra persona, la eliges tú.</p>`, { label: 'Qué hacer con esta visita' });
   current = p;
 });
 let current = null;
