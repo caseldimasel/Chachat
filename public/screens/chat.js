@@ -7,7 +7,7 @@ import { mensajeInicial, sugerencias } from '../shared/mensajes.js';
 import { expandSpec } from '../shared/schedule.js';
 import { fmtTime, fmtDayNum, fmtDateLong, fmtStamp, durLabel, durShort, addDays, weekday, mondayOf, localParts, cap, daysLabel } from '../shared/time.js';
 import { draft, specOf } from './search.js';
-import { openWeek, openMove, dayTime, weekTitle } from './semana.js';
+import { openWeek, openMove, dayTime, dayTimeShort, weekTitle } from './semana.js';
 import { openFixed } from './fijas.js';
 import { openTasks } from './tareas.js';
 import { span, chip, rangeText } from './horas.js';
@@ -171,7 +171,7 @@ function subHead(r) {
   if (!N.relationId) return '';
   const v = N.live || N.next;
   const line = N.live ? `<a class="chat-next" href="/visitas/${v.id}"><span>Ahora</span><b>Hasta las ${fmtTime(v.start + v.dur)}</b>${icon('chev', 'sm')}</a>`
-    : v ? `<a class="chat-next" href="/visitas/${v.id}"><span>Próxima visita</span><b>${esc(dayTime(v))}</b>${icon('chev', 'sm')}</a>`
+    : v ? `<a class="chat-next" href="/visitas/${v.id}"><span>Próxima<i class="w-l"> visita</i></span><b>${esc(dayTimeShort(v))}</b>${icon('chev', 'sm')}</a>`
       : s && ['enviada', 'contrapropuesta'].includes(s.status) ? `<p class="chat-next"><span>${s.pendingWith === (c.isClient ? 'client' : 'pro') ? 'Te toca responder' : `Esperando a ${esc(other(r))}`}</span></p>` : '';
   const L = (p, l) => `<a href="${rel(N.relationId)}/${p}">${l}</a>`;
   return `${line}<nav class="chat-links" aria-label="Con ${esc(other(r))}">${L('calendario', 'Calendario')}${L('tareas', 'Tareas')}${L('pagos', 'Pagos')}</nav>`;
@@ -245,7 +245,7 @@ function proposalCard(m, r, old) {
   const sum = `<div class="mc-sum"><span>${n === 1 ? '1 visita' : `${n} visitas`} · ${durShort(min)}</span><b class="num">${prev != null && prev !== total && open ? `<s class="muted">${money(prev)}</s> ` : ''}${money(total)}</b></div>${fee ? `<p class="xs muted">Incluye ${money(fee)} de gestión</p>` : c.isClient ? '' : '<p class="xs muted">Lo que recibirás</p>'}`;
   const note = v.note ? `<p class="small">«${esc(v.note)}»</p>` : '';
   const D = `data-req="${q.id}" data-conv="${c.id}"`;
-  const alt = gone.length ? `<div class="mc-gone">${gone.slice(0, 3).map((g) => `<p class="small">${icon('alert', 'sm')} <b>${esc(fmtDayNum(g.date))}:</b> ${esc(g.reason || 'ya no está libre')}${g.alt ? ` <button type="button" class="hr-chip" data-act="propAlt" ${D} data-old="${g.date}|${g.start}" data-new="${g.alt.date}|${g.alt.start}|${g.alt.dur}">${esc(g.alt.date === g.date ? `A las ${fmtTime(g.alt.start)}` : dayTime(g.alt))}</button>` : ''}</p>`).join('')}</div>` : '';
+  const alt = gone.length ? `<div class="mc-gone">${gone.slice(0, 3).map((g) => `<div><p class="small">${icon('alert', 'sm')} <b>${esc(fmtDayNum(g.date))}:</b> ${esc(g.reason || 'ya no está libre')}</p>${g.alt ? `<button type="button" class="hr-chip" data-act="propAlt" ${D} data-old="${g.date}|${g.start}" data-new="${g.alt.date}|${g.alt.start}|${g.alt.dur}">${esc(g.alt.date === g.date ? `A las ${fmtTime(g.alt.start)}` : dayTime(g.alt))}</button>` : ''}</div>`).join('')}</div>` : '';
   let foot;
   if (mineNow) foot = btns(!gone.length ? B('propYes', 'primary', n > 1 ? `Aceptar todo · ${money(total)}` : `Aceptar · ${money(total)}`, `${D} data-v="${v.v}" data-total="${total}"`) : '', B('propEdit', gone.length ? 'primary' : 'secondary', n > 1 ? 'Cambiar horas' : 'Proponer otra hora', D), n > 1 && gone.length < n ? B('propSome', 'secondary', 'Aceptar algunas', D) : '', B('rejectReq', 'ghost', 'No puedo', `data-id="${q.id}"`));
   else if (open) foot = `${ended(`Esperando a ${esc(name)}`)}${btns(B('propEdit', 'secondary', 'Cambiar horas', D), `<a class="btn ghost" href="${href}">Ver detalle</a>`)}`;

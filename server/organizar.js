@@ -222,8 +222,9 @@ export function registerOrganizar(x) {
   }
 
   // ── «Organizar mi semana»: qué casas están y cuáles faltan
-  route('GET', '/api/pro/organize', (c) => {
-    const p = needPro(c), db = c.db, today = localParts(c.now).date;
+  route('GET', '/api/pro/organize', (c) => organize(c, needPro(c)));
+  function organize(c, p) {
+    const db = c.db, today = localParts(c.now).date;
     const from = mondayOf(DATE.test(String(c.query.from || '')) ? c.query.from : addDays(today, 7));
     const week = inRange(from), out = [];
     const clients = new Set([...db.visits.filter((v) => v.profileId === p.id && !v.historical).map((v) => v.clientId), ...db.requests.filter((r) => r.profileId === p.id && OPEN_REQ.includes(r.status)).map((r) => r.clientId)]);
@@ -260,7 +261,7 @@ export function registerOrganizar(x) {
       from, today, firstName: p.firstName, homes: out, outside, gaps,
       totals: { confirmed: all.reduce((s, h) => s + h.visits.length, 0), confirmedMin: all.reduce((s, h) => s + h.minutes, 0), waiting: out.reduce((s, h) => s + h.waiting.length, 0), waitingMin: out.reduce((s, h) => s + h.waiting.reduce((x2, w) => x2 + w.dur, 0), 0), toOrganize: out.filter((h) => ['pendiente', 'faltan'].includes(h.state)).length },
     };
-  });
+  }
   // A quién ofrecer un hueco: familias con las que ya trabaja y a las que le da tiempo a llegar.
   route('GET', '/api/pro/gap', (c) => {
     const p = needPro(c), db = c.db, date = String(c.query.date || ''), start = Number(c.query.start), end = Number(c.query.end);
@@ -356,5 +357,6 @@ export function registerOrganizar(x) {
     }
     for (const [userId, list] of pending) say(userId, list.length === 1 ? `Te falta organizar la semana con ${firstName(db, list[0].clientId)}.` : `Todavía tienes ${list.length} casas pendientes de organizar.`, `/profesional/organizar?semana=${from}`, `orgp:${from}`);
   }
-  return { cards, facts, rev, payPlanOf, arrangement, cleanArrangement, reminders, freeOn };
+  const toOrganize = (c, p) => organize(c, p).homes.filter((h) => ['pendiente', 'faltan'].includes(h.state)).length;
+  return { cards, facts, rev, payPlanOf, arrangement, cleanArrangement, reminders, freeOn, toOrganize };
 }

@@ -2,7 +2,7 @@
 // «Añadir visita» (una casa en la que ya trabajas o tiempo personal).
 // Los trayectos son estimaciones por zona: no hay seguimiento de ubicación.
 import { homeFields, homeBody, fullAddress, mapsHref } from './casa.js';
-import { route, act, api, navigate, rerender, S, store, esc, icon, money, toast, panel, nowMs, statusText, confirmDlg, loc, avatar } from '../core.js';
+import { route, act, api, navigate, rerender, S, store, esc, icon, money, toast, panel, nowMs, confirmDlg, loc, avatar } from '../core.js';
 import { ZONES, zoneById, TASKS, taskById, tasksText } from '../shared/catalog.js';
 import { fmtTime, fmtDayNum, durShort, addDays, weekday, localParts, fmtDateLong, fmtDateShort, cap, DAY_INITIALS, dayNameByIdx, mondayOf, monthName } from '../shared/time.js';
 import { transportById, FREQ_LABEL, occursOn as occ } from '../shared/agenda.js';
@@ -14,75 +14,55 @@ const needLogin = () => { if (S.me) return true; store.sset('ch.after', loc().pa
 const header = (title, extra = '') => `<header class="appbar"><h1 style="margin-left:12px">${esc(title)}</h1>${extra}<a class="icon-btn" href="/avisos" aria-label="Avisos">${icon('bell')}${S.me?.unreadNotifs ? `<span class="dot">${S.me.unreadNotifs}</span>` : ''}</a></header>`;
 const hours = (min) => (min % 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min / 60} h`).replace(/^0 h /, '');
 const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
-const mapsLinks = (it) => `<a class="btn ghost sm" href="${mapsHref(it)}" target="_blank" rel="noopener" data-native="1">${icon('map', 'sm')} Cómo llegar</a>`;
 const transportLabel = (id) => transportById(id).label.toLowerCase();
 
-// Estado de una visita con icono y texto (nunca solo color).
-function stateChip(it) {
-  if (it.kind === 'bloqueo' || it.kind === 'personal') return `<span class="chip xs">${icon('lock', 'sm')} Tiempo personal</span>`;
-  if (it.state === 'hecha') return `<span class="chip ok xs">${icon('check', 'sm')} Hecha</span>`;
-  if (it.state === 'ahora') return `<span class="chip warn xs">${icon('clock', 'sm')} Ahora</span>`;
-  if (it.state === 'en_curso') return `<span class="chip warn xs">${icon('play', 'sm')} En curso</span>`;
-  if (it.kind === 'externa') return `<span class="chip xs">${icon('home', 'sm')} Fuera de Chachat</span>`;
-  return `<span class="chip xs">${icon('checkCircle', 'sm')} ${esc(statusText.visit[it.status] || 'Confirmada')}</span>`;
-}
 function travelLine(it, transport) {
   const b = it.before;
   if (!b || !transport) return '';
-  if (b.travelMin == null) return `<div class="tl-gap">${icon('clock', 'sm')} ${b.freeMin > 0 ? `${hours(b.freeMin)} entre visitas` : 'Sin tiempo entre visitas'}</div>`;
-  const travel = b.sameZone ? `Misma zona · unos ${b.travelMin} min` : `Unos ${b.travelMin} min en ${transportLabel(transport)}`;
+  if (b.travelMin == null) return `<div class="tl-gap">${icon('clock', 'sm')} ${b.freeMin > 0 ? `${hours(b.freeMin)} libres` : 'Sin tiempo entre visitas'}</div>`;
+  const travel = `Unos ${b.travelMin} min ${b.sameZone ? 'de camino' : `en ${transportLabel(transport)}`}`;
   if (b.tight) return `<div class="tl-gap warn" role="note">${icon('alert', 'sm')} ${esc(travel)}. <b>Poco margen:</b> mejor ${b.neededMin} min.</div>`;
-  return `<div class="tl-gap">${icon(transport === 'pie' ? 'walk' : transport === 'coche' ? 'car' : 'walk', 'sm')} ${esc(travel)}${b.freeMin >= 15 ? ` · te quedan ${hours(b.freeMin)} libres` : ''}</div>`;
+  return `<div class="tl-gap">${icon(transport === 'pie' ? 'walk' : transport === 'coche' ? 'car' : 'walk', 'sm')} ${esc(travel)}${b.freeMin >= 15 ? ` · ${hours(b.freeMin)} libres` : ''}</div>`;
 }
-function itemCard(it, { transport, date }) {
-  const time = `${fmtTime(it.start)}–${fmtTime(it.end)}`;
-  if (it.kind === 'bloqueo' || it.kind === 'personal') {
-    return `<div class="tl-item personal"><div class="row between"><b>${time}</b>${stateChip(it)}</div><p class="small">${esc(it.name)}</p>${it.kind === 'personal' ? `<a class="small" href="/profesional/casas/${it.id}">Ver o cambiar</a>` : `<button type="button" class="link-btn small" data-act="unblockSlot" data-id="${it.id}">Quitar bloqueo</button>`}</div>`;
-  }
-  const money_ = it.kind === 'chachat' ? `<span class="num">${money(it.proCents)}</span>` : it.priceCents != null ? `<span class="num">${money(it.priceCents)}</span> <span class="xs muted">fuera de Chachat · ${it.payment === 'pagado' ? 'pagado' : 'pago pendiente'}</span>` : '';
-  const view = it.kind === 'chachat' ? `/visitas/${it.id}` : `/profesional/casas/${it.id}?fecha=${date}`;
-  return `<div class="tl-item ${it.isNext ? 'next' : ''} ${it.state === 'hecha' ? 'done' : ''}">
-    ${it.isNext ? `<p class="xs bold tl-flag">${icon('target', 'sm')} Siguiente visita</p>` : ''}
-    <div class="row between"><b class="num">${time}</b>${stateChip(it)}</div>
-    <p class="bold" style="margin-top:2px">${esc(it.kind === 'chachat' ? `Casa de ${it.name}` : it.name)}</p>
-    <p class="small muted">${esc([it.address ? fullAddress(it) : it.zone, it.tasks?.length ? tasksText(it.tasks) : null].filter(Boolean).join(' · '))}</p>
-    ${it.firstTask && it.state !== 'hecha' ? `<p class="small" style="margin-top:2px">${icon('list', 'sm')} Empieza por: <b>${esc(it.firstTask)}</b></p>` : ''}
-    ${money_ ? `<p class="small" style="margin-top:2px">${money_}</p>` : ''}
-    ${it.state !== 'hecha' ? `<div class="row wrap" style="gap:6px;margin-top:8px">${mapsLinks(it)}${it.conversationId ? `<a class="btn ghost sm" href="/mensajes/${it.conversationId}">${icon('chat', 'sm')} Escribir</a>` : ''}<a class="btn secondary sm" href="${view}">Ver visita</a></div>` : `<a class="small" href="${view}">Ver visita</a>`}
-  </div>`;
-}
-const timeline = (items, opts) => items.map((it) => `${it.kind === 'bloqueo' || it.kind === 'personal' ? '' : travelLine(it, opts.transport)}${itemCard(it, opts)}`).join('');
-
 // ───────── Hoy ─────────
+// La visita que toca, con lo que hace falta para ir; el resto del día, igual que en la agenda.
+function nextCard(it, date, today) {
+  const on = it.state === 'en_curso', chachat = it.kind === 'chachat';
+  const view = chachat ? `/visitas/${it.id}` : `/profesional/casas/${it.id}?fecha=${date}`;
+  const todo = it.todo?.length ? it.todo.slice(0, 4).join(', ') + (it.todo.length > 4 ? ` y ${it.todo.length - 4} más` : '') : it.firstTask;
+  return `<div class="card next-c"><p class="small bold tl-flag">${on ? 'Ahora' : date === today ? 'Siguiente' : esc(cap(fmtDayNum(date)))}</p>
+    <p class="h2 num">${fmtTime(it.start)}–${fmtTime(it.end)}</p><p class="bold">${esc(chachat ? `Casa de ${it.name}` : it.name)}</p>
+    <p class="small muted">${esc([it.address ? fullAddress(it) : it.zone, chachat ? null : 'Fuera de Chachat'].filter(Boolean).join(' · '))}</p>
+    ${todo ? `<p class="small" style="margin-top:4px">${icon('list', 'sm')} ${esc(todo)}</p>` : ''}
+    <a class="btn primary block" style="margin-top:12px" href="${view}">${on ? 'Abrir visita' : 'Ver visita'}</a>
+    <div class="row" style="gap:8px;margin-top:8px"><a class="btn secondary grow" href="${mapsHref(it)}" target="_blank" rel="noopener" data-native="1">Cómo llegar</a>${it.conversationId ? `<a class="btn secondary grow" href="/mensajes/${it.conversationId}">Escribir</a>` : ''}</div></div>`;
+}
 route('/profesional/hoy', async () => {
   if (!needLogin()) return { body: '' };
   let t;
   try { t = await api('/pro/today'); } catch (e) { if (e.status === 403) { navigate('/profesional', { replace: true }); return { body: '' }; } throw e; }
   if (S.me.activeMode !== 'pro') { try { S.me = (await api('/me/mode', { method: 'POST', body: { mode: 'pro' } })).user; } catch {} }
-  const p = t.plan, tot = p.totals;
-  const h = localParts(nowMs()).min;
-  const hello = h < 13 * 60 + 30 ? 'Buenos días' : h < 20 * 60 + 30 ? 'Buenas tardes' : 'Buenas noches';
-  const left = p.items.filter((i) => i.state !== 'hecha' && (i.kind === 'chachat' || i.kind === 'externa')).length;
-  const summary = tot.visits
-    ? `<p class="h2" style="margin-top:4px">Hoy tienes ${plural(tot.visits, 'visita', 'visitas')}</p><p class="small muted">${hours(tot.minutes)} de trabajo${tot.chachatCents ? ` · <span class="num">${money(tot.chachatCents)}</span> previstos con Chachat` : ''}${tot.externalCents ? ` · <span class="num">${money(tot.externalCents)}</span> fuera de Chachat` : ''}${left && left < tot.visits ? ` · te ${left === 1 ? 'queda 1' : `quedan ${left}`}` : ''}</p>`
-    : `<p class="h2" style="margin-top:4px">Hoy no tienes visitas</p>`;
-  const alerts = [];
-  if (t.requests.length) alerts.push(`<a class="card link alert-card" href="/profesional/solicitudes">${icon('inbox')}<span class="grow"><b>${plural(t.requests.length, 'solicitud nueva', 'solicitudes nuevas')}</b></span>${icon('chev', 'sm')}</a>`);
-  for (const ch of t.changes) alerts.push(`<a class="card link alert-card" href="/profesional/solicitudes/${ch.requestId}">${icon('swap')}<span class="grow"><b>${esc(ch.clientName)} propone un cambio</b></span>${icon('chev', 'sm')}</a>`);
-  for (const x of t.cash) alerts.push(`<a class="card link alert-card" href="/visitas/${x.visitId}">${icon('euro')}<span class="grow"><b>¿Has recibido ${money(x.cents)} en efectivo?</b><br><span class="small muted">${esc(x.clientName)} · ${esc(fmtDayNum(x.date).toLowerCase())}</span></span>${icon('chev', 'sm')}</a>`);
+  const p = t.plan, tot = p.totals, n = t.next;
+  setDays([p]);
+  const at = p.items.findIndex((i) => i.isNext), now = at >= 0 ? nextCard(p.items[at], p.date, p.date) : n && !tot.visits ? nextCard(n.item, n.date, p.date) : '';
+  const rest = p.items.map((it, i) => (i === at ? '' : dayItem(it, p.date, i))).join('');
+  const alert = (href, ic, x, sub = '') => `<a class="card link alert-card" href="${href}">${icon(ic)}<span class="grow"><b>${x}</b>${sub ? `<br><span class="small muted">${sub}</span>` : ''}</span>${icon('chev', 'sm')}</a>`;
+  const alerts = [
+    ...(t.requests.length ? [alert('/profesional/solicitudes', 'inbox', plural(t.requests.length, 'solicitud nueva', 'solicitudes nuevas'))] : []),
+    ...t.changes.map((ch) => alert(`/profesional/solicitudes/${ch.requestId}`, 'swap', `${esc(ch.clientName)} propone un cambio`)),
+    ...t.cash.map((x) => alert(`/visitas/${x.visitId}`, 'euro', `¿Has recibido ${money(x.cents)} en efectivo?`, `${esc(x.clientName)} · ${esc(fmtDayNum(x.date).toLowerCase())}`)),
+    ...(t.toOrganize ? [alert('/profesional/organizar', 'agenda', `${plural(t.toOrganize, 'casa', 'casas')} por organizar`, 'La próxima semana')] : []),
+  ];
   const tm = t.tomorrow;
-  const n = t.next;
-  const nextCard = !tot.visits && n ? `<div class="tl-item next" style="margin-top:16px"><p class="xs bold tl-flag">${icon('target', 'sm')} Tu próxima visita</p><p class="bold">${esc(cap(fmtDayNum(n.date)))} · ${fmtTime(n.start)}–${fmtTime(n.start + n.dur)}</p><p class="small muted">${esc([`Casa de ${n.clientName}`, n.zone].filter(Boolean).join(' · '))} · <span class="num">${money(n.proCents)}</span></p><div class="row wrap" style="gap:6px;margin-top:8px">${n.conversationId ? `<a class="btn ghost sm" href="/mensajes/${n.conversationId}">${icon('chat', 'sm')} Escribir</a>` : ''}<a class="btn secondary sm" href="/visitas/${n.id}">Ver visita</a></div></div>` : '';
-  const empty = !tot.visits ? `${nextCard}<div class="empty" style="padding:16px 0"><p class="small muted">${tm.totals.visits ? `Mañana tienes ${plural(tm.totals.visits, 'visita', 'visitas')}${tm.first ? `: la primera a las ${fmtTime(tm.first.start)}${tm.first.zone ? ` en ${esc(tm.first.zone)}` : ''}` : ''}.` : 'Mañana tampoco.'}</p><div class="row wrap" style="gap:8px;justify-content:center;margin-top:10px"><a class="btn secondary sm" href="/profesional/agenda">Ver mi agenda</a><a class="btn ghost sm" href="/profesional/disponibilidad">Cambiar mis horarios</a></div></div>` : '';
   const body = `<div class="pad section">
     ${t.status === 'draft' ? `<div class="note warn">${icon('alert')}<div>Tu perfil está en borrador. <a href="/profesional/presentacion">Continuar mi perfil</a></div></div>` : t.status === 'paused' ? `<div class="note warn">${icon('pause')}<div>Tu perfil está pausado. <a href="/profesional/publicar">Reactivar</a></div></div>` : ''}
     <p class="small muted">${esc(cap(fmtDateLong(p.date)))}</p>
-    <p class="bold">${hello}, ${esc(t.firstName)}</p>
-    ${summary}
+    <p class="h1">${tot.visits ? `Hoy, ${plural(tot.visits, 'visita', 'visitas')}` : 'Hoy no tienes visitas'}</p>
+    ${tot.visits ? `<p class="muted">${hours(tot.minutes)}${tot.chachatCents ? ` · <span class="num">${money(tot.chachatCents)}</span>` : ''}${tot.externalCents ? ` · <span class="num">${money(tot.externalCents)}</span> fuera` : ''}</p>` : ''}
     ${alerts.length ? `<div class="stack section" style="gap:8px">${alerts.join('')}</div>` : ''}
-    ${tot.visits || p.items.length ? `<div class="timeline-day section">${timeline(p.items, { transport: t.transport, date: p.date })}</div>` : empty}
-    <p class="xs muted section">Trayectos aproximados (${esc(transportLabel(t.transport))}). <a href="/profesional/zonas">Cambiar</a></p>
-    <a class="btn secondary block section" href="/profesional/casas/nueva">${icon('plus')} Añadir visita</a>
+    ${now ? `<div class="section">${now}</div>` : ''}${rest ? `<div class="section">${now ? '<h2 class="h3">El resto del día</h2>' : ''}<div class="ag-l">${rest}</div></div>` : ''}
+    <p class="small muted section">Mañana: ${tm.totals.visits ? `${plural(tm.totals.visits, 'visita', 'visitas')}${tm.first ? `, a las ${fmtTime(tm.first.start)}` : ''}` : 'sin visitas'}.</p>
+    <a class="btn secondary block" style="margin-top:12px" href="/profesional/agenda">Ver mi semana</a>
   </div>`;
   return { title: 'Hoy', header: header('Hoy'), body, tabs: 'pro' };
 });
@@ -249,7 +229,7 @@ route('/profesional/casas/:id', async ({ params, query }) => {
       ${h.tasks?.length ? `<p class="small">Tareas: ${esc(tasksText(h.tasks))}</p>` : ''}
       ${h.contactName ? `<p class="small">Contacto: ${esc(h.contactName)}</p>` : ''}
       ${h.notesPrivate ? `<p class="small" style="margin-top:6px;white-space:pre-wrap"><b>Mis notas:</b> ${esc(h.notesPrivate)}</p>` : ''}
-      ${!personal ? `<div class="row wrap" style="gap:6px;margin-top:8px">${mapsLinks(h)}</div>` : ''}
+      ${!personal ? `<div class="row wrap" style="gap:6px;margin-top:8px"><a class="btn ghost sm" href="${mapsHref(h)}" target="_blank" rel="noopener" data-native="1">${icon('map', 'sm')} Cómo llegar</a></div>` : ''}
     </div>
     <h2 class="h3 section">Próximas fechas</h2>
     ${upcoming.map((d) => `<div class="row between list-row ${skipped(d) || paused(d) ? 'muted' : ''} ${query.fecha === d ? 'hl' : ''}"><span class="small">${esc(cap(fmtDayNum(d)))} · ${fmtTime(sch.start)}${skipped(d) ? ' · <b>no vas</b>' : paused(d) ? ' · en pausa' : ''}</span>${paused(d) ? '' : `<button type="button" class="btn ghost sm" data-act="homeSkip" data-id="${h.id}" data-d="${d}" ${skipped(d) ? 'data-undo="1"' : ''}>${skipped(d) ? 'Deshacer' : 'Este día no voy'}</button>`}</div>`).join('') || '<p class="small muted">No hay próximas fechas.</p>'}

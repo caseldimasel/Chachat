@@ -1576,7 +1576,7 @@ function relationView(c, { u, role, clientId, p, reqs, visits }) {
     conversationId: conv?.id || null,
     stage: series.length ? 'habitual' : done ? 'conocidos' : 'primera',
     done, next: upcoming[0] ? vrow(upcoming[0]) : null, nextHome: role === 'pro' && upcoming[0]?.homeId ? homeView(c.db, u, upcoming[0].homeId, c.now) : null,
-    upcoming: upcoming.slice(0, 40).map(vrow), past: past.slice(0, 20).map(vrow),
+    upcoming: upcoming.slice(0, 40).map(vrow), past: past.slice(0, 20).map(vrow), pastCount: past.length,
     hadSeries: !!habitual,
     habitual: habitual && series.length ? { requestId: habitual.id, spec: habitual.spec, payPlan: plan, payPlanText: PAY_PLANS[plan], tasks: habitual.tasks } : null,
     absences: absencesOf(c.db, p.id, localParts(c.now).date).map((a) => ({ from: a.from, until: a.until })), uncovered: role === 'client' ? uncoveredOf(c, clientId, p.id) : [],
@@ -3341,7 +3341,10 @@ route('GET', '/api/pro/today', (c) => {
   const changes = (c.db.changes || []).filter((ch) => ch.status === 'pendiente' && ch.proposedBy === 'client' && c.db.requests.find((r) => r.id === ch.requestId)?.profileId === p.id)
     .map((ch) => { const r = c.db.requests.find((x) => x.id === ch.requestId); return { id: ch.id, requestId: ch.requestId, clientName: firstName(c.db, r.clientId), items: ch.items, note: ch.note }; });
   const cash = mine.filter((v) => v.cash?.status === 'declarado').map((v) => ({ visitId: v.id, cents: v.cash.cents, clientName: firstName(c.db, v.clientId), date: v.date }));
-  return { cash, profile: publicProfile(c.db, p), status: p.status, next, upcoming: upcoming.slice(0, 5).map((v) => visitLite(c.db, v)), requests, weekMinutes: weekMin, earnings: earn.totals, openSlots, plan, tomorrow: { date: tomorrow.date, totals: tomorrow.totals, first: tomorrow.items.find((i) => i.kind === 'chachat' || i.kind === 'externa') || null }, changes, transport: p.transport || 'publico', firstName: p.firstName };
+  if (next) next.item = dayPlan(c.db, p, next.date, c.now).items.find((i) => i.id === next.id) || null;
+  // De jueves a domingo, si queda alguna casa sin organizar para la semana que viene.
+  const toOrganize = weekday(today) >= 4 ? ORG.toOrganize(c, p) : 0;
+  return { toOrganize, cash, profile: publicProfile(c.db, p), status: p.status, next, upcoming: upcoming.slice(0, 5).map((v) => visitLite(c.db, v)), requests, weekMinutes: weekMin, earnings: earn.totals, openSlots, plan, tomorrow: { date: tomorrow.date, totals: tomorrow.totals, first: tomorrow.items.find((i) => i.kind === 'chachat' || i.kind === 'externa') || null }, changes, transport: p.transport || 'publico', firstName: p.firstName };
 });
 route('GET', '/api/pro/requests', (c) => {
   const p = needPro(c);

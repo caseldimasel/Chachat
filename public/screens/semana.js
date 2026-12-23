@@ -2,7 +2,7 @@
 // El mismo panel sirve para proponer visitas, repetir la semana pasada, responder con otras horas y
 // mover o dividir una visita. Las horas y los importes los da siempre el servidor.
 import { route, act, api, navigate, rerender, S, store, esc, icon, money, toast, panel, uidLocal } from '../core.js';
-import { fmtTime, fmtDayNum, fmtDateLong, durLabel, addDays, weekday, mondayOf, monthName, cap, dayNameByIdx } from '../shared/time.js';
+import { fmtTime, fmtDayNum, fmtDateLong, fmtDateShort, durLabel, addDays, weekday, mondayOf, monthName, cap, dayNameByIdx } from '../shared/time.js';
 import { TASKS, tasksPhrase } from '../shared/catalog.js';
 import { bestRange, startIn, rangeOf, steppers, move, span, rangeText, chip } from './horas.js';
 import { openFixed, priceFields, prices } from './fijas.js';
@@ -13,6 +13,7 @@ export function weekTitle(mon) {
   return m1 === m2 ? `${d1}–${d2} ${sh(m1)}` : `${d1} ${sh(m1)} – ${d2} ${sh(m2)}`;
 }
 export const dayTime = (s) => `${fmtDayNum(s.date)}, ${span(s)}`;
+export const dayTimeShort = (s) => `${cap(dayNameByIdx(weekday(s.date))).slice(0, 3)} ${fmtDateShort(s.date)}, ${span(s)}`; // «Mié 6 ene, 09:00–12:00»
 const hoursNum = (min) => String(min / 60).replace('.', ',');
 const slotOf = ({ date, start, dur }) => ({ date, start, dur });
 const byTime = (a, b) => a.date.localeCompare(b.date) || a.start - b.start;
