@@ -5,7 +5,7 @@ import { ZONES, zoneById, TASKS, taskById, tasksPhrase, LANGUAGES } from '../sha
 import { visitBreakdown } from '../shared/money.js';
 import { TRANSPORTS } from '../shared/agenda.js';
 import { fmtTime, fmtSlot, fmtDayNum, durLabel, durShort, daysLabel, addDays, weekday, localParts, fmtDateLong, fmtDateShort, fmtStamp, cap, DAY_INITIALS, dayNameByIdx, dayShortByIdx, mondayOf, localToMs, parseTime } from '../shared/time.js';
-import { bookingDetail, changePanel, cancelPanel } from './booking.js';
+import { bookingDetail } from './booking.js';
 import { draft, saveDraft, todayStr, refMonday, proCard, personCard } from './search.js';
 
 function needLogin(motivo) {

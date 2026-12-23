@@ -10,6 +10,7 @@ import { draft, saveDraft, specOf, refMonday, todayStr, clearSearchCache, proCar
 import { visitBreakdown } from '../shared/money.js';
 import { visitPlanCard } from './tareas.js';
 import { uncoveredCards } from './ausencias.js';
+import { openMove } from './semana.js';
 
 // ───────── 13 · Acceso ─────────
 // Un solo camino para registrarse y entrar: correo o teléfono + código de un solo uso.
@@ -98,331 +99,6 @@ function requireLogin(motivo, next = loc().pathname + loc().search) {
   navigate(`/acceso?motivo=${encodeURIComponent(motivo)}`);
   return false;
 }
-
-// ───────── 14 · Mensajes ─────────
-route('/mensajes', async () => {
-  if (!S.me) return { title: 'Mensajes', header: `<header class="appbar"><h1 style="margin-left:12px">Mensajes</h1></header>`, body: `<div class="pad empty"><p class="big">Tus conversaciones aparecerán aquí</p><p class="muted">Puedes explorar sin cuenta. Para escribir te pediremos entrar.</p><a class="btn primary" style="margin-top:16px" href="/acceso?motivo=${encodeURIComponent('Entra para ver tus mensajes')}&next=/mensajes">Entrar</a></div>` };
-  const { conversations } = await api('/conversations');
-  const body = `<div class="pad">${conversations.length ? conversations.map((c) => `<a class="list-item" href="/mensajes/${c.id}">${avatar(c, 52)}<span class="grow"><span class="row between"><b>${esc(c.title)}</b><span class="xs muted">${c.last ? fmtStamp(c.last.at) : ''}</span></span><span class="small ${c.unread ? 'bold' : 'muted'}" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.last ? `${c.last.mine ? 'Tú: ' : ''}${esc(c.last.text)}` : 'Sin mensajes'}</span>${c.blocked ? '<span class="chip bad xs">Bloqueada</span>' : ''}</span>${c.unread ? `<span class="chip" style="background:var(--frambuesa);color:#fff" aria-label="${c.unread} sin leer">${c.unread}</span>` : ''}</a>`).join('') : `<div class="empty"><p class="big">Aún no has escrito a nadie</p><p class="muted">Elige a una persona y escríbele para conoceros. Es gratis y no te compromete.</p>${S.me.activeMode === 'pro' ? '' : '<a class="btn primary" style="margin-top:16px" href="/buscar">Ver quién limpia cerca de ti</a>'}</div>`}</div>`;
-  return { title: 'Mensajes', header: `<header class="appbar"><h1 style="margin-left:12px">Mensajes</h1><a class="icon-btn" href="/avisos" aria-label="Avisos${S.me.unreadNotifs ? `, ${S.me.unreadNotifs} sin leer` : ''}">${icon('bell')}${S.me.unreadNotifs ? `<span class="dot">${S.me.unreadNotifs}</span>` : ''}</a></header>`, body };
-});
-const pendingMsgs = {};
-// Hasta 3 preguntas según lo buscado. Se copian al cuadro: nunca se envían solas.
-function chatSuggestions(pro) {
-  const d = draft();
-  const set = d.tasksSet || d.svc;
-  return sugerencias({ pro, spec: specOf(d), tasks: set ? d.tasks : [], durMode: d.durMode, pets: !!d.filters?.pets, products: d.filters?.products });
-}
-function composer(key, convId, profileId, { pro = false, cta = '', suggest = true } = {}) {
-  const draftTxt = store.get(`ch.draft.${key}`) || '';
-  const sug = suggest && !draftTxt ? chatSuggestions(pro) : [];
-  return `<div class="composer">${cta}${sug.length ? `<div class="suggest" role="group" aria-label="Preguntas sugeridas (se copian al cuadro, no se envían)">${sug.map((t) => `<button type="button" class="chip line" data-act="suggest" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
-  <form class="cmp" data-submit="sendMsg" data-key="${esc(key)}" data-conv="${esc(convId || '')}" data-profile="${esc(profileId || '')}">${convId ? `<label class="cmp-att" aria-label="Adjuntar una foto">${icon('plus')}<input type="file" accept="image/jpeg,image/png" class="sr-only" data-change="sendPhoto" data-conv="${esc(convId)}"/></label>` : ''}<label class="sr-only" for="msg">Mensaje</label><textarea id="msg" name="text" rows="1" placeholder="Escribe un mensaje…" data-input="draftSave" data-key="${esc(key)}">${esc(draftTxt)}</textarea><button class="cmp-send" aria-label="Enviar">${icon('send')}</button></form></div>`;
-}
-act('sendPhoto', async (el) => {
-  const file = el.files[0]; if (!file) return;
-  try {
-    const image = await shrinkImage(file, 1000);
-    await api(`/conversations/${el.dataset.conv}/messages`, { method: 'POST', body: { image, text: '', clientMsgId: uidLocal() } });
-    rerender();
-  } catch (e) { toast(e.message || 'No hemos podido enviar la foto'); }
-});
-act('viewPhoto', (el) => { panel(`<img src="${esc(el.querySelector('img').src)}" alt="Foto del chat" style="width:100%;border-radius:14px"/><button class="btn secondary block" data-close style="margin-top:12px">Cerrar</button>`, { label: 'Foto' }); });
-act('suggest', (el) => { const t = document.getElementById('msg'); t.value = el.dataset.t; t.focus(); store.set(`ch.draft.${t.dataset.key}`, t.value); announce('Pregunta copiada. Pulsa Enviar para mandarla.'); });
-const genText = () => document.getElementById('genCard')?.dataset.t || '';
-const fillMsg = (t, { focusSend = false } = {}) => {
-  const ta = document.getElementById('msg'); if (!ta) return;
-  ta.value = t; store.set(`ch.draft.${ta.dataset.key}`, t);
-  ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px';
-  document.getElementById('genCard')?.remove();
-  document.querySelector('.composer .suggest')?.remove();
-  if (focusSend) { document.querySelector('.cmp-send')?.focus(); announce('Mensaje preparado. Pulsa Enviar para mandarlo.'); } else { ta.focus(); ta.setSelectionRange(t.length, t.length); }
-};
-act('genUse', () => fillMsg(genText(), { focusSend: true }));
-act('genEdit', () => fillMsg(genText()));
-act('genOwn', () => fillMsg(''));
-act('draftSave', (el) => { store.set(`ch.draft.${el.dataset.key}`, el.value); el.style.height = 'auto'; el.style.height = Math.min(140, el.scrollHeight) + 'px'; });
-act('sendMsg', async (f, data) => {
-  const text = (data.text || '').trim();
-  if (!text) return;
-  const key = f.dataset.key;
-  if (!S.me) {
-    store.set(`ch.draft.${key}`, text);
-    const name = document.querySelector('[data-pname]')?.dataset.pname || 'esta persona';
-    store.sset('ch.after', loc().pathname + loc().search);
-    navigate(`/acceso?motivo=${encodeURIComponent(`Entra para enviar tu mensaje a ${name}`)}`);
-    return;
-  }
-  const clientMsgId = uidLocal();
-  try {
-    if (f.dataset.conv) await api(`/conversations/${f.dataset.conv}/messages`, { method: 'POST', body: { text, clientMsgId } });
-    else {
-      const r = await api('/conversations', { method: 'POST', body: { profileId: f.dataset.profile, text, clientMsgId } });
-      store.del(`ch.draft.${key}`);
-      navigate(`/mensajes/${r.conversation.id}`, { replace: true });
-      return;
-    }
-    store.del(`ch.draft.${key}`);
-    rerender();
-  } catch (e) {
-    if (f.dataset.conv) {
-      const m = { text, clientMsgId, failed: true };
-      (pendingMsgs[f.dataset.conv] = pendingMsgs[f.dataset.conv] || []).push(m);
-      store.del(`ch.draft.${key}`);
-      // Sin conexión no se puede volver a pedir la conversación: se añade la burbuja «No enviado» a lo que ya se ve.
-      const list = document.getElementById('chatList');
-      if (list) { list.insertAdjacentHTML('beforeend', pendingHtml(f.dataset.conv, m)); const ta = f.querySelector('textarea'); if (ta) { ta.value = ''; ta.style.height = 'auto'; } window.scrollTo(0, document.body.scrollHeight); }
-      else rerender();
-    }
-    toast(e.data?.offline ? 'No se ha enviado. Lo reintentaremos cuando pulses «Reintentar».' : e.message);
-  }
-});
-const pendingHtml = (conv, m) => `<div class="bubble mine pending" style="opacity:.75" data-pending="${esc(m.clientMsgId)}">${esc(m.text)}<div class="meta">No enviado · <button class="link-btn" style="color:#fff;min-height:32px;padding:0" data-act="retryMsg" data-conv="${conv}" data-id="${m.clientMsgId}">Reintentar</button></div></div>`;
-act('retryMsg', async (el) => {
-  const conv = el.dataset.conv;
-  const m = pendingMsgs[conv]?.find((x) => x.clientMsgId === el.dataset.id);
-  if (!m || m.sending) return;
-  m.sending = true; // un segundo toque mientras se envía no lo duplica (y el servidor deduplica por clientMsgId)
-  try { await api(`/conversations/${conv}/messages`, { method: 'POST', body: { text: m.text, clientMsgId: m.clientMsgId } }); pendingMsgs[conv] = pendingMsgs[conv].filter((x) => x !== m); rerender(); }
-  catch (e) { m.sending = false; toast(e.data?.offline ? 'Sigues sin conexión. Tu mensaje está guardado: vuelve a pulsar «Reintentar» al recuperarla.' : e.message); }
-});
-route('/mensajes/nuevo', async ({ query }) => {
-  const { profile: p } = await api(`/profiles/${query.p}`);
-  if (S.me) {
-    const { conversations } = await api('/conversations');
-    const ex = conversations.find((c) => c.profileId === p.id);
-    if (ex) {
-      const t = store.get(`ch.draft.p.${p.id}`);
-      if (t) { store.set(`ch.draft.c.${ex.id}`, t); store.del(`ch.draft.p.${p.id}`); }
-      navigate(`/mensajes/${ex.id}${query.propuesta ? '?propuesta=1' : ''}`, { replace: true }); return { body: '' };
-    }
-  }
-  const recovered = store.get(`ch.draft.p.${p.id}`);
-  const st = p.stats || {};
-  const d = draft();
-  const set = d.tasksSet || d.svc;
-  const sp = specOf(d);
-  const gen = recovered ? '' : mensajeInicial({ nombre: p.firstName, spec: sp, mode: d.freq === 'once' ? { dayMode: d.once.dayMode, timeMode: d.once.timeMode } : { timeMode: d.weekly.timeMode }, tasks: set ? d.tasks : [], otras: d.otras?.on ? d.otras.text : '' });
-  const body = `<div data-pname="${esc(p.firstName)}"></div>
-    <div class="chat"><div class="meet">${portrait(p, 88)}
-      <p class="small muted">${esc(p.areas.map((a) => a.name).slice(0, 2).join(' · '))} · <b class="num" style="color:var(--tinta)">${money(p.rateCents)}</b> la hora${st.avg ? ` · ★ ${(Math.round(st.avg * 10) / 10).toFixed(1).replace('.', ',')} (${st.reviewCount})` : ''}</p>
-      <h2>¿Qué te gustaría preguntarle a ${esc(p.firstName)}?</h2>
-      <p class="muted">${recovered ? 'Tu mensaje sigue aquí. Pulsa «Enviar» cuando quieras.' : 'Cuéntale qué necesitas en casa y resuelve cualquier duda antes de reservar.'}</p></div>
-      ${gen ? `<div class="gen-card" id="genCard" data-t="${esc(gen)}"><p class="gen-k">Te proponemos este mensaje</p><p class="gen-text">${esc(gen)}</p>
-        <div class="gen-btns"><button type="button" class="btn primary sm" data-act="genUse">Usar este mensaje</button><button type="button" class="btn secondary sm" data-act="genEdit">Editar mensaje</button><button type="button" class="btn ghost sm" data-act="genOwn">Escribir el mío</button></div>
-        <p class="xs muted">Cámbialo como quieras antes de enviarlo.</p></div>` : ''}
-      <p class="xs muted center" style="margin-top:12px">No compartas tu teléfono ni tu dirección.</p></div>`;
-  const head = `<header class="appbar"><button class="icon-btn" data-act="back" data-fallback="/p/${p.id}" aria-label="Volver">${icon('back')}</button><a class="chat-head" href="/p/${p.id}">${portrait(p, 40)}<span><b>${esc(p.firstName)}</b><span class="small">Ver perfil</span></span></a><button class="icon-btn" data-act="chatMenu" aria-label="Más opciones">${icon('more')}</button></header>`;
-  return { title: p.displayName, header: head, body, tabs: false, footer: composer(`p.${p.id}`, null, p.id, { suggest: !gen }), mainClass: 'with-action' };
-});
-route('/mensajes/:id', async ({ params, query }) => {
-  const r = await api(`/conversations/${params.id}`);
-  const c = r.conversation;
-  const s = r.summary;
-  // Fila compacta con la reserva o propuesta vigente: «Viernes 25 · 10:00–13:00 · 47,25 €». Se toca para verla.
-  const pin = s ? (() => {
-    const sl = s.version.slots;
-    const h = `${fmtTime(sl[0].start)}–${fmtTime(sl[0].start + sl[0].dur)}`;
-    const when = sl.length === 1 ? `${cap(dayNameByIdx(weekday(sl[0].date)))} ${Number(sl[0].date.slice(8))}` : `${daysLabel([...new Set(sl.map((x) => weekday(x.date)))])} · ${sl.length} visitas`;
-    const href = c.isClient ? (s.status === 'aceptada' ? `/reservas/${s.id}` : `/solicitudes/${s.id}`) : `/profesional/solicitudes/${s.id}`;
-    return `<a class="pinned" href="${href}"><span class="pin-t"><b>${esc(`${when} · ${h} · ${money(c.isClient ? s.version.totalCents : s.version.proTotalCents)}`)}</b><span>${esc(statusText.request[s.status])}${c.isClient ? '' : ' · lo que recibirás'}</span></span>${icon('chev', 'sm')}</a>`;
-  })() : '';
-  const list = r.messages;
-  const near = (a, b) => a && b && a.kind !== 'system' && b.kind !== 'system' && a.kind !== 'proposal' && b.kind !== 'proposal' && a.mine === b.mine && Math.abs(b.at - a.at) < 5 * 60000;
-  const lastMine = [...list].reverse().find((m) => m.mine && m.kind !== 'system')?.id;
-  const msgs = list.map((m, i) => msgHtml(m, r, c, { cont: near(list[i - 1], m), meta: !near(m, list[i + 1]), sent: m.id === lastMine })).join('') + (pendingMsgs[c.id] || []).map((m) => pendingHtml(c.id, m)).join('');
-  const recovered = store.get(`ch.draft.c.${c.id}`);
-  const saved = query.propuesta && store.sget('ch.booking');
-  const body = `<div data-pname="${esc(c.title)}"></div>${pin}<div class="chat" id="chatList" aria-live="polite">${msgs || `<p class="sys">Pregunta lo que necesites.</p>`}${recovered ? '<p class="sys">Tu mensaje sigue en el cuadro de texto. Pulsa «Enviar» para mandarlo.</p>' : ''}
-    ${saved ? `<div class="card" style="margin-top:8px"><p class="bold">Propuesta guardada</p><p class="small">${expandSpec(saved.spec).length} ${expandSpec(saved.spec).length === 1 ? 'visita' : 'visitas'}. No se envía hasta que lo pidas.</p><button class="btn primary sm" style="margin-top:8px" data-act="sendSavedProposal" data-conv="${c.id}">Enviar como propuesta</button></div>` : ''}
-    ${c.blocked ? `<p class="sys">Conversación bloqueada${c.blockedByMe ? ' por ti. <button class="link-btn" data-act="unblock" data-conv="' + c.id + '">Desbloquear</button>' : ''}</p>` : ''}</div>`;
-  const who = c.isClient ? r.profile : { firstName: c.firstName, lastInitial: '', hue: c.hue };
-  const head = `<header class="appbar"><button class="icon-btn" data-act="back" data-fallback="/mensajes" aria-label="Volver">${icon('back')}</button>${c.isClient ? `<a class="chat-head" href="/p/${c.profileId}">${portrait(who, 40)}<span><b>${esc(who.firstName)}</b><span class="small">Ver perfil</span></span></a>` : `<span class="chat-head">${avatar(c, 44)}<span><b>${esc(c.title)}</b><span class="small">Cliente</span></span></span>`}<button class="icon-btn" data-act="chatMenu" data-conv="${c.id}" aria-label="Más opciones">${icon('more')}</button></header>`;
-  const open = s && ['enviada', 'contrapropuesta'].includes(s.status);
-  const cta = `<div class="chat-cta"><button class="btn ${open ? 'secondary' : 'primary'}" data-act="proposeVisit" data-conv="${c.id}" data-profile="${c.profileId}" data-name="${esc(who.firstName)}" data-client="${c.isClient ? 1 : ''}">${icon('calendar', 'sm')} ${open ? 'Cambiar la solicitud' : c.isClient ? `Contratar a ${esc(who.firstName)}` : 'Proponer una visita'}</button></div>`;
-  return { title: c.title, header: head, body, tabs: false, footer: c.blocked ? '' : composer(`c.${c.id}`, c.id, null, { pro: !c.isClient, cta, suggest: !r.messages.length }), mainClass: 'with-action', noFocus: true, mount: () => {
-    window.scrollTo(0, document.body.scrollHeight);
-    const n = r.messages.length;
-    const iv = setInterval(async () => {
-      if (!document.getElementById('chatList') || loc().pathname !== `/mensajes/${c.id}`) return clearInterval(iv);
-      try { const r2 = await api(`/conversations/${c.id}`); if (r2.messages.length !== n) { clearInterval(iv); const ta = document.getElementById('msg'); const val = ta?.value; await rerender(); const t2 = document.getElementById('msg'); if (t2 && val) t2.value = val; } } catch {}
-    }, 4000);
-  } };
-});
-function msgHtml(m, r, c, { cont = false, meta = true, sent = false } = {}) {
-  if (m.kind === 'system') return `<p class="sys">${esc(m.text)}</p>`;
-  if (m.kind === 'proposal') {
-    const req = r.requests[m.requestId];
-    if (!req) return '';
-    const v = req.version;
-    const prev = req.previous;
-    const canAnswer = ['enviada', 'contrapropuesta'].includes(req.status) && req.pendingWith === (c.isClient ? 'client' : 'pro');
-    const amount = c.isClient ? v.totalCents : v.proTotalCents;
-    const prevAmount = prev ? (c.isClient ? prev.totalCents : prev.proTotalCents) : null;
-    const author = m.mine ? 'Tu propuesta' : `Propuesta de ${c.isClient ? (r.profile?.firstName || c.title) : c.title}`;
-    const sl = v.slots;
-    const when = sl.length === 1 ? `${cap(fmtDateLong(sl[0].date))} · ${fmtTime(sl[0].start)}–${fmtTime(sl[0].start + sl[0].dur)}` : `${sl.length} visitas · ${daysLabel([...new Set(sl.map((x) => weekday(x.date)))])} · ${fmtTime(sl[0].start)}–${fmtTime(sl[0].start + sl[0].dur)}`;
-    let rows = '';
-    if (c.isClient) {
-      const sum = (k) => sl.reduce((a, x) => a + (x.breakdown?.[k] || 0), 0);
-      const serv = sum('service'), gest = sum('fee') + sum('feeTax'), desc = sum('discount');
-      if (serv && serv + gest - desc === v.totalCents) rows = `<div class="prop-row"><span>Servicio</span><span class="num">${money(serv)}</span></div><div class="prop-row"><span>Gestión</span><span class="num">${money(gest)}</span></div>${desc ? `<div class="prop-row"><span>Descuento</span><span class="num">−${money(desc)}</span></div>` : ''}`;
-    }
-    const total = `<div class="prop-row total"><span>${c.isClient ? 'Total' : 'Recibirás'}</span><span class="num">${prevAmount != null && prevAmount !== amount ? `<s class="muted">${money(prevAmount)}</s> ` : ''}${money(amount)}</span></div>`;
-    const reqHref = c.isClient ? `/solicitudes/${req.id}` : `/profesional/solicitudes/${req.id}`;
-    return `<div class="prop-card ${m.mine ? 'mine' : ''}"><p class="prop-k">${esc(author)}</p>
-      <p class="prop-when">${esc(when)}</p><p class="small muted">${esc(cap(tasksPhrase(req.tasks)))}</p>
-      <div class="prop-rows">${rows}${total}</div>
-      <p class="xs muted">${esc(statusText.request[req.status])}${req.version.v > 1 ? ` · versión ${req.version.v}` : ''}</p>
-      ${canAnswer ? `<div class="prop-btns"><a class="btn primary sm block" href="${reqHref}">${c.isClient ? 'Revisar y reservar' : 'Revisar y aceptar'}</a><a class="btn secondary sm block" href="${reqHref}?cambiar=1">Proponer un cambio</a><button class="btn ghost sm block" data-act="rejectReq" data-id="${req.id}">Rechazar</button></div>` : `<a class="small" href="${c.isClient && req.status === 'aceptada' ? `/reservas/${req.id}` : reqHref}">Ver detalle</a>`}
-      <p class="xs muted">Escribir «perfecto» en el chat no reserva ni cobra nada: usa los botones.</p></div>`;
-  }
-  const t = meta ? `<div class="meta">${fmtTime(localParts(m.at).min)}${sent ? ' · Enviado' : ''}</div>` : '';
-  if (m.kind === 'image') return `<div class="bubble photo ${m.mine ? 'mine' : 'theirs'} ${cont ? 'cont' : ''}"><button class="ph" data-act="viewPhoto" aria-label="Ver la foto en grande"><img src="${esc(m.image)}" alt="Foto enviada"/></button>${m.text ? esc(m.text) : ''}${t}</div>`;
-  return `<div class="bubble ${m.mine ? 'mine' : 'theirs'} ${cont ? 'cont' : ''} ${meta ? '' : 'mid'}">${esc(m.text)}${t}</div>`;
-}
-act('chatMenu', (el) => {
-  const conv = el.dataset.conv;
-  const p = panel(`<h2>Opciones</h2>
-    ${conv ? `<button class="option" data-x="proposal"><span class="ic">${icon('calendar')}</span><span><b>Crear propuesta</b><br><span class="small muted">Fecha, duración, tareas y total. La otra parte la acepta con un botón.</span></span></button>` : ''}
-    <button class="option" data-x="file"><span class="ic">${icon('file')}</span><span><b>Compartir un archivo</b><br><span class="small muted">Antes de compartir, te explicamos quién podrá verlo.</span></span></button>
-    ${conv ? `<button class="option" data-x="report"><span class="ic">${icon('flag')}</span><span><b>Denunciar</b></span></button><button class="option" data-x="block"><span class="ic">${icon('ban')}</span><span><b>Bloquear</b><br><span class="small muted">No podréis escribiros. Las reservas confirmadas se mantienen.</span></span></button>` : ''}
-    <a class="option" href="/ayuda/nueva"><span class="ic">${icon('help')}</span><span><b>Contactar con soporte</b></span></a>`, { label: 'Opciones de la conversación' });
-  p.el.querySelector('[data-x="proposal"]')?.addEventListener('click', () => { p.close(); document.querySelector('[data-act="proposeVisit"]')?.click(); });
-  p.el.querySelector('[data-x="file"]').addEventListener('click', () => { p.close(); panel(`<h2>Compartir archivos</h2><p>En el chat solo os veis vosotras dos y, si abres una incidencia, el equipo de soporte. Para proteger tu casa, en esta versión no se envían archivos por el chat.</p><p class="small muted" style="margin-top:8px">Si necesitas aportar un documento por un problema, hazlo desde Ayuda: allí solo lo verá soporte.</p><a class="btn secondary block" href="/ayuda/nueva" style="margin-top:12px">Ir a Ayuda</a><button class="btn ghost block" data-close>Cerrar</button>`, { label: 'Archivos' }); });
-  p.el.querySelector('[data-x="report"]')?.addEventListener('click', async () => { const reason = await askText('¿Qué ha ocurrido? (lo verá soporte)'); if (reason == null) return; const r = await api(`/conversations/${conv}/report`, { method: 'POST', body: { reason } }); p.close(); toast(r.message); });
-  p.el.querySelector('[data-x="block"]')?.addEventListener('click', async () => { if (!await confirmDlg('¿Bloquear esta conversación?')) return; await api(`/conversations/${conv}/block`, { method: 'POST' }); p.close(); rerender(); });
-});
-act('unblock', async (el) => { await api(`/conversations/${el.dataset.conv}/block`, { method: 'POST', body: { unblock: true } }); rerender(); });
-act('proposeVisit', (el) => proposalPanel(el.dataset.conv, el.dataset.profile, el.dataset.name, !!el.dataset.client));
-const PERIODS_W = [['4', '1 mes'], ['8', '2 meses'], ['12', '3 meses'], ['cont', 'Sin fecha final']];
-async function proposalPanel(conv, profileId, name, isClient) {
-  const d = draft();
-  const today = todayStr();
-  const tomorrow = addDays(today, 1);
-  const weekStarts = [tomorrow, ...[1, 2, 3].map((k) => addDays(mondayOf(tomorrow), k * 7))];
-  const sel = { mode: d.freq === 'weekly' ? 'weekly' : 'once', date: null, start: null, dur: Math.max((d.freq === 'weekly' ? d.weekly.dur : d.once.dur) || 120, 60), tasks: new Set(d.tasks?.length ? d.tasks : ['habitual']), month: null,
-    days: new Set(d.freq === 'weekly' ? d.weekly.days : []), wStart: d.freq === 'weekly' ? d.weekly.start : null, startDate: weekStarts[0], period: d.freq === 'weekly' ? (d.weekly.continuous ? 'cont' : String(Math.min(d.weekly.weeks, 12))) : '12' };
-  if (!PERIODS_W.some(([v]) => v === sel.period)) sel.period = '12';
-  Object.assign(sel, { priceMode: 'rate', rate: '', fixed: '', supp: '', prev: '' });
-  // Con varias viviendas se elige cuál: no se da por hecho que es la primera.
-  const homes = isClient ? (await api(`/homes?profile=${encodeURIComponent(profileId)}`)).homes : [];
-  sel.homeId = (homes.find((h) => h.covered && h.zoneId === d.zoneId) || homes.find((h) => h.covered) || homes[0])?.id;
-  // Solo se proponen tareas que esta persona ofrece; lo demás se pregunta por chat.
-  let offers = null;
-  try { offers = (await api(`/profiles/${profileId}`)).profile.offers || null; } catch {}
-  const taskList = TASKS.filter((t) => (offers ? offers.includes(t.id) : t.search));
-  const dropped = offers ? [...sel.tasks].filter((t) => !offers.includes(t)) : [];
-  dropped.forEach((t) => sel.tasks.delete(t));
-  if (!sel.tasks.size && taskList[0]) sel.tasks.add(taskList[0].id);
-  let av = null;
-  const load = async () => { try { av = await api(`/profiles/${profileId}/availability?dur=${sel.dur}&days=120`); } catch (e) { av = { days: {}, error: e.message }; } if (sel.dur < (av.minDur || 60)) sel.dur = av.minDur; };
-  await load();
-  const first = Object.keys(av.days).find((k) => av.days[k].length);
-  if (d.freq === 'once' && d.once.date && av.days[d.once.date]?.includes(d.once.start)) { sel.date = d.once.date; sel.start = d.once.start; }
-  sel.month = (sel.date || first || tomorrow).slice(0, 7);
-  // Horas de inicio que encajan en todos los días de la semana elegidos (al menos una semana).
-  const wdStarts = (wd) => { const set = new Set(); for (const [date, st] of Object.entries(av.days)) if (weekday(date) === wd && date >= sel.startDate) st.forEach((t) => set.add(t)); return set; };
-  const weeklyHours = () => { const ds = [...sel.days]; if (!ds.length) return []; let cur = [...wdStarts(ds[0])]; for (const wd of ds.slice(1)) { const o = wdStarts(wd); cur = cur.filter((t) => o.has(t)); } return cur.sort((a, b) => a - b); };
-  const weeklySpec = () => ({ type: 'weekly', startDate: sel.startDate, weeks: sel.period === 'cont' ? CONFIG.booking.renewBlockWeeks : Number(sel.period), continuous: sel.period === 'cont', days: [...sel.days].sort(), start: sel.wStart, dur: sel.dur, interval: 1 });
-  const weeklyPlan = () => {
-    if (!sel.days.size || sel.wStart == null) return null;
-    const slots = expandSpec(weeklySpec());
-    const busy = slots.filter((x) => !av.days[x.date]?.includes(x.start)).map((x) => x.date);
-    return { slots, busy, ok: slots.length - busy.length };
-  };
-  const html = () => {
-    const price1 = av.rateCents ? visitBreakdown({ rateCents: av.rateCents, durMin: sel.dur }).total : 0;
-    let body = '', ready = false, summary = '';
-    if (sel.mode === 'once') {
-      const starts = sel.date ? av.days[sel.date] || [] : [];
-      ready = sel.date && sel.start != null && sel.tasks.size;
-      body = `${calendarHtml(sel.month, sel.date, { min: today, max: addDays(today, 59), attr: (kind, v) => kind === 'nav' ? `data-k="month" data-v="${v}"` : `data-k="date" data-v="${v}"`, dayState: (date) => (av.days[date]?.length ? 'dot' : 'off') })}
-        <p class="xs muted" style="margin-top:4px">Los días con punto tienen huecos libres.</p>
-        ${sel.date ? `<label class="field"><span class="lbl">Hora de llegada</span><select class="input big" data-k2="start">${sel.start == null ? '<option value="">Elige la hora</option>' : ''}${starts.map((t) => `<option value="${t}" ${sel.start === t ? 'selected' : ''}>${fmtTime(t)} a ${fmtTime(t + sel.dur)}</option>`).join('')}</select></label>` : ''}`;
-      if (ready) summary = `<p class="bold">${esc(cap(fmtDateLong(sel.date)))} · ${fmtTime(sel.start)} a ${fmtTime(sel.start + sel.dur)}</p>${price1 ? `<p>Unos <b class="num">${money(price1)}</b> por ${durLabel(sel.dur)}</p>` : ''}`;
-    } else {
-      const hours = weeklyHours();
-      if (sel.wStart != null && !hours.includes(sel.wStart)) sel.wStart = null;
-      const plan = weeklyPlan();
-      ready = plan && plan.ok > 0 && sel.tasks.size;
-      body = `<p class="lbl bold" style="margin-top:12px">¿Qué días?</p><div class="wd" role="group" aria-label="Días de la semana">${[1, 2, 3, 4, 5, 6, 7].map((n) => { const can = wdStarts(n).size > 0; return `<button type="button" class="${sel.days.has(n) ? 'on' : ''}" aria-pressed="${sel.days.has(n)}" aria-label="${dayNameByIdx(n)}${can ? '' : ': no trabaja'}" data-k="wd" data-v="${n}" ${can ? '' : 'disabled'}>${DAY_INITIALS[n - 1]}</button>`; }).join('')}</div>
-        <p class="xs muted" style="margin-top:4px">${isClient ? `Los días apagados son los que ${esc(name)} no trabaja.` : 'Los días apagados son los que no trabajas.'}</p>
-        ${sel.days.size ? `<label class="field"><span class="lbl">Hora de llegada</span><select class="input big" data-k2="wstart">${sel.wStart == null ? `<option value="">${hours.length ? 'Elige la hora' : 'No hay una hora libre común: prueba con otros días'}</option>` : ''}${hours.map((t) => `<option value="${t}" ${sel.wStart === t ? 'selected' : ''}>${fmtTime(t)} a ${fmtTime(t + sel.dur)}</option>`).join('')}</select></label>` : ''}
-        <div class="row" style="gap:8px"><label class="field grow"><span class="lbl">Empieza</span><select class="input big" data-k2="wfrom">${weekStarts.map((m, k) => `<option value="${m}" ${sel.startDate === m ? 'selected' : ''}>${k === 0 ? 'Esta semana' : k === 1 ? 'La semana que viene' : `Semana del ${parseDate(m).d} ${esc(monthName(parseDate(m).m).slice(0, 3))}`}</option>`).join('')}</select></label>
-        <label class="field grow"><span class="lbl">Durante</span><select class="input big" data-k2="period">${PERIODS_W.map(([v, l]) => `<option value="${v}" ${sel.period === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
-      if (plan) {
-        const perWeek = price1 * sel.days.size;
-        summary = `<p class="bold">${esc(daysLabel([...sel.days].sort()))} · ${fmtTime(sel.wStart)} a ${fmtTime(sel.wStart + sel.dur)}</p>
-          <p>${sel.period === 'cont' ? `Primeras ${plan.slots.length} visitas (antes de que acaben te preguntamos si seguís)` : `${plan.slots.length} visitas`}${price1 ? ` · unos <b class="num">${money(perWeek)}</b> por semana` : ''}</p>
-          ${plan.busy.length ? `<p class="small" style="margin-top:4px">${icon('alert', 'sm')} ${isClient ? `${esc(name)} puede` : 'Puedes'} ${plan.ok} de ${plan.slots.length}. Quitamos ${plan.busy.length === 1 ? 'el' : 'los'} ${plan.busy.map((x) => `${parseDate(x).d} ${monthName(parseDate(x).m).slice(0, 3)}`).join(', ')} porque ${isClient ? 'ya está ocupada' : 'ya tienes otra visita'}.</p>` : `<p class="small badge-ok">${icon('check', 'sm')} ${isClient ? 'Puede venir' : 'Puedes ir'} todas las semanas</p>`}`;
-      }
-    }
-    return `<div class="grab" aria-hidden="true"></div><h2>${isClient ? `Contratar a ${esc(name)}` : 'Proponer visitas'}</h2>
-    <div class="seg2" role="group" aria-label="Frecuencia" style="margin-top:12px"><button type="button" class="${sel.mode === 'once' ? 'on' : ''}" aria-pressed="${sel.mode === 'once'}" data-k="mode" data-v="once">Un día</button><button type="button" class="${sel.mode === 'weekly' ? 'on' : ''}" aria-pressed="${sel.mode === 'weekly'}" data-k="mode" data-v="weekly">Cada semana</button></div>
-    <div class="stepper sm" role="group" aria-label="Horas por visita"><span class="lbl">Horas por visita</span><button type="button" class="pick" data-k="dur" data-v="-30" ${sel.dur <= (av.minDur || 60) ? 'disabled' : ''} aria-label="Menos tiempo">${icon('minus')}</button><b class="num">${durLabel(sel.dur)}</b><button type="button" class="pick" data-k="dur" data-v="30" ${sel.dur >= 480 ? 'disabled' : ''} aria-label="Más tiempo">${icon('plus')}</button></div>
-    ${homes.length > 1 ? `<label class="field"><span class="lbl">¿En qué casa?</span><select class="input big" data-k2="home">${homes.map((h) => `<option value="${h.id}" ${h.id === sel.homeId ? 'selected' : ''} ${h.covered ? '' : 'disabled'}>${esc(h.alias)} · ${h.covered ? esc(h.zone || '') : 'no trabaja en esa zona'}</option>`).join('')}</select></label>` : ''}
-    ${body}
-    <h3 class="ask-h">¿Con qué ${isClient ? 'necesitas ayuda' : 'vas a ayudar'}?</h3>${dropped.length ? `<p class="small muted">${esc(isClient ? `${name} no ofrece ${tasksPhrase(dropped)}: pregúntaselo por chat.` : `No ofreces ${tasksPhrase(dropped)}.`)}</p>` : ''}<div class="row wrap">${taskList.map((t) => `<button type="button" class="pick ${sel.tasks.has(t.id) ? 'on' : ''}" aria-pressed="${sel.tasks.has(t.id)}" data-k="task" data-v="${t.id}">${esc(t.short)}</button>`).join('')}</div>
-    ${!isClient ? `<h3 class="ask-h">Precio</h3><div class="seg2" role="group" aria-label="Tipo de precio"><button type="button" class="${sel.priceMode === 'rate' ? 'on' : ''}" aria-pressed="${sel.priceMode === 'rate'}" data-k="pmode" data-v="rate">Por horas</button><button type="button" class="${sel.priceMode === 'fixed' ? 'on' : ''}" aria-pressed="${sel.priceMode === 'fixed'}" data-k="pmode" data-v="fixed">Precio cerrado</button></div>
-      <div class="row wrap" style="gap:8px">${sel.priceMode === 'rate' ? `<label class="field" style="width:150px"><span class="lbl small">€/hora (vacío = tu tarifa${av.rateCents ? ` ${money(av.rateCents)}` : ''})</span><input class="input num" inputmode="decimal" data-k2="rate" value="${esc(sel.rate)}"/></label>` : `<label class="field" style="width:150px"><span class="lbl small">Precio cerrado por visita €</span><input class="input num" inputmode="decimal" data-k2="fixed" value="${esc(sel.fixed)}"/></label>`}<label class="field" style="width:150px"><span class="lbl small">Suplemento € (productos, etc.)</span><input class="input num" inputmode="decimal" data-k2="supp" value="${esc(sel.supp)}"/></label></div>
-      ${ready ? `<button type="button" class="btn soft sm" data-k="preview" style="margin-top:8px">Ver importes antes de enviar</button>` : ''}${sel.prev}
-      <p class="xs muted" style="margin-top:4px">La propuesta caduca en ${CONFIG.tariff?.schedule?.proposalExpiryHours || 48} h. Si la cambias, se crea una versión nueva y el cliente ve qué ha cambiado.</p>` : ''}
-    ${summary ? `<div class="card flat" style="margin-top:14px">${summary}<p class="small muted" style="margin-top:4px">${isClient ? 'Al enviarla se preautoriza el importe de la primera visita (no es un cobro). Si necesita más tiempo, te lo pide y tú decides.' : 'El cliente verá el total con gastos de gestión y tendrá que aceptarlo.'}</p></div>` : ''}
-    <button class="btn primary block" data-k="send" style="margin-top:12px" ${ready ? '' : 'disabled'}>${isClient ? `Enviar solicitud a ${esc(name)}` : 'Enviar propuesta'}</button>
-    ${isClient ? `<p class="xs muted center" style="margin-top:6px">${esc(name)} tiene que aceptarla. Te avisamos en cuanto responda.</p>` : ''}<button class="btn ghost block" data-close>Ahora no</button>`;
-  };
-  const p = panel(html(), { label: isClient ? `Contratar a ${name}` : 'Proponer visitas' });
-  const paint = (focusSel) => { const pn = p.el.querySelector('.panel'); const y = pn.scrollTop; pn.innerHTML = html(); pn.scrollTop = y; if (focusSel) p.el.querySelector(focusSel)?.focus({ preventScroll: true }); };
-  p.el.addEventListener('change', (e) => {
-    const k = e.target.dataset.k2; if (!k) return;
-    const v = e.target.value;
-    if (k === 'home') sel.homeId = v;
-    if (k === 'start' && v) sel.start = Number(v);
-    if (k === 'wstart' && v) sel.wStart = Number(v);
-    if (k === 'wfrom') sel.startDate = v;
-    if (k === 'period') sel.period = v;
-    if (['rate', 'fixed', 'supp'].includes(k)) { sel[k] = v; sel.prev = ''; }
-    paint(`[data-k2="${k}"]`);
-  });
-  p.el.addEventListener('click', async (e) => {
-    const b = e.target.closest('[data-k]'); if (!b || b.disabled) return;
-    const k = b.dataset.k;
-    if (k === 'mode') sel.mode = b.dataset.v;
-    else if (k === 'month') sel.month = b.dataset.v;
-    else if (k === 'date') { sel.date = b.dataset.v; sel.start = null; }
-    else if (k === 'wd') { const n = Number(b.dataset.v); if (sel.days.has(n)) sel.days.delete(n); else sel.days.add(n); }
-    else if (k === 'task') { if (sel.tasks.has(b.dataset.v)) sel.tasks.delete(b.dataset.v); else sel.tasks.add(b.dataset.v); }
-    else if (k === 'dur') { sel.dur = Math.min(480, Math.max(60, sel.dur + Number(b.dataset.v))); await load(); if (sel.date && !av.days[sel.date]?.includes(sel.start)) sel.start = null; }
-    else if (k === 'pmode') { sel.priceMode = b.dataset.v; sel.prev = ''; }
-    else if (k === 'send' || k === 'preview') {
-      let spec;
-      if (sel.mode === 'once') spec = { type: 'once', date: sel.date, start: sel.start, dur: sel.dur };
-      else { const plan = weeklyPlan(); spec = { ...weeklySpec(), removed: plan.busy }; }
-      const c100 = (x) => (x === '' || x == null ? undefined : Math.round(Number(String(x).replace(',', '.')) * 100));
-      const terms = isClient ? {} : { rateCents: sel.priceMode === 'rate' ? c100(sel.rate) : undefined, fixedCents: sel.priceMode === 'fixed' ? c100(sel.fixed) : undefined, supplementCents: c100(sel.supp) };
-      if (k === 'preview') {
-        try {
-          const r = await api(`/conversations/${conv}/proposals`, { method: 'POST', body: { spec, tasks: [...sel.tasks], ...terms, preview: true } });
-          const v = r.preview.version, f = r.preview.economics?.firstVisit;
-          sel.prev = `<div class="card flat" style="margin-top:8px"><p class="small">El cliente pagará <b>${money(v.slots[0].breakdown.total)}</b> por visita${v.slots.length > 1 ? ` (${v.slots.length} visitas · ${money(v.totalCents)})` : ''}.</p>${f ? `<p class="small">Tú recibirás <b>${money(f.proReceives)}</b>${f.acquisition ? ` en la primera visita (incluye captación de ${money(f.acquisition)}); en las siguientes, ${money(f.service - f.commission)}` : ''}.</p>` : ''}</div>`;
-        } catch (err) { sel.prev = `<p class="small" role="alert" style="color:var(--rojo)">${esc(err.message)}</p>`; }
-        paint('[data-k="preview"]');
-        return;
-      }
-      try { await api(`/conversations/${conv}/proposals`, { method: 'POST', body: { spec, tasks: [...sel.tasks], homeId: sel.homeId, ...terms } }); p.close(); toast(isClient ? `Has enviado tu solicitud a ${name}` : 'Propuesta enviada'); rerender(); }
-      catch (err) { toast(err.message); }
-      return;
-    }
-    paint(`[data-k="${k}"][data-v="${b.dataset.v}"]`);
-  });
-}
-act('sendSavedProposal', async (el) => {
-  const b = store.sget('ch.booking');
-  try { await api(`/conversations/${el.dataset.conv}/proposals`, { method: 'POST', body: { spec: b.spec, tasks: b.tasks, priorities: b.priorities, homeId: b.homeId === 'new' ? undefined : b.homeId } }); navigate(`/mensajes/${el.dataset.conv}`, { replace: true }); }
-  catch (e) { toast(e.message); }
-});
-act('rejectReq', async (el) => { if (!await confirmDlg('¿Rechazar esta propuesta?')) return; await api(`/requests/${el.dataset.id}/reject`, { method: 'POST', body: {} }); rerender(); });
 
 // ───────── Borrador de reserva ─────────
 const booking = () => store.sget('ch.booking');
@@ -790,7 +466,7 @@ export async function bookingDetail(id, roleHint) {
     ${pausedBlock}
     <div class="section"><h2 class="h3">${series ? 'Calendario de visitas' : 'Visita'}</h2><ul style="list-style:none;padding:0;margin:6px 0 0">${visitList}</ul>
       ${!isPro && upcoming.length && q.status === 'aceptada' ? `<div class="stack" style="margin-top:12px"><button class="btn secondary block" data-act="changeVisit" data-req="${q.id}">Cambiar esta visita</button>${series ? `<button class="btn secondary block" data-act="pauseSeries" data-req="${q.id}">${icon('pause')} Pausar visitas</button><button class="btn danger block" data-act="cancelDates" data-req="${q.id}" data-mode="end">Terminar la serie</button>` : `<button class="btn danger block" data-act="cancelDates" data-req="${q.id}" data-mode="end">Cancelar visita</button>`}</div>${series ? '<p class="xs muted" style="margin-top:6px">Marca visitas en la lista para cambiar solo esas.</p>' : ''}` : ''}
-      ${isPro && upcoming.length ? `<div class="stack" style="margin-top:12px"><button class="btn secondary block" data-act="changeVisitPro" data-req="${q.id}">Proponer cambio de horario</button>${series ? `<button class="btn secondary block" data-act="pauseSeries" data-req="${q.id}">${icon('pause')} Pausar visitas</button>` : ''}<button class="btn danger block" data-act="cancelDatesPro" data-req="${q.id}">No puedo ir a una visita</button></div>` : ''}
+      ${isPro && upcoming.length ? `<div class="stack" style="margin-top:12px"><button class="btn secondary block" data-act="changeVisit" data-req="${q.id}">Proponer cambio de horario</button>${series ? `<button class="btn secondary block" data-act="pauseSeries" data-req="${q.id}">${icon('pause')} Pausar visitas</button>` : ''}<button class="btn danger block" data-act="cancelDatesPro" data-req="${q.id}">No puedo ir a una visita</button></div>` : ''}
     </div>
     ${!isPro && r.review.eligible ? `<a class="btn primary block section" href="/visitas/${q.visits.find((v) => v.status === 'completada').id}/cierre">Valorar a ${esc(q.profile.firstName)}</a>` : ''}
     ${!isPro && r.review.done ? `<p class="small muted section">Ya has opinado.${r.review.updatable ? ` <a href="/visitas/${q.visits.filter((v) => v.status === 'completada').at(-1).id}/cierre?actualizar=1">Actualizar mi opinión</a>` : ''}</p>` : ''}
@@ -812,31 +488,15 @@ act('changeRespond', async (el) => {
   catch (e) { toast(e.message); }
   rerender();
 });
-export function changePanel(reqId, visits, role) {
-  const sel = role === 'client' ? selectedVisits() : [];
-  const opts = visits.filter((v) => v.status === 'confirmada');
-  const p = panel(`<h2>Cambiar horario</h2><p class="small muted">La cita original se mantiene hasta que la otra parte acepte y comprobemos la disponibilidad.</p>
-    <form data-c>${opts.length > 1 ? `<fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">¿Qué visitas quieres cambiar?</legend><div class="chips"><label class="chip-opt"><input type="radio" name="scope" value="una" checked/> Solo esta</label><label class="chip-opt"><input type="radio" name="scope" value="siguientes"/> Esta y las siguientes</label><label class="chip-opt"><input type="radio" name="scope" value="todas"/> Toda la serie</label></div></fieldset>` : ''}<fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">Visitas afectadas</legend>${opts.map((v) => `<label class="check" style="min-height:40px;padding:4px 0"><input type="checkbox" name="v" value="${v.id}" ${sel.includes(v.id) || (!sel.length && v === opts[0]) ? 'checked' : ''}/> ${esc(fmtSlot(v))}</label>`).join('')}</fieldset>
-    <div class="row" style="gap:8px"><label class="field grow"><span class="lbl">Nueva hora de inicio</span><input class="input" type="time" step="1800" name="start" value="${fmtTime(opts[0]?.start || 600)}" required/></label><label class="field grow"><span class="lbl">Nueva fecha (solo una visita)</span><input class="input" type="date" name="date"/></label></div>
-    <div id="chPrev" aria-live="polite" style="margin-top:12px"></div>
-    <div class="row" style="margin-top:12px"><button type="button" class="btn secondary grow" data-x="prev">Ver cómo queda</button><button class="btn primary grow">Enviar propuesta</button></div></form>`, { label: 'Cambiar horario' });
-  const f = p.el.querySelector('form');
-  // Alcance: marca las fechas a partir de la primera elegida. Las visitas ya pasadas nunca cambian.
-  f.querySelectorAll('[name=scope]').forEach((r) => r.addEventListener('change', () => {
-    const boxes = [...f.querySelectorAll('[name=v]')];
-    const first = Math.max(0, boxes.findIndex((b) => b.checked));
-    boxes.forEach((b, i) => { b.checked = r.value === 'todas' ? true : r.value === 'siguientes' ? i >= first : i === first; });
-    const d = f.querySelector('[name=date]'); if (d) { d.disabled = r.value !== 'una'; if (d.disabled) d.value = ''; }
-  }));
-  const body = (preview) => { const fd = new FormData(f); const [h, m] = fd.get('start').split(':').map(Number); return { visitIds: fd.getAll('v'), start: h * 60 + m, date: fd.get('date') || undefined, preview }; };
-  p.el.querySelector('[data-x="prev"]').onclick = async () => {
-    try { const r = await api('/changes', { method: 'POST', body: body(true) }); document.getElementById('chPrev').innerHTML = `<div class="card flat"><p class="small bold">Fechas afectadas (${r.preview.items.length})</p>${r.preview.items.map((it) => `<p class="small">${esc(fmtDayNum(it.from.date))}: ${fmtTime(it.from.start)} → <b>${fmtTime(it.to.start)}</b> ${it.ok ? '<span class="badge-ok">libre</span>' : `<span class="badge-bad">${esc(it.reasons.join('. '))}</span>`}</p>`).join('')}<p class="small num">Presupuesto: ${money(r.preview.beforeCents)} → <b>${money(r.preview.afterCents)}</b></p></div>`; }
-    catch (e) { toast(e.message); }
-  };
-  f.onsubmit = async (e) => { e.preventDefault(); try { await api('/changes', { method: 'POST', body: body(false) }); p.close(); toast('Propuesta enviada. La cita original se mantiene hasta que acepten.'); rerender(); } catch (err) { document.getElementById('chPrev').innerHTML = `<div class="note bad" role="alert">${icon('alert')}<div>${esc(err.message)}</div></div>`; } };
-}
-act('changeVisit', async (el) => { const r = await api(`/requests/${el.dataset.req}`); changePanel(el.dataset.req, r.request.visits, 'client'); });
-act('changeVisitPro', async (el) => { const r = await api(`/requests/${el.dataset.req}`); changePanel(el.dataset.req, r.request.visits, 'pro'); });
+// Con varias visitas se elige una; al proponer el cambio se pregunta si es solo esa o también las siguientes.
+act('changeVisit', async (el) => {
+  const r = (await api(`/requests/${el.dataset.req}`)).request;
+  const opts = r.visits.filter((v) => v.status === 'confirmada'), pick = opts.find((v) => selectedVisits().includes(v.id));
+  if (!opts.length) return toast('No quedan visitas por cambiar');
+  if (opts.length === 1 || pick) return openMove({ requestId: r.id, visitId: (pick || opts[0]).id });
+  const p = panel(`<h2>¿Qué visita?</h2>${opts.slice(0, 12).map((v) => `<button type="button" class="list-item wk-pick" data-v="${v.id}"><span class="grow">${esc(fmtSlot(v))}</span>${icon('chev', 'sm')}</button>`).join('')}<button type="button" class="btn ghost block" data-close>Ahora no</button>`, { label: 'Qué visita cambiar' });
+  p.el.addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { p.close(); openMove({ requestId: r.id, visitId: b.dataset.v }); } });
+});
 export async function cancelPanel(reqId, role, mode, preselect = null) {
   const r = await api(`/requests/${reqId}`);
   const opts = r.request.visits.filter((v) => v.status === 'confirmada');

@@ -100,16 +100,29 @@ export function checkSlot(db, profile, slot, opts = {}) {
     }
   }
   // Límites que la persona ha elegido: horas al día y a la semana.
+  const plan = opts.planned || [];
   const daily = profile.maxMinutesDay;
-  if (daily && workedMinutes(db, profile.id, slot.date, { excludeVisitIds }) + slot.dur > daily) reasons.push({ code: 'max_day', text: `Ese día ya llega a su máximo de ${daily / 60} h de trabajo` });
+  if (daily && workedMinutes(db, profile.id, slot.date, { excludeVisitIds }) + slot.dur + plan.filter((x) => x.date === slot.date).reduce((a, x) => a + x.dur, 0) > daily) reasons.push({ code: 'max_day', text: `Ese día ya llega a su máximo de ${daily / 60} h de trabajo` });
   const weekly = profile.maxMinutesWeek;
   if (weekly) {
     const mon = addDays(slot.date, 1 - weekday(slot.date));
-    let tot = slot.dur;
+    let tot = slot.dur + plan.filter((x) => x.date >= mon && x.date <= addDays(mon, 6)).reduce((a, x) => a + x.dur, 0);
     for (let i = 0; i < 7; i++) tot += workedMinutes(db, profile.id, addDays(mon, i), { excludeVisitIds });
     if (tot > weekly) reasons.push({ code: 'max_week', text: `Esa semana ya llega a su máximo de ${weekly / 60} h de trabajo` });
   }
   return { ok: reasons.length === 0, reasons };
+}
+
+// Comprueba varias visitas que se piden a la vez: cada una con la agenda y, además, entre ellas
+// (no se pueden pisar y suman para los límites de horas del día y de la semana).
+export function checkSlots(db, profile, slots, opts = {}) {
+  const done = [];
+  return slots.map((s) => {
+    const check = checkSlot(db, profile, s, { ...opts, planned: done });
+    if (done.some((o) => o.date === s.date && o.start < s.start + s.dur && s.start < o.start + o.dur)) check.reasons.push({ code: 'overlap', text: 'Se pisa con otra visita de la misma propuesta' });
+    done.push(s);
+    return { ...s, check: { ok: check.reasons.length === 0, reasons: check.reasons } };
+  });
 }
 
 // Busca la alternativa más cercana el mismo día que respete la duración.
