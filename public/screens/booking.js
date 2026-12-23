@@ -8,6 +8,7 @@ import { dayShort, parseDate, monthName, mondayOf, fmtTime, fmtSlot, fmtDayNum, 
 import { draft, saveDraft, specOf, refMonday, todayStr, clearSearchCache, proCard, reviewCard, calendarHtml } from './search.js';
 import { visitBreakdown } from '../shared/money.js';
 import { visitPlanCard } from './tareas.js';
+import { uncoveredCards } from './ausencias.js';
 
 // ───────── 13 · Acceso ─────────
 // Un solo camino para registrarse y entrar: correo o teléfono + código de un solo uso.
@@ -712,6 +713,7 @@ route('/reservas', async ({ query }) => {
   if (!S.me) return { title: 'Mis visitas', header: `<header class="appbar"><h1 style="margin-left:12px">Mis visitas</h1></header>`, body: `<div class="pad empty"><p class="big">Aquí encontrarás lo acordado</p><a class="btn primary" style="margin-top:16px" href="/acceso?motivo=${encodeURIComponent('Entra para ver tus reservas')}&next=/reservas">Entrar</a></div>` };
   const { bookings } = await api('/bookings');
   const conts = (await api('/continuity')).list.filter((c) => c.role === 'client');
+  const { visits: uncovered } = await api('/client/uncovered');
   const tab = query.tab || (bookings.some((b) => b.tab === 'pendientes') && !bookings.some((b) => b.tab === 'proximas') ? 'pendientes' : 'proximas');
   const list = bookings.filter((b) => b.tab === tab);
   const word = (b) => {
@@ -736,7 +738,7 @@ route('/reservas', async ({ query }) => {
       <div class="row wrap" style="margin-top:8px"><a class="btn soft sm" href="/mensajes/${b.conversationId}">Escribir</a><a class="btn soft sm" href="${href}">Consultar</a>${b.tab === 'historial' ? `<button class="btn soft sm" data-act="repeatBooking" data-id="${b.profile.id}" data-dur="${v.dur}" data-tasks="${b.tasks.join(',')}">Repetir</button>` : ''}${b.receipts.length ? `<a class="btn soft sm" href="/cuenta/pagos/${b.receipts[b.receipts.length - 1]}">Recibo</a>` : ''}</div></article>`;
   }).join('');
   const body = `<div class="pad" style="padding-top:12px"><div class="seg" role="tablist" aria-label="Reservas">${[['proximas', 'Próximas'], ['pendientes', 'Pendientes'], ['historial', 'Historial']].map(([k, l]) => `<a role="tab" href="/reservas?tab=${k}" aria-selected="${tab === k}" ${tab === k ? 'aria-current="page"' : ''}>${l} (${bookings.filter((b) => b.tab === k).length})</a>`).join('')}</div>
-    ${hero}${cards || `<div class="empty"><p class="big">${tab === 'proximas' ? 'No tienes visitas próximas' : tab === 'pendientes' ? 'Nada pendiente' : 'Sin historial todavía'}</p><a class="btn secondary" href="/buscar" style="margin-top:12px">Buscar profesionales</a></div>`}
+    ${tab === 'historial' ? '' : uncoveredCards(uncovered)}${hero}${cards || `<div class="empty"><p class="big">${tab === 'proximas' ? 'No tienes visitas próximas' : tab === 'pendientes' ? 'Nada pendiente' : 'Sin historial todavía'}</p><a class="btn secondary" href="/buscar" style="margin-top:12px">Buscar profesionales</a></div>`}
     ${conts.length ? `<div class="section"><h2 class="h3">Relaciones estables</h2>${conts.map((c) => `<a class="card link row" style="margin-top:8px" href="/continuidad/${c.id}">${avatar(c.profile, 40)}<span class="grow"><b>${esc(c.profile.displayName)}</b><br><span class="small muted">v${c.current} · ${c.status === 'pendiente_formalizacion' ? 'Pendiente de formalización' : 'En revisión'}</span></span>${icon('chev')}</a>`).join('')}</div>` : ''}</div>`;
   return { title: 'Mis visitas', header: `<header class="appbar"><h1 style="margin-left:12px">Mis visitas</h1><a class="icon-btn" href="/avisos" aria-label="Avisos">${icon('bell')}${S.me.unreadNotifs ? `<span class="dot">${S.me.unreadNotifs}</span>` : ''}</a></header>`, body };
 });

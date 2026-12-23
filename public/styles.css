@@ -978,3 +978,5 @@ li.wk-row { cursor: default; align-items: center; }
 /* Lo acordado e historial */
 .hist-a { display: block; color: inherit; text-decoration: none; min-height: 44px; }
 .rel-link { display: inline-flex; align-items: center; min-height: 44px; }
+.unc { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--linea); font: inherit; text-align: left; cursor: pointer; }
+.unc .small.bold:last-of-type { color: var(--marca); }

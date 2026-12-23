@@ -15,8 +15,9 @@ export function seriesLines(s) {
 export function seriesCard(s, role, { link = true } = {}) {
   const detail = role === 'client' ? `/reservas/${s.requestId}` : `/profesional/solicitudes/${s.requestId}`;
   return `<div class="card flat" style="margin-top:8px">${s.homeName ? `<p class="xs muted bold">${icon('home', 'sm')} ${esc(s.homeName)}</p>` : ''}${seriesLines(s).map((l) => `<p class="bold">${esc(l)}</p>`).join('')}
-    ${s.otherPrices ? `<p class="small muted">Alguna fecha tiene otro importe${role === 'client' ? ', como la primera visita' : ''}. Lo ves en cada una.</p>` : ''}${s.interval === 2 ? '<p class="small">Cada dos semanas</p>' : ''}
+    ${s.interval === 2 ? '<p class="small">Cada dos semanas</p>' : ''}
     <p class="small">Pago: <b>${esc(s.payPlanText)}</b> · <span class="num">${money(s.visitCents)}</span> ${role === 'client' ? 'cada visita' : 'recibes por visita'}</p>
+    ${s.otherPrices ? `<p class="small muted">Alguna fecha tiene otro importe${role === 'client' ? ', como la primera visita' : ''}. Lo ves en cada una.</p>` : ''}
     <p class="small muted">${s.left === 1 ? 'Queda 1 visita' : `Quedan ${s.left} visitas`}, la última el ${esc(fmtDateLong(s.lastDate))}${s.paused ? ` · ${s.paused} en pausa` : ''}</p>
     ${s.otherDates ? `<p class="small muted">${s.otherDates === 1 ? 'Una fecha tiene' : `${s.otherDates} fechas tienen`} otro horario.</p>` : ''}
     ${link ? `<a class="small rel-link" href="${detail}">Ver las fechas, pausar o terminar</a>` : ''}</div>`;

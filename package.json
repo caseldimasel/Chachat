@@ -17,7 +17,8 @@
     "rutas": "node scripts/build-web.mjs && node scripts/rutas-pages.mjs",
     "calendario": "node scripts/calendario.mjs",
     "tareas": "node scripts/tareas.mjs",
-    "acuerdo": "node scripts/acuerdo.mjs"
+    "acuerdo": "node scripts/acuerdo.mjs",
+    "ausencias": "node scripts/ausencias.mjs"
   },
   "engines": {
     "node": ">=20"

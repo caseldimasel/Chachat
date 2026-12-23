@@ -149,7 +149,7 @@ route('/profesional/agenda', async ({ query }) => {
   const body = `<div class="pad" style="padding-top:12px"><div class="row between wrap" style="gap:8px"><div class="seg" role="group" aria-label="Vista">${VIEWS.map(([k, l]) => `<a href="?vista=${k}&dia=${sel}" ${view === k ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</div>${hoyBtn}</div>${nav}${content}
     <a class="btn secondary block section" href="/profesional/casas/nueva">${icon('plus')} Añadir visita</a>
     <a class="list-item" style="margin-top:8px" href="/profesional/solicitudes">${icon('inbox')}<span class="grow">Solicitudes${S.me?.proPending ? ` · <b>${S.me.proPending} por responder</b>` : ''}</span>${icon('chev', 'sm')}</a>
-    <a class="list-item" style="margin-top:8px" href="/profesional/casas">${icon('home')}<span class="grow">Mis casas</span>${icon('chev', 'sm')}</a><a class="list-item" href="/profesional/disponibilidad">${icon('clock')}<span class="grow">Cambiar mis horarios</span>${icon('chev', 'sm')}</a></div>`;
+    <a class="list-item" style="margin-top:8px" href="/profesional/casas">${icon('home')}<span class="grow">Mis casas</span>${icon('chev', 'sm')}</a><a class="list-item" href="/profesional/ausencias">${icon('calendar')}<span class="grow">Vacaciones y ausencias</span>${icon('chev', 'sm')}</a><a class="list-item" href="/profesional/disponibilidad">${icon('clock')}<span class="grow">Cambiar mis horarios</span>${icon('chev', 'sm')}</a></div>`;
   return { title: 'Agenda', header: header('Agenda'), body, tabs: 'pro' };
 });
 act('freeSlot', (el) => {
@@ -345,7 +345,7 @@ route('/mi-hogar', async ({ query }) => {
     ${o.regular.map(person).join('') || '<p class="small muted" style="margin-top:6px">Cuando reserves una visita, verás aquí a esa persona: vuestras visitas, el chat y, si os gusta, las visitas habituales.</p>'}
     <h2 class="h3 section">${o.homes.length > 1 ? 'Tus viviendas' : 'Tu vivienda'}</h2>
     ${o.homes.map(homeCard).join('') || '<p class="small muted" style="margin-top:6px">Aún no has guardado ninguna vivienda. La añadirás al pedir tu primera visita.</p>'}
-    <div class="section"><a class="list-item" href="/resumen?como=hogar">${icon('calendar')}<span class="grow">Resumen del mes</span>${icon('chev', 'sm')}</a><a class="list-item" href="/cuenta/pagos">${icon('euroCircle')}<span class="grow">Pagos y recibos</span>${icon('chev', 'sm')}</a><a class="list-item" href="/guardados">${icon('heart')}<span class="grow">Perfiles guardados</span>${icon('chev', 'sm')}</a></div>
+    <div class="section"><a class="list-item" href="/mi-hogar/fuera">${icon('calendar')}<span class="grow">No vamos a estar unos días</span>${icon('chev', 'sm')}</a><a class="list-item" href="/resumen?como=hogar">${icon('list')}<span class="grow">Resumen del mes</span>${icon('chev', 'sm')}</a><a class="list-item" href="/cuenta/pagos">${icon('euroCircle')}<span class="grow">Pagos y recibos</span>${icon('chev', 'sm')}</a><a class="list-item" href="/guardados">${icon('heart')}<span class="grow">Perfiles guardados</span>${icon('chev', 'sm')}</a></div>
   </div>`;
   return { title: 'Mi hogar', header: header('Mi hogar'), body, tabs: 'client' };
 });
