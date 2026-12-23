@@ -54,3 +54,9 @@ Todas las pruebas de esta lista **se han ejecutado de verdad** contra el servido
 - `npm run tareas` (pasos 141–146, a 320 y 390 px): de «Con Sara» al plan; elegir tareas, «Empieza por» se rehace, cambiar de día no pierde lo escrito, un solo botón principal; guardar y volver; tarjeta en la visita y «Preparar esta visita»; Sara marca casillas y se mantienen al recargar; cierre con lo marcado hecho y el resto pendiente.
 - `tests/resumen.test.js`: una visita pagada, una pendiente de confirmar y una programada en dos viviendas; el hogar ve totales con gestión y la profesional lo que recibe; separa por vivienda; la tarjeta de «Mi hogar» coincide con el resumen; 403 para un hogar que pide el de profesional, 400 con un mes no válido, 401 sin sesión.
 - `npm run tareas` pasos 147 (resumen desde Mi hogar) y 148 (guía de alta: avisos, enlace oficial, sin casillas de «hecho»), a 320 y 390 px: 16/16.
+
+## 23-12-2026 · Acuerdos, ausencias, varias viviendas y recordatorios
+- `tests/acuerdo.test.js` (6) y `npm run acuerdo` (pasos 149–153).
+- `tests/ausencias.test.js` (5) y `npm run ausencias` (154–158): sin cobro, motivo privado, un aviso por casa, el hogar decide, no se crea ninguna reserva sola, volver antes recupera el horario, pausa del hogar por fechas y casas.
+- `tests/recordatorios.test.js` (6) y `npm run casas` (159–165): tareas por casa, casa ajena (404) o fuera de zona (409), recordatorios una sola vez, continuidad con una fecha que no puede y aceptación obligatoria.
+- Fallos encontrados y corregidos: las propuestas del chat iban siempre a la primera casa guardada; «Sin fecha final» prometía preguntar y no lo hacía; «No puedo ir» prometía alternativas que no existían.

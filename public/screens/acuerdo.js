@@ -12,7 +12,7 @@ export function seriesLines(s) {
   for (const l of s.lines) { const k = `${l.start}|${l.dur}`; (by.get(k) || by.set(k, []).get(k)).push(l.weekday); }
   return [...by].map(([k, days]) => { const [a, d] = k.split('|').map(Number); return `${cap(daysLabel(days))} · ${fmtTime(a)}–${fmtTime(a + d)}`; });
 }
-export function seriesCard(s, role, { link = true } = {}) {
+export function seriesCard(s, role, rel, { link = true } = {}) {
   const detail = role === 'client' ? `/reservas/${s.requestId}` : `/profesional/solicitudes/${s.requestId}`;
   return `<div class="card flat" style="margin-top:8px">${s.homeName ? `<p class="xs muted bold">${icon('home', 'sm')} ${esc(s.homeName)}</p>` : ''}${seriesLines(s).map((l) => `<p class="bold">${esc(l)}</p>`).join('')}
     ${s.interval === 2 ? '<p class="small">Cada dos semanas</p>' : ''}
@@ -20,8 +20,24 @@ export function seriesCard(s, role, { link = true } = {}) {
     ${s.otherPrices ? `<p class="small muted">Alguna fecha tiene otro importe${role === 'client' ? ', como la primera visita' : ''}. Lo ves en cada una.</p>` : ''}
     <p class="small muted">${s.left === 1 ? 'Queda 1 visita' : `Quedan ${s.left} visitas`}, la última el ${esc(fmtDateLong(s.lastDate))}${s.paused ? ` · ${s.paused} en pausa` : ''}</p>
     ${s.otherDates ? `<p class="small muted">${s.otherDates === 1 ? 'Una fecha tiene' : `${s.otherDates} fechas tienen`} otro horario.</p>` : ''}
+    ${s.renewable ? (role === 'client' ? `<button type="button" class="btn primary block" style="margin-top:10px" data-act="relRenew" data-rel="${esc(rel)}" data-req="${s.requestId}">Seguir cuatro semanas más</button>` : '<p class="small">Se acaban pronto. Si el hogar quiere seguir, te llegará para que lo aceptes.</p>') : ''}
     ${link ? `<a class="small rel-link" href="${detail}">Ver las fechas, pausar o terminar</a>` : ''}</div>`;
 }
+act('relRenew', async (el) => {
+  const url = `/relations/${enc(el.dataset.rel)}/renew`, requestId = el.dataset.req;
+  const { preview: P } = await api(url, { method: 'POST', body: { requestId, preview: true } });
+  const p = panel(`<h2>Seguir cuatro semanas más</h2>${seriesLines(P).map((l) => `<p class="bold">${esc(l)}</p>`).join('')}
+    <p class="small">${P.dates.length} visitas, del ${esc(fmtDateLong(P.dates[0].date).toLowerCase())} al ${esc(fmtDateLong(P.dates.at(-1).date).toLowerCase())}.</p>
+    ${P.busy.length ? `<div class="note section">${icon('info')}<div><b>${P.busy.length === 1 ? 'Una fecha no puede' : `${P.busy.length} fechas no puede`}</b>${P.busy.map((x) => `<p class="small">${esc(cap(fmtDateLong(x.date)))}. ${esc(x.reason)}</p>`).join('')}<p class="small">No se incluye${P.busy.length === 1 ? '' : 'n'}.</p></div></div>` : ''}
+    <p class="section"><span class="num bold">${money(P.visitCents)}</span> cada visita · pago: ${esc(P.payPlanText.toLowerCase())}</p>${P.visitCents !== P.beforeCents ? `<p class="small"><b>El precio cambia:</b> hasta ahora eran ${money(P.beforeCents)}.</p>` : '<p class="small muted">El mismo precio que ahora.</p>'}
+    <p class="small muted">Tiene que aceptarlo. Hasta entonces no hay nada reservado.</p><div data-err></div>
+    <div class="stack" style="margin-top:12px"><button type="button" class="btn primary block" data-x="ok">Enviar</button><button type="button" class="btn ghost block" data-close>Ahora no</button></div>`, { label: 'Seguir con las visitas' });
+  p.el.querySelector('[data-x="ok"]').onclick = async (e) => {
+    e.target.disabled = true;
+    try { const r = await api(url, { method: 'POST', body: { requestId, expectedTotal: P.totalCents } }); p.close(); if (r.paymentFailed || r.needsAction) { navigate(`/solicitudes/${r.request.id}`); return; } toast('Enviado. Te avisamos cuando responda.'); rerender(); }
+    catch (err) { e.target.disabled = false; p.el.querySelector('[data-err]').innerHTML = `<div class="note bad" role="alert">${icon('alert')}<div>${esc(err.message)}</div></div>`; }
+  };
+});
 const stamp = (ms) => fmtDateShort(localParts(ms).date);
 
 route('/relacion/:id/acuerdo', async ({ params }) => {
@@ -37,7 +53,7 @@ route('/relacion/:id/acuerdo', async ({ params }) => {
   const H = A.history;
   const body = `<div class="pad section"><h1>Lo que habéis acordado</h1><p class="small muted">${esc(other)} ve lo mismo que tú.</p>
     ${ask}
-    <div class="section"><h2 class="h3">Visitas habituales</h2>${A.series.length ? A.series.map((s) => seriesCard(s, A.role)).join('') : '<p class="small muted" style="margin-top:6px">Ahora no tenéis visitas habituales.</p>'}
+    <div class="section"><h2 class="h3">Visitas habituales</h2>${A.series.length ? A.series.map((s) => seriesCard(s, A.role, A.id)).join('') : '<p class="small muted" style="margin-top:6px">Ahora no tenéis visitas habituales.</p>'}
       ${A.series.length ? `<p class="small" style="margin-top:8px">Tareas: ${esc([...new Set(A.series.map((s) => tasksText(s.tasks)))].join(' · '))}. <a href="/relacion/${enc(A.id)}/tareas">Qué hacer cada día</a></p>` : ''}</div>
     <div class="section"><h2 class="h3">Otros acuerdos</h2>${terms ? `<ul class="rel-list">${terms}</ul>` : '<p class="small muted" style="margin-top:6px">Todavía no hay ninguno. Por ejemplo: qué pasa en agosto, quién compra los productos o cómo se devuelven las llaves.</p>'}
       <button type="button" class="btn secondary block" style="margin-top:10px" data-act="termEdit" data-id="${esc(A.id)}">Proponer un acuerdo</button>

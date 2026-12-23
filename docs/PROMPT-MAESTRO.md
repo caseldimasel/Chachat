@@ -73,7 +73,7 @@ Nombre y marca: **Ch@chat**. La @ es la «a» de muchacha, la del chat y la de t
 
 ## 7. Mapa de huecos (se actualiza cada sesión)
 
-Fecha: 22-12-2026.
+Fecha: 23-12-2026. Bloques 1–6 hechos.
 
 | Paso del recorrido | Estado | Qué falta |
 |---|---|---|
@@ -82,13 +82,14 @@ Fecha: 22-12-2026.
 | Chat con bloqueo de contacto | Hecho | — |
 | Primera visita con desplegables y preautorización | Hecho (simulado) | — |
 | Visita: de camino, empezar, terminar y confirmar | Hecho, con el plan del día y casillas | — |
-| Espacio de la relación, visitas habituales, aplazar y cancelar | Hecho | Historial de lo acordado (bloque 4) |
+| Espacio de la relación, visitas habituales, aplazar y cancelar | Hecho, con historial de lo acordado y horas del mes (23-12) | — |
 | Pago por visita, semanal y mensual | Hecho (simulado) | Con dinero real: B-02 y B-13 |
 | Recibos | Hecho, sin valor fiscal | Facturas reales: decisión fiscal |
-| Qué hacer cada día | Hecho (22-12) | Aviso a quien limpia en «Hoy» con lo primero que toca |
-| Resumen del mes | Hecho (22-12) | Exportar en PDF o CSV |
-| Varias viviendas | Resumen por vivienda hecho | Filtrar visitas y agenda por vivienda; elegir vivienda en la relación |
+| Qué hacer cada día | Hecho, también en «Hoy» | — |
+| Resumen del mes | Hecho, con PDF y CSV | — |
+| Varias viviendas | Hecho (23-12): tareas, visitas, resumen y propuestas por casa | Avisar de entradas y salidas de huéspedes; varias personas en una casa |
 | Alta en la Seguridad Social | Guía hecha (22-12), solo preparación | Revisión jurídica del texto; calculadora de cotización con fuente oficial |
 | Agenda de quien limpia con casas de fuera | Hecho | — |
 | Ingresos y retiradas | Hecho (simulado) | — |
-| Vacaciones y sustituciones | Parcial (pausa de series) | Bloque 5 |
+| Vacaciones y sustituciones | Hecho (23-12) | — |
+| Recordatorios y continuidad | Hecho en la app (23-12) | Envío real por correo, SMS o push: cuentas externas |

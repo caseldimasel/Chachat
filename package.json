@@ -18,7 +18,8 @@
     "calendario": "node scripts/calendario.mjs",
     "tareas": "node scripts/tareas.mjs",
     "acuerdo": "node scripts/acuerdo.mjs",
-    "ausencias": "node scripts/ausencias.mjs"
+    "ausencias": "node scripts/ausencias.mjs",
+    "casas": "node scripts/casas.mjs"
   },
   "engines": {
     "node": ">=20"

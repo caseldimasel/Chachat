@@ -90,7 +90,7 @@ export function resumenSemanal(spec) {
     for (let i = 0; i < 7; i++) { const d = addDays(spec.startDate, i); if (spec.days.includes(weekday(d))) firsts.push(fmtDateLong(d)); }
     out.push(`Primera visita el ${lista(firsts, 'o el')}.`);
   } else if (slots[0]) out.push(`Primera visita el ${fmtDateLong(slots[0].date)}.`);
-  if (spec.continuous) out.push('Sin fecha final: se renueva cada cuatro semanas.');
+  if (spec.continuous) out.push('Sin fecha final: cada cuatro semanas te preguntamos si queréis seguir.');
   else out.push(`${visitas(slots.length)} durante las próximas ${enLetra(spec.weeks)} ${spec.weeks === 1 ? 'semana' : 'semanas'}.`);
   return out;
 }

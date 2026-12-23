@@ -304,6 +304,9 @@ async function proposalPanel(conv, profileId, name, isClient) {
     days: new Set(d.freq === 'weekly' ? d.weekly.days : []), wStart: d.freq === 'weekly' ? d.weekly.start : null, startDate: weekStarts[0], period: d.freq === 'weekly' ? (d.weekly.continuous ? 'cont' : String(Math.min(d.weekly.weeks, 12))) : '12' };
   if (!PERIODS_W.some(([v]) => v === sel.period)) sel.period = '12';
   Object.assign(sel, { priceMode: 'rate', rate: '', fixed: '', supp: '', prev: '' });
+  // Con varias viviendas se elige cuál: no se da por hecho que es la primera.
+  const homes = isClient ? (await api(`/homes?profile=${encodeURIComponent(profileId)}`)).homes : [];
+  sel.homeId = (homes.find((h) => h.covered && h.zoneId === d.zoneId) || homes.find((h) => h.covered) || homes[0])?.id;
   // Solo se proponen tareas que esta persona ofrece; lo demás se pregunta por chat.
   let offers = null;
   try { offers = (await api(`/profiles/${profileId}`)).profile.offers || null; } catch {}
@@ -350,13 +353,14 @@ async function proposalPanel(conv, profileId, name, isClient) {
       if (plan) {
         const perWeek = price1 * sel.days.size;
         summary = `<p class="bold">${esc(daysLabel([...sel.days].sort()))} · ${fmtTime(sel.wStart)} a ${fmtTime(sel.wStart + sel.dur)}</p>
-          <p>${sel.period === 'cont' ? `Primeras ${plan.slots.length} visitas (se renueva cada 4 semanas)` : `${plan.slots.length} visitas`}${price1 ? ` · unos <b class="num">${money(perWeek)}</b> por semana` : ''}</p>
+          <p>${sel.period === 'cont' ? `Primeras ${plan.slots.length} visitas (antes de que acaben te preguntamos si seguís)` : `${plan.slots.length} visitas`}${price1 ? ` · unos <b class="num">${money(perWeek)}</b> por semana` : ''}</p>
           ${plan.busy.length ? `<p class="small" style="margin-top:4px">${icon('alert', 'sm')} ${isClient ? `${esc(name)} puede` : 'Puedes'} ${plan.ok} de ${plan.slots.length}. Quitamos ${plan.busy.length === 1 ? 'el' : 'los'} ${plan.busy.map((x) => `${parseDate(x).d} ${monthName(parseDate(x).m).slice(0, 3)}`).join(', ')} porque ${isClient ? 'ya está ocupada' : 'ya tienes otra visita'}.</p>` : `<p class="small badge-ok">${icon('check', 'sm')} ${isClient ? 'Puede venir' : 'Puedes ir'} todas las semanas</p>`}`;
       }
     }
     return `<div class="grab" aria-hidden="true"></div><h2>${isClient ? `Contratar a ${esc(name)}` : 'Proponer visitas'}</h2>
     <div class="seg2" role="group" aria-label="Frecuencia" style="margin-top:12px"><button type="button" class="${sel.mode === 'once' ? 'on' : ''}" aria-pressed="${sel.mode === 'once'}" data-k="mode" data-v="once">Un día</button><button type="button" class="${sel.mode === 'weekly' ? 'on' : ''}" aria-pressed="${sel.mode === 'weekly'}" data-k="mode" data-v="weekly">Cada semana</button></div>
     <div class="stepper sm" role="group" aria-label="Horas por visita"><span class="lbl">Horas por visita</span><button type="button" class="pick" data-k="dur" data-v="-30" ${sel.dur <= (av.minDur || 60) ? 'disabled' : ''} aria-label="Menos tiempo">${icon('minus')}</button><b class="num">${durLabel(sel.dur)}</b><button type="button" class="pick" data-k="dur" data-v="30" ${sel.dur >= 480 ? 'disabled' : ''} aria-label="Más tiempo">${icon('plus')}</button></div>
+    ${homes.length > 1 ? `<label class="field"><span class="lbl">¿En qué casa?</span><select class="input big" data-k2="home">${homes.map((h) => `<option value="${h.id}" ${h.id === sel.homeId ? 'selected' : ''} ${h.covered ? '' : 'disabled'}>${esc(h.alias)} · ${h.covered ? esc(h.zone || '') : 'no trabaja en esa zona'}</option>`).join('')}</select></label>` : ''}
     ${body}
     <h3 class="ask-h">¿Con qué ${isClient ? 'necesitas ayuda' : 'vas a ayudar'}?</h3>${dropped.length ? `<p class="small muted">${esc(isClient ? `${name} no ofrece ${tasksPhrase(dropped)}: pregúntaselo por chat.` : `No ofreces ${tasksPhrase(dropped)}.`)}</p>` : ''}<div class="row wrap">${taskList.map((t) => `<button type="button" class="pick ${sel.tasks.has(t.id) ? 'on' : ''}" aria-pressed="${sel.tasks.has(t.id)}" data-k="task" data-v="${t.id}">${esc(t.short)}</button>`).join('')}</div>
     ${!isClient ? `<h3 class="ask-h">Precio</h3><div class="seg2" role="group" aria-label="Tipo de precio"><button type="button" class="${sel.priceMode === 'rate' ? 'on' : ''}" aria-pressed="${sel.priceMode === 'rate'}" data-k="pmode" data-v="rate">Por horas</button><button type="button" class="${sel.priceMode === 'fixed' ? 'on' : ''}" aria-pressed="${sel.priceMode === 'fixed'}" data-k="pmode" data-v="fixed">Precio cerrado</button></div>
@@ -372,6 +376,7 @@ async function proposalPanel(conv, profileId, name, isClient) {
   p.el.addEventListener('change', (e) => {
     const k = e.target.dataset.k2; if (!k) return;
     const v = e.target.value;
+    if (k === 'home') sel.homeId = v;
     if (k === 'start' && v) sel.start = Number(v);
     if (k === 'wstart' && v) sel.wStart = Number(v);
     if (k === 'wfrom') sel.startDate = v;
@@ -404,7 +409,7 @@ async function proposalPanel(conv, profileId, name, isClient) {
         paint('[data-k="preview"]');
         return;
       }
-      try { await api(`/conversations/${conv}/proposals`, { method: 'POST', body: { spec, tasks: [...sel.tasks], ...terms } }); p.close(); toast(isClient ? `Has enviado tu solicitud a ${name}` : 'Propuesta enviada'); rerender(); }
+      try { await api(`/conversations/${conv}/proposals`, { method: 'POST', body: { spec, tasks: [...sel.tasks], homeId: sel.homeId, ...terms } }); p.close(); toast(isClient ? `Has enviado tu solicitud a ${name}` : 'Propuesta enviada'); rerender(); }
       catch (err) { toast(err.message); }
       return;
     }
@@ -413,7 +418,7 @@ async function proposalPanel(conv, profileId, name, isClient) {
 }
 act('sendSavedProposal', async (el) => {
   const b = store.sget('ch.booking');
-  try { await api(`/conversations/${el.dataset.conv}/proposals`, { method: 'POST', body: { spec: b.spec, tasks: b.tasks, priorities: b.priorities } }); navigate(`/mensajes/${el.dataset.conv}`, { replace: true }); }
+  try { await api(`/conversations/${el.dataset.conv}/proposals`, { method: 'POST', body: { spec: b.spec, tasks: b.tasks, priorities: b.priorities, homeId: b.homeId === 'new' ? undefined : b.homeId } }); navigate(`/mensajes/${el.dataset.conv}`, { replace: true }); }
   catch (e) { toast(e.message); }
 });
 act('rejectReq', async (el) => { if (!await confirmDlg('¿Rechazar esta propuesta?')) return; await api(`/requests/${el.dataset.id}/reject`, { method: 'POST', body: {} }); rerender(); });
@@ -659,6 +664,7 @@ route('/solicitudes/:id', async ({ params, query }) => {
   const q = r.request;
   if (q.role === 'pro') { navigate(`/profesional/solicitudes/${q.id}`, { replace: true }); return { body: '' }; }
   if (q.status === 'aceptada') { navigate(`/reservas/${q.id}`, { replace: true }); return { body: '' }; }
+  const myHomes = q.status === 'contrapropuesta' && q.pendingWith === 'client' ? (await api(`/homes?profile=${encodeURIComponent(q.profile.id)}`)).homes : [];
   const name = q.profile.firstName;
   const exp = q.expiresAt;
   const hoursLeft = Math.max(0, Math.round((exp - nowMs()) / 3600000));
@@ -682,6 +688,7 @@ route('/solicitudes/:id', async ({ params, query }) => {
     extra = `<div class="card section" style="border:2px solid var(--frambuesa)" aria-live="polite">${changed.map((s) => { const o = q.previous?.slots.find((x) => x.date === s.date); return `<p class="small"><b>${esc(fmtDayNum(s.date))}:</b> ${o ? `<s class="muted">${fmtTime(o.start)}–${fmtTime(o.start + o.dur)}</s> → ` : ''}<b>${fmtTime(s.start)}–${fmtTime(s.start + s.dur)}</b></p>`; }).join('')}${removed.map((o) => `<p class="small"><b>${esc(fmtDayNum(o.date))}:</b> <s>se quita</s></p>`).join('')}
       <p class="num" style="margin-top:8px">${q.version.slots.length} visitas · ${q.previous && q.previous.totalCents !== q.version.totalCents ? `<s class="muted">${money(q.previous.totalCents)}</s> → ` : ''}<b style="font-size:20px">${money(q.version.totalCents)}</b></p>${q.version.note ? `<p class="small muted">«${esc(q.version.note)}»</p>` : ''}
       ${!r.payMethod || !q.homeId ? `<p class="small" style="margin-top:8px">Antes de aceptar te pediremos ${!q.homeId ? 'la dirección' : ''}${!q.homeId && !r.payMethod ? ' y ' : ''}${!r.payMethod ? 'un método de pago de prueba' : ''}.</p>` : ''}
+      ${myHomes.length > 1 ? `<label class="field"><span class="lbl">¿En qué casa?</span><select class="input big" data-acchome>${myHomes.map((h) => `<option value="${h.id}" ${h.id === q.homeId ? 'selected' : ''} ${h.covered ? '' : 'disabled'}>${esc(h.alias)} · ${h.covered ? esc(h.zone || '') : 'no trabaja en esa zona'}</option>`).join('')}</select></label>` : ''}
       <div class="stack" style="margin-top:12px"><button class="btn primary block" data-act="acceptCounter" data-id="${q.id}" data-v="${q.version.v}">Aceptar propuesta</button><a class="btn secondary block" href="/mensajes/${q.conversationId}">Volver a hablar</a><button class="btn ghost block" data-act="rejectReq" data-id="${q.id}">Rechazar</button></div></div>`;
   } else if (q.status === 'contrapropuesta') head = `<h1>Has propuesto un cambio</h1><p><span class="chip warn">Esperando a ${esc(name)}</span></p>`;
   else head = `<h1>Solicitud ${esc(statusText.request[q.status].toLowerCase())}</h1>${q.status === 'caducada' ? `<p class="small muted">${esc(name)} no respondió a tiempo. Hemos anulado la preautorización: no se ha cobrado nada.</p>` : ['rechazada', 'retirada'].includes(q.status) ? `<p class="small muted">Hemos anulado la preautorización: no se ha cobrado nada. Según tu banco, la retención puede tardar unos días en desaparecer del extracto.</p>` : ''}`;
@@ -698,7 +705,7 @@ act('retryPay', async (el) => { await busy(el, async () => { try { const r = awa
 act('withdrawReq', async (el) => { if (!await confirmDlg('¿Retirar la solicitud? Anularemos la preautorización: no se cobra nada.')) return; await api(`/requests/${el.dataset.id}/withdraw`, { method: 'POST' }); rerender(); });
 act('acceptCounter', async (el) => {
   const r = await api(`/requests/${el.dataset.id}`);
-  let homeId = r.request.homeId, payMethodId = r.payMethod?.id;
+  let homeId = document.querySelector('[data-acchome]')?.value || r.request.homeId, payMethodId = r.payMethod?.id;
   if (!homeId) { const { homes } = await api('/homes'); homeId = homes[0]?.id; }
   if (!payMethodId) { const { methods } = await api('/paymethods'); payMethodId = methods[0]?.id; }
   if (!homeId || !payMethodId) { store.sset('ch.booking', { profileId: r.request.profile.id, spec: { type: 'list', slots: r.request.version.slots }, tasks: r.request.tasks, priorities: r.request.priorities, zoneId: null, key: uidLocal() }); toast('Completa la dirección y el método de pago'); return navigate(homeId ? '/reservar/pago' : '/reservar/hogar'); }
@@ -711,7 +718,12 @@ act('acceptCounter', async (el) => {
 // ───────── 20 · Mis reservas ─────────
 route('/reservas', async ({ query }) => {
   if (!S.me) return { title: 'Mis visitas', header: `<header class="appbar"><h1 style="margin-left:12px">Mis visitas</h1></header>`, body: `<div class="pad empty"><p class="big">Aquí encontrarás lo acordado</p><a class="btn primary" style="margin-top:16px" href="/acceso?motivo=${encodeURIComponent('Entra para ver tus reservas')}&next=/reservas">Entrar</a></div>` };
-  const { bookings } = await api('/bookings');
+  let { bookings } = await api('/bookings');
+  // Con varias viviendas, se puede mirar solo una. Todo lo de la pantalla (también los números) es de esa.
+  const homes = [...new Set(bookings.map((b) => b.homeId).filter(Boolean))].length > 1 ? (await api('/homes')).homes.filter((h) => bookings.some((b) => b.homeId === h.id)) : [];
+  const casa = homes.find((h) => h.id === query.casa) || null;
+  if (casa) bookings = bookings.filter((b) => b.homeId === casa.id);
+  const keep = casa ? `&casa=${casa.id}` : '';
   const conts = (await api('/continuity')).list.filter((c) => c.role === 'client');
   const { visits: uncovered } = await api('/client/uncovered');
   const tab = query.tab || (bookings.some((b) => b.tab === 'pendientes') && !bookings.some((b) => b.tab === 'proximas') ? 'pendientes' : 'proximas');
@@ -733,12 +745,12 @@ route('/reservas', async ({ query }) => {
   const cards = list.map((b) => {
     const v = b.next || b.visits[b.visits.length - 1] || b.version.slots[0];
     const href = b.status === 'aceptada' ? `/reservas/${b.id}` : `/solicitudes/${b.id}`;
-    return `<article class="card" style="margin-top:12px"><a href="${href}" class="row" style="color:inherit;text-decoration:none">${avatar(b.profile, 48)}<div class="grow"><p class="bold">${esc(b.profile.displayName)}${b.kind === 'series' ? ` · <span class="small">serie de ${b.version.slots.length}</span>` : ''}</p><p class="small">${b.next ? 'Próxima: ' : ''}${esc(fmtSlot(v))}</p><p class="small muted">${esc(b.zone || '')} · <span class="num">${money(b.version.totalCents)}</span></p></div>${icon('chev')}</a>
+    return `<article class="card" style="margin-top:12px"><a href="${href}" class="row" style="color:inherit;text-decoration:none">${avatar(b.profile, 48)}<div class="grow"><p class="bold">${esc(b.profile.displayName)}${b.kind === 'series' ? ` · <span class="small">serie de ${b.version.slots.length}</span>` : ''}</p><p class="small">${b.next ? 'Próxima: ' : ''}${esc(fmtSlot(v))}</p><p class="small muted">${esc(homes.find((h) => h.id === b.homeId)?.alias || b.zone || '')} · <span class="num">${money(b.version.totalCents)}</span></p></div>${icon('chev')}</a>
       ${seriesLine(b)}<div class="row wrap" style="margin-top:8px">${word(b)}</div>
       <div class="row wrap" style="margin-top:8px"><a class="btn soft sm" href="/mensajes/${b.conversationId}">Escribir</a><a class="btn soft sm" href="${href}">Consultar</a>${b.tab === 'historial' ? `<button class="btn soft sm" data-act="repeatBooking" data-id="${b.profile.id}" data-dur="${v.dur}" data-tasks="${b.tasks.join(',')}">Repetir</button>` : ''}${b.receipts.length ? `<a class="btn soft sm" href="/cuenta/pagos/${b.receipts[b.receipts.length - 1]}">Recibo</a>` : ''}</div></article>`;
   }).join('');
-  const body = `<div class="pad" style="padding-top:12px"><div class="seg" role="tablist" aria-label="Reservas">${[['proximas', 'Próximas'], ['pendientes', 'Pendientes'], ['historial', 'Historial']].map(([k, l]) => `<a role="tab" href="/reservas?tab=${k}" aria-selected="${tab === k}" ${tab === k ? 'aria-current="page"' : ''}>${l} (${bookings.filter((b) => b.tab === k).length})</a>`).join('')}</div>
-    ${tab === 'historial' ? '' : uncoveredCards(uncovered)}${hero}${cards || `<div class="empty"><p class="big">${tab === 'proximas' ? 'No tienes visitas próximas' : tab === 'pendientes' ? 'Nada pendiente' : 'Sin historial todavía'}</p><a class="btn secondary" href="/buscar" style="margin-top:12px">Buscar profesionales</a></div>`}
+  const body = `<div class="pad" style="padding-top:12px"><div class="seg" role="tablist" aria-label="Reservas">${[['proximas', 'Próximas'], ['pendientes', 'Pendientes'], ['historial', 'Historial']].map(([k, l]) => `<a role="tab" href="/reservas?tab=${k}${keep}" aria-selected="${tab === k}" ${tab === k ? 'aria-current="page"' : ''}>${l} (${bookings.filter((b) => b.tab === k).length})</a>`).join('')}</div>
+    ${homes.length ? `<nav class="plan-tabs" style="margin-top:12px" aria-label="Vivienda">${[{ id: null, alias: 'Todas' }, ...homes].map((h) => `<a class="plan-tab ${h.id === (casa?.id || null) ? 'on' : ''}" ${h.id === (casa?.id || null) ? 'aria-current="page"' : ''} href="/reservas?tab=${tab}${h.id ? `&casa=${h.id}` : ''}">${esc(h.alias)}</a>`).join('')}</nav>` : ''}${tab === 'historial' ? '' : uncoveredCards(casa ? uncovered.filter((v) => v.homeId === casa.id) : uncovered)}${hero}${cards || `<div class="empty"><p class="big">${tab === 'proximas' ? 'No tienes visitas próximas' : tab === 'pendientes' ? 'Nada pendiente' : 'Sin historial todavía'}</p><a class="btn secondary" href="/buscar" style="margin-top:12px">Buscar profesionales</a></div>`}
     ${conts.length ? `<div class="section"><h2 class="h3">Relaciones estables</h2>${conts.map((c) => `<a class="card link row" style="margin-top:8px" href="/continuidad/${c.id}">${avatar(c.profile, 40)}<span class="grow"><b>${esc(c.profile.displayName)}</b><br><span class="small muted">v${c.current} · ${c.status === 'pendiente_formalizacion' ? 'Pendiente de formalización' : 'En revisión'}</span></span>${icon('chev')}</a>`).join('')}</div>` : ''}</div>`;
   return { title: 'Mis visitas', header: `<header class="appbar"><h1 style="margin-left:12px">Mis visitas</h1><a class="icon-btn" href="/avisos" aria-label="Avisos">${icon('bell')}${S.me.unreadNotifs ? `<span class="dot">${S.me.unreadNotifs}</span>` : ''}</a></header>`, body };
 });
@@ -1248,14 +1260,14 @@ route('/avisos', async () => {
   const body = `<div class="pad section">
     <div class="row between"><h2 class="h3">Pendiente de ti</h2>${notifications.some((n) => !n.read) ? '<button class="link-btn small" data-act="readAll">Marcar todo como leído</button>' : ''}</div>
     <div class="card" style="margin-top:8px;padding-top:4px;padding-bottom:4px">${action.map(item).join('') || '<p class="small muted" style="padding:12px 0">Nada pendiente.</p>'}</div>
-    <h2 class="h3 section">Información</h2>${Object.values(groups).map((g) => `<div class="card" style="margin-top:8px;padding-top:4px;padding-bottom:4px">${g.map(item).join('')}</div>`).join('') || '<p class="small muted">Sin avisos.</p>'}
+    <h2 class="h3" style="margin-top:24px">Información</h2>${Object.values(groups).map((g) => `<div class="card" style="margin-top:8px;padding-top:4px;padding-bottom:4px">${g.map(item).join('')}</div>`).join('') || '<p class="small muted">Sin avisos.</p>'}
     <div class="card flat section"><p class="bold">Canales</p><p class="small muted">El buzón de la aplicación siempre está activo.</p>${perm === 'denied' ? '<p class="small">Has bloqueado los avisos del navegador. Seguirás viéndolos aquí.</p>' : perm === 'default' ? '<button class="btn secondary sm" data-act="askNotif" style="margin-top:8px">Activar avisos del navegador</button>' : perm === 'granted' ? '<p class="small badge-ok">Avisos del navegador activados.</p>' : ''}<a class="btn ghost block" style="margin-top:8px" href="/avisos/preferencias">${icon('gear', 'sm')} Qué te avisamos y cuándo</a></div></div>`;
   return { title: 'Avisos', body };
 });
 route('/avisos/preferencias', async () => {
   if (!requireLogin('Entra para elegir tus avisos')) return { body: '' };
   const p = S.me.prefs;
-  const cats = [['mensajes', 'Mensajes nuevos'], ['visitas', 'Visitas: recordatorios, llegadas y cierres'], ['solicitudes', 'Solicitudes nuevas y respuestas'], ['cambios', 'Cambios de horario'], ['pagos', 'Pagos, recibos y transferencias']];
+  const cats = [['mensajes', 'Mensajes nuevos'], ['recordatorios', 'Recordatorios: mañana viene alguien o falta tu respuesta'], ['visitas', 'Visitas: llegadas, cierres y cancelaciones'], ['solicitudes', 'Solicitudes nuevas y respuestas'], ['cambios', 'Cambios de horario'], ['pagos', 'Pagos, recibos y transferencias']];
   const opts = (sel) => { let o = ''; for (let t = 0; t < 24 * 60; t += 30) o += `<option value="${t}" ${t === sel ? 'selected' : ''}>${fmtTime(t)}</option>`; return o; };
   const body = `<form class="pad section" data-submit="savePrefs">
     <p class="small muted">El buzón de Avisos guarda siempre todo. Esto decide qué te avisamos fuera de la app (avisos del navegador). El correo y los SMS todavía no están conectados.</p>
@@ -1266,7 +1278,7 @@ route('/avisos/preferencias', async () => {
   return { title: 'Qué te avisamos', body, backTo: '/avisos' };
 });
 act('savePrefs', async (f, d) => {
-  const cats = {}; for (const k of ['mensajes', 'visitas', 'solicitudes', 'cambios', 'pagos']) cats[k] = !!d[`cat_${k}`];
+  const cats = {}; for (const k of ['mensajes', 'recordatorios', 'visitas', 'solicitudes', 'cambios', 'pagos']) cats[k] = !!d[`cat_${k}`];
   try { const r = await api('/me/prefs', { method: 'PUT', body: { cats, quiet: { enabled: !!d.quiet, from: Number(d.from), to: Number(d.to) }, lockDetail: !!d.lockDetail } }); S.me.prefs = r.prefs; toast('Preferencias guardadas'); navigate('/avisos', { replace: true }); }
   catch (e) { const b = document.getElementById('formErr'); if (b) b.innerHTML = `<div class="note bad" role="alert">${icon('alert')}<div>${esc(e.message)}</div></div>`; }
 });

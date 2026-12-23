@@ -952,7 +952,7 @@ li.wk-row { cursor: default; align-items: center; }
 
 /* Qué hacer cada día */
 .plan-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
-.plan-tab { min-height: 44px; padding: 0 14px; border: 1px solid var(--linea); border-radius: 999px; background: var(--blanco); font: inherit; font-weight: 700; font-size: 15px; color: var(--apoyo); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.plan-tab { text-decoration: none; min-height: 44px; padding: 0 14px; border: 1px solid var(--linea); border-radius: 999px; background: var(--blanco); font: inherit; font-weight: 700; font-size: 15px; color: var(--apoyo); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 .plan-tab.on { border-color: var(--marca); color: var(--marca); background: var(--superficie); }
 .plan-tab .dot-on { width: 7px; height: 7px; border-radius: 50%; background: var(--marca); display: inline-block; }
 .plan-checks { display: flex; flex-direction: column; gap: 2px; }

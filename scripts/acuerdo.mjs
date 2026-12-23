@@ -26,7 +26,7 @@ const run = async (width) => {
   const vis = (await api('GET', `/api/requests/${r.id}`, null, jorge)).request.visits;
   await api('POST', `/api/requests/${r.id}/pause`, { from: vis[2].date, until: vis[2].date, reason: 'Viaje' }, jorge);
   const rel = encodeURIComponent((await api('GET', '/api/relations/with/sara', null, jorge)).relation.id);
-  const ctx = await browser.newContext({ viewport: { width, height: 800 }, locale: 'es-ES' });
+  const ctx = await browser.newContext({ viewport: { width, height: 800 }, locale: 'es-ES' }); ctx.setDefaultTimeout(8000);
   const errs = [];
   const open = async (token) => { const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(e.message)); await page.goto(base + '/'); await page.evaluate((t) => localStorage.setItem('ch.token', JSON.stringify(t)), token); return page; };
   let page;
@@ -74,7 +74,7 @@ const run = async (width) => {
   if (errs.length) { results.push(false); console.log('✗ errores JS', errs.slice(0, 3)); }
   await ctx.close(); server.close();
 };
-for (const w of [320, 390]) await run(w); // el reloj de pruebas es del proceso: los dos anchos, uno detrás de otro
+for (const w of (process.env.ANCHO ? [Number(process.env.ANCHO)] : [320, 390])) await run(w); // el reloj de pruebas es del proceso: los dos anchos, uno detrás de otro
 await browser.close(); fs.rmSync(tmp, { recursive: true, force: true });
 const n = results.filter(Boolean).length;
 console.log(`\n${n}/${results.length} pasos correctos`);
