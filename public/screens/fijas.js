@@ -26,7 +26,7 @@ export async function openFixed({ conv, homeId = null }) {
   const html = () => {
     const P = sel.plan, bad = P?.per?.filter((x) => !x.ok) || [], left = bad.filter((x) => !sel.skip.has(x.date));
     const n = (P?.per?.length || 0) - sel.skip.size;
-    return `<div class="grab" aria-hidden="true"></div><div class="wk-head"><h2>Días fijos con ${esc(name)}</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar">${icon('close')}</button></div>
+    return `<div class="wk-head"><h2>Días fijos con ${esc(name)}</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar">${icon('close')}</button></div>
     <div class="wd" role="group" aria-label="Días">${[1, 2, 3, 4, 5, 6, 7].map((d) => `<button type="button" class="${sel.days.has(d) ? 'on' : ''}" aria-pressed="${sel.days.has(d)}" aria-label="${dayNameByIdx(d)}" data-k="day" data-v="${d}">${DAY_INITIALS[d - 1]}</button>`).join('')}</div>
     ${steppers(DAY, sel.t, W.minDur, (k) => `data-k="step" data-v="${k}"`)}
     <p class="lbl bold">Desde la semana del</p><div class="hr-list">${[0, 1, 2, 3].map((k) => { const d = addDays(mon, k * 7); return chip(weekTitle(d), d === sel.from, `data-k="from" data-v="${d}"`); }).join('')}</div>

@@ -7,6 +7,8 @@ import './screens/home.js';
 import './screens/booking.js';
 import './screens/chat.js';
 import './screens/semana.js';
+import './screens/semana-pro.js';
+import './screens/espacio.js';
 import './screens/pro.js';
 import './screens/agenda.js';
 import './screens/ops.js';

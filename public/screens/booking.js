@@ -629,7 +629,13 @@ route('/visitas/:id', async ({ params }) => {
   const sent = new Set(v.events.map((e) => e.type));
   const cashed = v.cash?.status === 'confirmado', grouped = r.request?.payPlan && r.request.payPlan !== 'visita';
   const btn = (attrs, label, cls) => `<button type="button" class="btn ${cls}" data-id="${v.id}" ${attrs}>${label}</button>`;
-  const manage = `<button type="button" class="btn secondary block" data-act="visitManage" data-req="${r.request.id}" data-v="${v.id}" data-role="${r.role}" data-label="${esc(fmtSlot(v))}">Cambiar o cancelar</button>`;
+  const manage = `<button type="button" class="btn secondary block" data-act="visitManage" data-req="${r.request.id}" data-v="${v.id}" data-role="${r.role}" data-dur="${v.dur}" data-label="${esc(fmtSlot(v))}">Cambiar o cancelar</button>`;
+  // Más tiempo: lo puede pedir cualquiera de las dos partes y solo vale si la otra acepta.
+  const name = isPro ? r.clientName : r.profile.firstName, extMine = ext && (ext.by || 'pro') === r.role;
+  const paysMore = (x) => (isPro ? `recibes ${money(x.proDelta ?? x.priceDelta)} más` : `${money(x.priceDelta)} más`);
+  const extHtml = !ext ? '' : extMine ? `<div class="note" style="margin-bottom:12px">${icon('clock')}<div>Has pedido ${durLabel(ext.minutes)} más, hasta las ${fmtTime(ext.newEnd)}. Esperando a ${esc(name)}.</div></div>`
+    : `<div class="card" style="border:2px solid var(--marca);margin-bottom:12px" role="alert"><p class="bold">${esc(name)} pide ${durLabel(ext.minutes)} más</p><p>Hasta las <b>${fmtTime(ext.newEnd)}</b> · <b class="num">${paysMore(ext)}</b></p><div class="stack" style="margin-top:10px"><button class="btn primary block" data-act="respondExt" data-id="${v.id}" data-a="1" data-total="${ext.newTotal}">Aceptar</button><button class="btn secondary block" data-act="respondExt" data-id="${v.id}">Terminar a su hora</button></div><p class="xs muted" style="margin-top:6px">Si no respondes, termina a su hora.</p></div>`;
+  const more = ext ? '' : btn(`data-act="moreTime" data-name="${esc(name)}"`, `${icon('clock', 'sm')} ${isPro ? 'Necesito más tiempo' : 'Pedir más tiempo'}`, 'secondary block');
   let actionsHtml = '';
   if (isPro) {
     if (v.status === 'confirmada') {
@@ -637,18 +643,18 @@ route('/visitas/:id', async ({ params }) => {
       const near = now >= r.startMs - 6 * 3600000, onTime = now >= r.startMs - 30 * 60000;
       const step = sent.has('he_llegado') ? null : sent.has('de_camino') ? ['he_llegado', `${icon('door', 'sm')} He llegado`] : ['de_camino', `${icon('walk', 'sm')} Voy de camino`];
       actionsHtml = near ? `<div class="stack">${onTime || !step ? btn('data-act="visitEvent" data-t="empezar"', 'Empezar visita', 'primary block') : ''}${step ? btn(`data-act="visitEvent" data-t="${step[0]}"`, step[1], onTime ? 'secondary block' : 'primary block') : ''}${btn(`data-act="visitTrouble" data-req="${r.request.id}" data-label="${esc(fmtSlot(v))}"`, 'Tengo un problema', 'ghost block')}</div>` : manage;
-    } else if (v.status === 'en_curso') actionsHtml = `<div class="stack"><a class="btn primary block" href="/visitas/${v.id}/cierre">He terminado</a>${ext ? `<div class="note warn">${icon('clock')}<div>Has propuesto ${ext.minutes} min más por ${money(ext.priceDelta)}. Falta su respuesta.</div></div>` : r.extendCheck.ok ? btn('data-act="proposeExt"', `Añadir 30 min · ${money(r.extendCheck.priceDelta)}`, 'secondary block') : ''}</div>`;
+    } else if (v.status === 'en_curso') actionsHtml = `${extHtml}<div class="stack"><a class="btn primary block" href="/visitas/${v.id}/cierre">He terminado</a>${more}</div>`;
     else if (v.status === 'pendiente_cierre' && v.cash?.status !== 'declarado') actionsHtml = `<div class="note">${icon('clock')}<div>Falta que ${esc(r.clientName)} confirme.</div></div>`;
   } else {
-    if (ext) actionsHtml = `<div class="card" style="border:2px solid var(--marca)" role="alert"><p class="bold">${esc(r.profile.firstName)} propone ${ext.minutes} min más</p><p class="small">Hasta las <b>${fmtTime(ext.newEnd)}</b> · <s class="muted">${money(ext.previousTotal)}</s> <b class="num">${money(ext.newTotal)}</b></p><div class="stack" style="margin-top:10px"><button class="btn primary block" data-act="respondExt" data-id="${v.id}" data-a="1" data-total="${ext.newTotal}">Aceptar por ${money(ext.priceDelta)}</button><button class="btn secondary block" data-act="respondExt" data-id="${v.id}">Terminar a su hora</button></div><p class="xs muted" style="margin-top:6px">Si no respondes, termina a su hora.</p></div>`;
+    actionsHtml = extHtml;
     if (v.status === 'pendiente_cierre' && v.cash?.status !== 'declarado') actionsHtml += `<a class="btn primary block" href="/visitas/${v.id}/cierre">${grouped ? 'Confirmar la visita' : `Confirmar y pagar ${money(v.breakdown.total)}`}</a>`;
     if (v.status === 'confirmada') actionsHtml += `<div class="stack">${manage}${btn('data-act="visitNote" data-t="aviso"', 'Dejar un aviso', 'ghost block')}</div>`;
-    else if (v.status === 'en_curso') actionsHtml += `<div style="margin-top:8px">${btn('data-act="visitNote" data-t="aviso"', 'Dejar un aviso', 'secondary block')}</div>`;
+    else if (v.status === 'en_curso') actionsHtml += more;
   }
   const extras = v.extensions?.filter((e) => e.status === 'aceptada') || [];
   const body = `<div class="pad section">
     <div class="card"><div class="row">${isPro ? avatar({ displayName: r.clientName, hue: 200 }, 48) : avatar(r.profile, 48)}<div class="grow"><p class="h3">${esc(isPro ? `Casa de ${r.clientName}` : r.profile.displayName)}</p><p class="small" style="margin-top:4px"><span class="chip ${v.status === 'completada' ? 'ok' : v.status === 'cancelada' ? 'bad' : 'warn'} xs">${esc(statusText.visit[v.status])}</span></p></div></div>
-      <hr><p class="bold">${esc(fmtSlot(v))}</p><p class="small muted">${esc(r.request.tasks.map((t) => taskById(t)?.name).join(', '))}</p>
+      <hr>${v.status === 'en_curso' ? `<p class="h2">Hasta las ${fmtTime(v.start + v.dur)}</p>${r.endMs > now ? `<p class="small">Quedan ${durShort(Math.max(1, Math.ceil((r.endMs - now) / 60000)))}</p>` : ''}` : `<p class="bold">${esc(fmtSlot(v))}</p>`}${r.after ? `<p class="small">Después: <b>${esc(r.after.name)}</b>, ${fmtTime(r.after.start)}${r.after.travelMin ? ` · ${r.after.travelMin} min de camino` : ''}</p>` : ''}<p class="small muted">${esc(r.request.tasks.map((t) => taskById(t)?.name).join(', '))}</p>
       <table class="table small" style="margin-top:8px"><tr><td>${durLabel(v.breakdown.durMin)} × ${money(v.breakdown.rateCents)}/h${extras.length ? ` · ${extras.reduce((a, e) => a + e.minutes, 0)} min añadidos` : ''}</td><td class="r">${money(v.breakdown.base)}</td></tr><tr class="total"><td>${isPro ? 'Recibes' : 'Total'}</td><td class="r">${money(isPro ? v.breakdown.proReceives : v.breakdown.total)}</td></tr></table>
       ${r.payment && !isPro && !cashed ? `<p class="xs muted">Pago: ${esc(statusText.payment[r.payment.status])}${r.payment.checking ? ' · comprobando' : ''}</p>` : ''}</div>
     ${actionsHtml ? `<div class="section">${actionsHtml}</div>` : ''}${cashBlock(r)}
@@ -675,7 +681,6 @@ act('visitNote', (el) => {
   const p = panel(`<h2>${labels[el.dataset.t]}</h2><form><label class="field"><span class="lbl">Mensaje (opcional)</span><input class="input" name="note" placeholder="${el.dataset.t === 'retraso' ? 'Llego 15 min tarde' : el.dataset.t === 'no_consigo_entrar' ? 'Estoy en el portal y nadie abre' : 'Escribe tu aviso'}"/></label>${el.dataset.t === 'no_consigo_entrar' ? '<p class="small muted" style="margin-top:8px">Queda anotada la hora.</p>' : ''}<button class="btn primary block" style="margin-top:12px">Enviar aviso</button></form>`, { label: labels[el.dataset.t] });
   p.el.querySelector('form').onsubmit = async (e) => { e.preventDefault(); try { await api(`/visits/${el.dataset.id}/event`, { method: 'POST', body: { type: el.dataset.t, note: new FormData(e.target).get('note') } }); p.close(); toast('Aviso enviado y registrado'); rerender(); } catch (err) { toast(err.message); } };
 });
-act('proposeExt', async (el) => { await busy(el, async () => { try { await api(`/visits/${el.dataset.id}/extension`, { method: 'POST', body: { minutes: 30 } }); toast('Propuesta enviada al cliente'); } catch (e) { toast(e.message); } }); rerender(); });
 act('respondExt', async (el) => { await busy(el, async () => { try { await api(`/visits/${el.dataset.id}/extension/respond`, { method: 'POST', body: { accept: !!el.dataset.a, expectedTotal: el.dataset.total ? Number(el.dataset.total) : undefined } }); toast(el.dataset.a ? 'Aceptado. Nuevo total actualizado.' : 'Se mantiene la hora de fin acordada'); } catch (e) { toast(e.message); } }); rerender(); });
 
 // ───────── 23 · Cierre y valoración ─────────

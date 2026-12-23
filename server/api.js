@@ -1673,7 +1673,7 @@ route('GET', '/api/relations/:id/plan', (c) => {
   const workDays = [...new Set(planned.length ? planned : rel.visits.filter((v) => inHome(v) && ACTIVE_VISIT.has(v.status)).map((v) => weekday(v.date)))].sort();
   const upcoming = rel.visits.filter((v) => inHome(v) && v.status === 'confirmada').sort((a, b) => localToMs(a.date, a.start) - localToMs(b.date, b.start)).slice(0, 8)
     .map((v) => ({ id: v.id, date: v.date, start: v.start, dur: v.dur, home: homes.length > 1 ? homeLabel(c.db, v.homeId, rel.role) : null, plan: planForVisit(c.db, v) }));
-  return { homes: homes.length > 1 ? homes : [], homeId, role: rel.role, firstName: rel.p.firstName, clientName: firstName(c.db, rel.clientId), items: PLAN_ITEMS, weekdays: WEEKDAY_NAMES, workDays, days: plan?.days || {}, updatedAt: plan?.updatedAt || null, version: plan?.version || 0, upcoming };
+  return { conversationId: convOf(c.db, rel.clientId, rel.p.id)?.id || null, homes: homes.length > 1 ? homes : [], homeId, role: rel.role, firstName: rel.p.firstName, clientName: firstName(c.db, rel.clientId), items: PLAN_ITEMS, weekdays: WEEKDAY_NAMES, workDays, days: plan?.days || {}, updatedAt: plan?.updatedAt || null, version: plan?.version || 0, upcoming };
 });
 route('PUT', '/api/relations/:id/plan', (c) => {
   const rel = relationFor(c, c.params.id);
@@ -2301,10 +2301,10 @@ route('POST', '/api/requests/:id/accept', (c) => {
       if (pay.status === 'autorizado' && S2.captureMode === 'on_accept') settleVisit(c.db, c.now, vis, 'sistema');
     }
   }
-  const txt = `${created.length === 1 ? fmtSlot(created[0]) : `${created.length} visitas`} · ${fmtMoney(v.totalCents)}`;
-  sysMessage(c.db, c.now, r.conversationId, declined.length ? `Confirmado: ${created.map((x) => fmtSlot(x)).join('; ')}. Sin reservar: ${declined.map((x) => fmtSlot(x)).join('; ')}.` : `Reserva confirmada: ${txt}`);
+  const what = created.length === 1 ? fmtSlot(created[0]) : `${created.length} visitas`, txt = `${what} · ${fmtMoney(v.totalCents)}`;
+  sysMessage(c.db, c.now, r.conversationId, declined.length ? `Confirmado: ${created.map((x) => fmtSlot(x)).join('; ')}. Sin reservar: ${declined.map((x) => fmtSlot(x)).join('; ')}.` : `Reserva confirmada: ${what}`);
   notify(c.db, c.now, r.clientId, declined.length ? `${role === 'pro' ? `${p.firstName} puede` : 'Has aceptado'} ${created.length} de ${created.length + declined.length} visitas · ${fmtMoney(v.totalCents)}` : `${p.firstName} ha aceptado: tu limpieza está confirmada · ${txt}`, `/reservas/${r.id}`, { group: r.id });
-  notify(c.db, c.now, r.proUserId, `Reserva confirmada con ${firstName(c.db, r.clientId)}: ${txt}`, `/profesional/solicitudes/${r.id}`, { group: r.id });
+  notify(c.db, c.now, r.proUserId, `Reserva confirmada con ${firstName(c.db, r.clientId)}: ${what} · ${fmtMoney(created.reduce((a, x) => a + x.breakdown.proReceives, 0))}`, `/profesional/solicitudes/${r.id}`, { group: r.id });
   return { request: requestSummary(c.db, c.user, r) };
 });
 route('POST', '/api/requests/:id/counter', (c) => {
@@ -2680,6 +2680,9 @@ route('GET', '/api/visits/:id', (c) => {
     incidents: c.db.incidents.filter((i) => i.visitId === v.id && (i.reporterId === u.id || role === 'support')).map((i) => ({ id: i.id, ref: i.ref, status: i.status, reason: i.reason })),
     startMs: localToMs(v.date, v.start), endMs: localToMs(v.date, v.start + v.dur),
     plan: planForVisit(c.db, v), planItems: PLAN_ITEMS, relationId: relId(v.clientId, v.profileId),
+    left: ['pendiente_cierre', 'completada'].includes(v.status) ? pendingTasks(c.db, v) : [], canCarry: role === 'client' && !v.carriedTo && !!nextVisitAfter(c.db, v),
+    // Durante la visita, quien trabaja ve qué viene después (solo lo suyo).
+    after: role === 'pro' && ['confirmada', 'en_curso'].includes(v.status) ? (() => { const x = dayPlan(c.db, p, v.date, c.now).items.find((i) => i.start >= v.start + v.dur && i.kind !== 'bloqueo' && i.kind !== 'personal'); return x ? { name: x.kind === 'chachat' ? `Casa de ${x.name}` : x.name, start: x.start, zone: x.zone || null, travelMin: x.before?.travelMin ?? null } : null; })() : undefined,
   };
 });
 route('POST', '/api/visits/:id/event', (c) => {
@@ -3351,9 +3354,9 @@ route('GET', '/api/pro/agenda', (c) => {
     const date = addDays(from, i);
     const visits = c.db.visits.filter((v) => v.profileId === p.id && v.date === date && !v.historical && !['cancelada', 'pausada'].includes(v.status)).sort((a, b) => a.start - b.start).map((v) => ({ ...visitLite(c.db, v), clientName: firstName(c.db, v.clientId), zone: zoneById(c.db.requests.find((r) => r.id === v.requestId)?.zoneId)?.name, requestId: v.requestId }));
     const plan = dayPlan(c.db, p, date, c.now);
-    out.push({ date, windows: windowsFor(p, date), visits, pending: pendingFor(c.db, p, date, c.now), blocks: c.db.blocks.filter((b) => b.profileId === p.id && b.date === date), buffer: p.bufferMin, exception: plan.exception, items: plan.items, totals: plan.totals });
+    out.push({ date, windows: windowsFor(p, date), visits, pending: pendingFor(c.db, p, date, c.now), blocks: c.db.blocks.filter((b) => b.profileId === p.id && b.date === date), buffer: p.bufferMin, exception: plan.exception, items: plan.items, totals: plan.totals, ...(c.query.free ? { free: ORG.freeOn(c, p, date, null, { ignoreNotice: true }) } : {}) });
   }
-  return { days: out };
+  return { days: out, bufferMin: p.bufferMin };
 });
 route('POST', '/api/pro/blocks', (c) => {
   const p = needPro(c);
@@ -3521,7 +3524,7 @@ function dayPlan(db, p, date, now) {
   for (const v of db.visits.filter((x) => x.profileId === p.id && x.date === date && !x.historical && !['cancelada', 'pausada'].includes(x.status))) {
     const r = db.requests.find((x) => x.id === v.requestId);
     const hm0 = db.homes.find((h) => h.id === v.homeId), where = hm0 && homeVisibleToPro(db, { id: v.proUserId }, hm0, now) ? { address: hm0.address, floor: hm0.floor || '', cp: hm0.cp || '' } : {};
-    items.push({ kind: 'chachat', ...where, id: v.id, start: v.start, end: v.start + v.dur, dur: v.dur, status: v.status, zoneId: r?.zoneId || null, zone: zoneById(r?.zoneId)?.name, name: firstName(db, v.clientId), requestId: v.requestId, conversationId: r?.conversationId, proCents: v.breakdown.proReceives, tasks: r?.tasks || [], firstTask: (() => { const pl = planForVisit(db, v); return pl.first ? planItem(pl.first)?.name : null; })() });
+    items.push({ kind: 'chachat', ...where, id: v.id, start: v.start, end: v.start + v.dur, dur: v.dur, status: v.status, zoneId: r?.zoneId || null, zone: zoneById(r?.zoneId)?.name, name: firstName(db, v.clientId), requestId: v.requestId, relationId: relId(v.clientId, v.profileId), conversationId: r?.conversationId, proCents: v.breakdown.proReceives, tasks: r?.tasks || [], firstTask: (() => { const pl = planForVisit(db, v); return pl.first ? planItem(pl.first)?.name : null; })() });
   }
   for (const h of (db.proHomes || []).filter((x) => x.profileId === p.id)) {
     const o = occursOn(h, date);
@@ -3556,7 +3559,7 @@ const pendingFor = (db, p, date, now) => {
   for (const r of db.requests.filter((x) => x.profileId === p.id && ['enviada', 'contrapropuesta'].includes(x.status))) {
     for (const s of versionOf(r).slots) if (s.date === date) {
       const chk = checkSlot(db, p, s, { now, tasks: r.tasks, ignoreNotice: true, zoneId: r.zoneId });
-      out.push({ requestId: r.id, start: s.start, dur: s.dur, clientName: firstName(db, r.clientId), zone: zoneById(r.zoneId)?.name, pendingWith: r.pendingWith, conflict: !chk.ok, reasons: chk.reasons });
+      out.push({ requestId: r.id, start: s.start, dur: s.dur, clientName: firstName(db, r.clientId), zone: zoneById(r.zoneId)?.name, pendingWith: r.pendingWith, conversationId: r.conversationId || null, conflict: !chk.ok, reasons: chk.reasons });
     }
   }
   return out;

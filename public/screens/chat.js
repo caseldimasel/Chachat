@@ -382,11 +382,12 @@ function pickVisit(r) {
 }
 // Compartir horas libres: se elige qué días y se ve tal cual le va a llegar.
 act('shareHours', (el) => shareHours(el.dataset.conv, LAST[el.dataset.conv] ? other(LAST[el.dataset.conv]) : ''));
-export function shareHours(conv, name) {
+export function shareHours(conv, name, from = null) {
   const today = localParts(nowMs()).date, mon = mondayOf(today), next = addDays(mon, 7);
   const O = [['Esta semana', today, addDays(mon, 6)], ['La próxima', next, addDays(next, 6)], ['Próximas dos semanas', today, addDays(mon, 13)], ['Elegir fechas', null, null]];
   const st = { k: 1, from: next, to: addDays(next, 6), pv: null, err: '' };
-  const html = () => `<div class="grab" aria-hidden="true"></div><h2>Compartir horas libres</h2><div class="hr-list">${O.map(([l], i) => chip(l, st.k === i, `data-o="${i}"`)).join('')}</div>
+  if (from && from !== next) Object.assign(st, from <= today ? { k: 0, from: today, to: addDays(mon, 6) } : { k: 3, from, to: addDays(from, 6) });
+  const html = () => `<h2>Compartir horas libres</h2><div class="hr-list">${O.map(([l], i) => chip(l, st.k === i, `data-o="${i}"`)).join('')}</div>
     ${st.k === 3 ? `<div class="row" style="gap:10px;margin-top:12px"><label class="field grow" style="margin-top:0"><span class="lbl">Desde</span><input class="input" type="date" name="from" min="${today}" value="${st.from}"/></label><label class="field grow" style="margin-top:0"><span class="lbl">Hasta</span><input class="input" type="date" name="to" min="${st.from}" value="${st.to}"/></label></div>` : ''}
     <div aria-live="polite" style="margin-top:12px">${st.err ? `<p class="small">${esc(st.err)}</p>` : !st.pv ? '<p class="small muted">Mirando tu agenda…</p>' : `<ul class="mc-av">${st.pv.days.map((d) => `<li><span class="mc-d">${esc(fmtDayNum(d.date).replace(/^(\S{3})\S*/, '$1'))}</span><span class="hr-list">${d.free.map((f) => `<span class="hr-chip flat">${rangeText(f)}</span>`).join('')}</span></li>`).join('')}</ul>`}</div>
     <button type="button" class="btn primary block" data-go style="margin-top:14px" ${st.pv ? '' : 'disabled'}>Enviar a ${esc(name)}</button><p class="xs muted center" style="margin-top:6px">Solo ve las horas libres.</p>`;
@@ -412,7 +413,7 @@ export async function moreTime(id, name) {
   try { X = await api(`/visits/${id}/extension`); } catch (e) { return toast(e.message); }
   let sel = X.options.find((o) => o.minutes === 30 && o.ok) || X.options.find((o) => o.ok);
   if (!sel) return toast(X.options[0]?.reason || 'No hay más tiempo libre después');
-  const html = () => { const no = X.options.find((o) => !o.ok); return `<div class="grab" aria-hidden="true"></div><h2>Más tiempo</h2><p class="small muted">Ahora termina a las ${fmtTime(X.end)}.</p><div class="hr-list" style="margin-top:10px">${X.options.map((o) => chip(durLabel(o.minutes), o === sel, `data-m="${o.minutes}" ${o.ok ? '' : 'disabled'}`)).join('')}</div>${no ? `<p class="small muted" style="margin-top:8px">${esc(no.reason)}</p>` : ''}
+  const html = () => { const no = X.options.find((o) => !o.ok); return `<h2>Más tiempo</h2><p class="small muted">Ahora termina a las ${fmtTime(X.end)}.</p><div class="hr-list" style="margin-top:10px">${X.options.map((o) => chip(durLabel(o.minutes), o === sel, `data-m="${o.minutes}" ${o.ok ? '' : 'disabled'}`)).join('')}</div>${no ? `<p class="small muted" style="margin-top:8px">${esc(no.reason)}</p>` : ''}
     <p class="av-line" aria-live="polite">Hasta las <b>${fmtTime(sel.newEnd)}</b> · <b>${money(sel.cents)}</b> más</p><button type="button" class="btn primary block" data-go>Pedir a ${esc(name)}</button><p class="xs muted center" style="margin-top:6px">Si no responde, termina a su hora.</p>`; };
   const p = panel(html(), { label: 'Más tiempo' }), pn = p.el.querySelector('.panel');
   pn.addEventListener('click', async (e) => {

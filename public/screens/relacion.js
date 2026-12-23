@@ -10,11 +10,12 @@ import { cancelPanel } from './booking.js';
 import { openMove } from './semana.js';
 import { seriesCard } from './acuerdo.js';
 import { uncoveredCards } from './ausencias.js';
+import { relNav } from './espacio.js';
 
 const when = (v) => `${cap(fmtDateLong(v.date))} · ${fmtTime(v.start)}–${fmtTime(v.start + v.dur)}`;
 const ST = { confirmada: 'Confirmada', en_curso: 'En curso', pendiente_cierre: 'Pendiente de cerrar', pausada: 'En pausa', completada: 'Hecha', cancelada: 'Cancelada', no_presentado: 'No se presentó' };
 
-const manageBtn = (v, R, cls = 'ghost sm') => `<button type="button" class="btn ${cls}" data-act="visitManage" data-req="${v.requestId}" data-v="${v.id}" data-role="${R.role}" data-label="${esc(when(v))}">Cambiar</button>`;
+const manageBtn = (v, R, cls = 'ghost sm') => `<button type="button" class="btn ${cls}" data-act="visitManage" data-req="${v.requestId}" data-v="${v.id}" data-role="${R.role}" data-dur="${v.dur}" data-label="${esc(when(v))}">Cambiar</button>`;
 function visitRow(v, R, { actions = true } = {}) {
   const can = actions && v.status === 'confirmada' && !v.pendingChange;
   const cents = v.cash?.status === 'confirmado' ? v.cash.cents : R.role === 'client' ? v.totalCents : v.proCents ?? v.serviceCents;
@@ -46,14 +47,14 @@ route('/relacion/:id', async ({ params }) => {
   const list = (vs, o) => `<ul class="rel-list">${vs.map((v) => visitRow(v, R, o)).join('')}</ul>`;
   const day = (d) => esc(fmtDateLong(d).toLowerCase());
   const active = R.done || R.habitual || R.upcoming.length;
-  const body = `<div class="pad section">
+  const body = `${relNav(R.id, '', R.conversationId)}<div class="pad section">
     <div class="row" style="gap:12px;align-items:center"><span class="rel-ph">${isClient ? portrait(R.profile, 56) : icon('home')}</span><div><h1 style="font-size:22px">${esc(R.title)}</h1><p class="small muted">${R.done ? `${R.done} ${R.done === 1 ? 'visita hecha' : 'visitas hechas'}` : 'Primera visita'}</p></div></div>
     <div class="section">${hero}</div>
     ${period}${uncoveredCards(R.uncovered)}${R.absences.map((a) => `<div class="note section">${icon('calendar')}<div>${isClient ? `${esc(other)} no estará` : 'No estarás'} ${a.from === a.until ? `el ${day(a.from)}` : `del ${day(a.from)} al ${day(a.until)}`}.</div></div>`).join('')}
     ${stage}${pend}${habitual}
     ${rest.length ? `<div class="section"><h2 class="h3">Próximas visitas</h2>${list(rest.slice(0, 3))}${rest.length > 3 ? `<details class="fold"><summary>${rest.length === 4 ? 'Ver 1 más' : `Ver ${rest.length - 3} más`}</summary>${list(rest.slice(3))}</details>` : ''}</div>` : ''}
     ${R.past.length ? `<details class="fold section"><summary>Visitas anteriores (${R.past.length})</summary>${list(R.past, { actions: false })}</details>` : ''}
-    <div class="section">${active ? `${li(`${base}/tareas`, 'list', isClient ? 'Lo que hay que hacer' : 'Qué hacer en esta casa')}${li(`${base}/acuerdo`, 'file', 'Acuerdos, cambios y horas')}` : ''}${isClient ? li(`/p/${R.profile.id}`, 'calendar', 'Pedir otra visita') : ''}${li(`/resumen?como=${isClient ? 'hogar' : 'pro'}`, 'euro', 'Resumen del mes')}${R.habitual ? li(`${base}/alta`, 'shield', 'Alta en la Seguridad Social') : ''}</div>
+    <div class="section">${active ? `<button type="button" class="list-item wk-pick" data-act="arrOpen" data-id="${esc(R.id)}">${icon('repeat')}<span class="grow">Cómo os organizáis<br><span class="small muted">${esc(R.arrangement.waiting ? 'Por responder' : R.arrangement.text || 'Sin decidir')}</span></span>${icon('chev', 'sm')}</button>${li(`${base}/acuerdo`, 'file', 'Acuerdos, cambios y horas')}` : ''}${isClient ? li(`/p/${R.profile.id}`, 'user', `Perfil de ${esc(other)}`) : ''}${active ? li(`${base}/contratacion`, 'shield', 'Gestionar la contratación') : ''}</div>
   </div>`;
   return { title: R.title, body, backTo: isClient ? '/mi-hogar' : '/profesional/agenda' };
 });
@@ -62,7 +63,7 @@ route('/relacion/:id', async ({ params }) => {
 act('visitManage', (el) => {
   const { req, v, role, label } = el.dataset;
   const pro = role === 'pro';
-  panel(`<h2>${esc(label)}</h2><div class="stack" style="margin-top:12px"><button type="button" class="btn primary block" data-act="relMove" data-req="${req}" data-v="${v}" data-close>Cambiar día u hora</button><button type="button" class="btn secondary block" data-act="relCancel" data-req="${req}" data-v="${v}" data-close>${pro ? 'No puedo ir' : 'Cancelar la visita'}</button></div>`, { label: 'Cambiar visita' });
+  panel(`<h2>${esc(label)}</h2><div class="stack" style="margin-top:12px"><button type="button" class="btn primary block" data-act="relMove" data-req="${req}" data-v="${v}" data-close>Cambiar día u hora</button>${el.dataset.dur >= 240 ? `<button type="button" class="btn secondary block" data-act="relMove" data-req="${req}" data-v="${v}" data-split="1" data-close>Dividir en dos días</button>` : ''}<button type="button" class="btn secondary block" data-act="relCancel" data-req="${req}" data-v="${v}" data-close>${pro ? 'No puedo ir' : 'Cancelar la visita'}</button></div>`, { label: 'Cambiar visita' });
 });
 act('relMove', (el) => openMove({ requestId: el.dataset.req, visitId: el.dataset.v, split: !!el.dataset.split }));
 act('relCancel', async (el) => {

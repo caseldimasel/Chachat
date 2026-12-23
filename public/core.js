@@ -404,7 +404,7 @@ export function panel(html, { label = 'Panel', onClose } = {}) {
   const opener = document.activeElement;
   const bd = document.createElement('div');
   bd.className = 'backdrop';
-  bd.innerHTML = `<div class="panel" role="dialog" aria-modal="true" aria-label="${esc(label)}" tabindex="-1"><div class="grab" aria-hidden="true"></div>${html}</div>`;
+  bd.innerHTML = `<div class="panel" role="dialog" aria-modal="true" aria-label="${esc(label)}" tabindex="-1">${html}</div>`;
   const close = () => { bd.remove(); document.removeEventListener('keydown', onKey); onClose?.(); if (opener?.isConnected) opener.focus(); };
   const onKey = (e) => {
     if (e.key === 'Escape') close();

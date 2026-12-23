@@ -4,8 +4,10 @@
 import { homeFields, homeBody, fullAddress, mapsHref } from './casa.js';
 import { route, act, api, navigate, rerender, S, store, esc, icon, money, toast, panel, nowMs, statusText, confirmDlg, loc, avatar } from '../core.js';
 import { ZONES, zoneById, TASKS, taskById, tasksText } from '../shared/catalog.js';
-import { fmtTime, fmtDayNum, durShort, addDays, weekday, localParts, fmtDateLong, fmtDateShort, cap, DAY_INITIALS, dayNameByIdx, mondayOf } from '../shared/time.js';
+import { fmtTime, fmtDayNum, durShort, addDays, weekday, localParts, fmtDateLong, fmtDateShort, cap, DAY_INITIALS, dayNameByIdx, mondayOf, monthName } from '../shared/time.js';
 import { transportById, FREQ_LABEL, occursOn as occ } from '../shared/agenda.js';
+import { weekGrid, setDays, freeOf } from './semana-pro.js';
+import { weekTitle } from './semana.js';
 
 const todayStr = () => localParts(nowMs()).date;
 const needLogin = () => { if (S.me) return true; store.sset('ch.after', loc().pathname); navigate('/acceso?motivo=Entra como profesional'); return false; };
@@ -26,7 +28,7 @@ function stateChip(it) {
 }
 function travelLine(it, transport) {
   const b = it.before;
-  if (!b) return '';
+  if (!b || !transport) return '';
   if (b.travelMin == null) return `<div class="tl-gap">${icon('clock', 'sm')} ${b.freeMin > 0 ? `${hours(b.freeMin)} entre visitas` : 'Sin tiempo entre visitas'}</div>`;
   const travel = b.sameZone ? `Misma zona · unos ${b.travelMin} min` : `Unos ${b.travelMin} min en ${transportLabel(transport)}`;
   if (b.tight) return `<div class="tl-gap warn" role="note">${icon('alert', 'sm')} ${esc(travel)}. <b>Poco margen:</b> mejor ${b.neededMin} min.</div>`;
@@ -87,77 +89,56 @@ route('/profesional/hoy', async () => {
 
 // ───────── Agenda ─────────
 const VIEWS = [['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes'], ['lista', 'Lista']];
+// Un día de arriba abajo: visitas, trayectos, propuestas y huecos libres que se tocan.
+const dayRows = (d, transport) => [
+    ...d.items.map((it, i) => ({ at: it.start, h: `${it.kind === 'bloqueo' || it.kind === 'personal' ? '' : travelLine(it, transport)}${dayItem(it, d.date, i)}` })),
+    ...d.pending.map((x) => ({ at: x.start, h: `<a class="ag-r wait" href="${x.conversationId ? `/mensajes/${x.conversationId}` : `/profesional/solicitudes/${x.requestId}`}"><b class="ag-t">${fmtTime(x.start)}<br>${fmtTime(x.start + x.dur)}</b><span class="grow"><b>Casa de ${esc(x.clientName)}</b><br><span class="small muted">${x.conflict ? esc(x.reasons?.[0]?.text || 'No encaja en tu agenda') : x.pendingWith === 'pro' ? 'Te toca responder' : 'Esperando respuesta'}</span></span>${icon('chev', 'sm')}</a>` })),
+    ...freeOf(d).map((f) => ({ at: f.start + 0.5, h: `<button type="button" class="ag-r free" data-act="gapOpen" data-date="${d.date}" data-a="${f.start}" data-b="${f.end}"><span class="ag-t">${fmtTime(f.start)}<br>${fmtTime(f.end)}</span><span class="grow">Libre</span>${icon('plus', 'sm')}</button>` })),
+].sort((a, b) => a.at - b.at).map((r) => r.h).join('');
+function dayList(d, transport) {
+  const T = d.totals, off = d.exception && !d.exception.windows?.length;
+  return `<p class="ag-sum">${T.visits ? `<b>${plural(T.visits, 'visita', 'visitas')}</b> · ${hours(T.minutes)}${T.chachatCents ? ` · <b class="num">${money(T.chachatCents)}</b>` : ''}${T.externalCents ? ` · ${money(T.externalCents)} fuera` : ''}` : off || !d.windows.length ? 'No trabajas' : 'Sin visitas'}</p>
+    <div class="ag-l">${dayRows(d, transport)}</div>${d.date >= todayStr() ? `<button type="button" class="link-btn" data-act="dayHours" data-date="${d.date}">Cambiar mi horario este día</button>` : ''}`;
+}
+function dayItem(it, date, i) {
+  const own = it.kind === 'bloqueo' || it.kind === 'personal';
+  const sub = own ? '' : [it.state === 'hecha' ? 'Hecha' : it.state === 'en_curso' || it.state === 'ahora' ? 'Ahora' : null, it.address ? fullAddress(it) : it.zone, it.kind === 'externa' ? 'Fuera de Chachat' : null].filter(Boolean).join(' · ');
+  return `<button type="button" class="ag-r ${it.kind === 'chachat' ? 'v' : own ? 'own' : 'ext'} ${it.state === 'hecha' ? 'done' : ''}" data-act="itemOpen" data-date="${date}" data-i="${i}"><b class="ag-t">${fmtTime(it.start)}<br>${fmtTime(it.end)}</b><span class="grow"><b>${esc(it.kind === 'chachat' ? `Casa de ${it.name}` : it.name)}</b>${sub ? `<br><span class="small muted">${esc(sub)}</span>` : ''}${it.firstTask && it.state !== 'hecha' ? `<br><span class="small">Primero: ${esc(it.firstTask)}</span>` : ''}</span>${it.kind === 'chachat' ? `<span class="num">${money(it.proCents)}</span>` : ''}</button>`;
+}
 route('/profesional/agenda', async ({ query }) => {
   if (!needLogin()) return { body: '' };
-  const view = VIEWS.some(([k]) => k === query.vista) ? query.vista : 'dia';
+  const view = VIEWS.some(([k]) => k === query.vista) ? query.vista : 'semana';
   const today = todayStr();
   const sel = /^\d{4}-\d{2}-\d{2}$/.test(query.dia || '') ? query.dia : today;
-  const me = (await api('/pro/me')).profile;
-  const transport = me.transport || 'publico';
   let nav = '', content = '';
   const arrow = (href, label, flip) => `<a class="icon-btn" href="${href}" aria-label="${label}" ${flip ? 'style="transform:scaleX(-1)"' : ''}>${icon('back')}</a>`;
-  const navRow = (prev, title, next) => `<div class="row between" style="margin-top:12px">${arrow(prev, 'Anterior')}<b>${title}</b>${arrow(next, 'Siguiente', true)}</div>`;
-
-  const dayDetail = (d) => {
-    const free = d.windows.map(([a, b]) => `<button type="button" class="slot free" data-act="freeSlot" data-date="${d.date}" data-a="${a}" data-b="${b}">${icon('clock', 'sm')}<span class="grow">Trabajas de ${fmtTime(a)} a ${fmtTime(b)}</span><span class="xs">Bloquear</span></button>`).join('');
-    const pend = d.pending.map((x) => `<a class="slot req" href="/profesional/solicitudes/${x.requestId}">${icon('inbox', 'sm')}<span class="grow"><b>${fmtTime(x.start)}–${fmtTime(x.start + x.dur)}</b> · Solicitud de ${esc(x.clientName)}${x.zone ? ` · ${esc(x.zone)}` : ''}<br><span class="xs">${x.conflict ? `${icon('alert', 'sm')} ${esc(x.reasons?.[0]?.text || 'No encaja en tu agenda')}` : x.pendingWith === 'pro' ? 'Te toca responder · encaja en tu agenda' : 'Esperando al hogar'}</span></span></a>`).join('');
-    const off = d.exception && !d.exception.windows?.length;
-    return `${off ? `<div class="note info" style="margin-top:8px">${icon('ban')}<div class="small">Día marcado como no disponible${d.exception.note ? `: ${esc(d.exception.note)}` : ''}.</div></div>` : ''}
-      ${d.items.length ? `<div class="timeline-day">${timeline(d.items, { transport, date: d.date })}</div>` : `<p class="small muted" style="margin-top:8px">${d.windows.length ? 'Sin visitas este día.' : 'Este día no trabajas.'}</p>`}
-      ${pend ? `<p class="xs bold muted section">Solicitudes</p>${pend}` : ''}
-      ${free ? `<p class="xs bold muted section">Tu horario</p>${free}` : ''}`;
-  };
+  const navRow = (prev, title, next) => `<div class="row between" style="margin-top:8px">${arrow(prev, 'Anterior')}<b>${title}</b>${arrow(next, 'Siguiente', true)}</div>`;
+  const agenda = async (from, n) => { const r = await api(`/pro/agenda?from=${from}&days=${n}${n < 8 ? '&free=1' : ''}`); setDays(r.days); return r.days; };
 
   if (view === 'dia') {
-    const { days } = await api(`/pro/agenda?from=${sel}&days=1`);
+    const [days, me] = await Promise.all([agenda(sel, 1), api('/pro/me')]);
     nav = navRow(`?vista=dia&dia=${addDays(sel, -1)}`, esc(cap(fmtDateLong(sel))), `?vista=dia&dia=${addDays(sel, 1)}`);
-    content = dayDetail(days[0]);
+    content = dayList(days[0], me.profile.transport || 'publico');
   } else if (view === 'semana') {
-    const mon = mondayOf(sel);
-    const { days } = await api(`/pro/agenda?from=${mon}&days=7`);
-    nav = navRow(`?vista=semana&dia=${addDays(sel, -7)}`, `${esc(fmtDateShort(mon))} – ${esc(fmtDateShort(addDays(mon, 6)))}`, `?vista=semana&dia=${addDays(sel, 7)}`);
-    const strip = days.map((d) => {
-      const n = d.totals.visits, pend = d.pending.length;
-      const off = d.exception && !d.exception.windows?.length;
-      return `<a class="strip-day ${d.date === sel ? 'sel' : ''} ${d.date === today ? 'today' : ''}" href="?vista=semana&dia=${d.date}" ${d.date === sel ? 'aria-current="date"' : ''} aria-label="${esc(cap(fmtDayNum(d.date)))}: ${n ? plural(n, 'visita', 'visitas') : 'sin visitas'}${pend ? `, ${plural(pend, 'solicitud', 'solicitudes')}` : ''}${off ? ', no disponible' : ''}"><span class="xs">${DAY_INITIALS[weekday(d.date) - 1]}</span><b>${Number(d.date.slice(8))}</b><span class="xs">${off ? icon('ban', 'sm') : n ? `${n}` : '·'}${pend ? '<i class="pend" aria-hidden="true">?</i>' : ''}</span></a>`;
-    }).join('');
-    const d = days.find((x) => x.date === sel) || days[0];
-    content = `<div class="week-strip section" role="list">${strip}</div><p class="xs muted" style="margin-top:4px">Número: visitas · «?»: solicitudes · ${icon('ban', 'sm')} no disponible</p><h2 class="h3 section">${esc(cap(fmtDayNum(d.date)))}${d.totals.visits ? ` · ${hours(d.totals.minutes)}` : ''}</h2>${dayDetail(d)}`;
+    const mon = mondayOf(sel), [days, O] = await Promise.all([agenda(mon, 7), api(`/pro/organize?from=${mon}`)]);
+    const T = O.totals, cents = days.reduce((a, d) => a + d.totals.chachatCents, 0);
+    nav = navRow(`?vista=semana&dia=${addDays(mon, -7)}`, weekTitle(mon), `?vista=semana&dia=${addDays(mon, 7)}`);
+    content = `<p class="ag-sum center">${T.confirmed ? `<b>${plural(T.confirmed, 'visita', 'visitas')}</b> · ${hours(T.confirmedMin)}${cents ? ` · <b class="num">${money(cents)}</b>` : ''}` : 'Sin visitas'}</p>${weekGrid(days, today)}
+      ${T.toOrganize && mon >= mondayOf(today) ? `<a class="btn primary block" style="margin-top:14px" href="/profesional/organizar?semana=${mon}">${plural(T.toOrganize, 'casa', 'casas')} por organizar</a>` : ''}`;
   } else if (view === 'mes') {
-    const month = sel.slice(0, 7);
-    const m = await api(`/pro/agenda/month?month=${month}`);
-    const first = `${month}-01`;
-    const prevM = addDays(first, -1).slice(0, 7) + '-01', nextM = addDays(first, 32).slice(0, 7) + '-01';
-    const label = new Intl.DateTimeFormat('es-ES', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${first}T12:00:00Z`));
-    nav = navRow(`?vista=mes&dia=${prevM}`, esc(cap(label)), `?vista=mes&dia=${nextM}`);
-    const pad = weekday(first) - 1;
-    const cells = [...Array(pad).fill('<span></span>'), ...m.days.map((d) => {
-      const marks = [d.off ? `${icon('ban', 'sm')}` : '', d.pending ? '<i class="pend">?</i>' : '', d.blocked ? icon('lock', 'sm') : ''].join('');
-      return `<a class="month-day ${d.date === today ? 'today' : ''} ${d.visits ? 'has' : ''} ${!d.works && !d.visits ? 'idle' : ''}" href="?vista=dia&dia=${d.date}" aria-label="${esc(cap(fmtDayNum(d.date)))}: ${d.off ? 'no disponible' : d.visits ? plural(d.visits, 'visita', 'visitas') : 'sin visitas'}${d.pending ? `, ${plural(d.pending, 'solicitud', 'solicitudes')}` : ''}${d.blocked ? ', tiempo bloqueado' : ''}"><b>${Number(d.date.slice(8))}</b>${d.visits ? `<span class="cnt">${d.visits}</span>` : ''}<span class="marks">${marks}</span></a>`;
-    })].join('');
-    const s = m.summary;
-    content = `<div class="month-grid section">${DAY_INITIALS.map((x) => `<span class="xs muted h">${x}</span>`).join('')}${cells}</div>
-      <p class="xs muted" style="margin-top:6px">Número: visitas · «?»: solicitudes pendientes · ${icon('ban', 'sm')} no disponible · ${icon('lock', 'sm')} tiempo bloqueado</p>
-      <div class="kpis section"><div class="kpi"><div class="v">${hours(s.minutes)}</div><div class="l">${plural(s.visits, 'visita', 'visitas')} este mes</div></div><div class="kpi"><div class="v num">${money(s.chachatCents)}</div><div class="l">previstos con Chachat</div></div>${s.externalCents ? `<div class="kpi"><div class="v num">${money(s.externalCents)}</div><div class="l">fuera de Chachat (lo apuntas tú)</div></div>` : ''}${s.pending ? `<div class="kpi"><div class="v">${s.pending}</div><div class="l">fechas pendientes de responder</div></div>` : ''}</div>`;
+    const month = sel.slice(0, 7), first = `${month}-01`, m = await api(`/pro/agenda/month?month=${month}`), s = m.summary;
+    nav = navRow(`?vista=mes&dia=${addDays(first, -1).slice(0, 7)}-01`, `${esc(cap(monthName(Number(month.slice(5)))))} ${month.slice(0, 4)}`, `?vista=mes&dia=${addDays(first, 32).slice(0, 7)}-01`);
+    const cells = [...Array(weekday(first) - 1).fill('<span></span>'), ...m.days.map((d) => `<a class="month-day ${d.date === today ? 'today' : ''} ${d.visits ? 'has' : ''} ${(!d.works || d.off) && !d.visits ? 'idle' : ''}" href="?vista=dia&dia=${d.date}" aria-label="${esc(cap(fmtDayNum(d.date)))}: ${d.off ? 'no trabajas' : d.visits ? plural(d.visits, 'visita', 'visitas') : 'sin visitas'}${d.pending ? `, ${plural(d.pending, 'propuesta', 'propuestas')} por confirmar` : ''}"><b>${Number(d.date.slice(8))}</b>${d.visits ? `<span class="cnt">${d.visits}</span>` : ''}${d.pending ? '<i class="mpend" aria-hidden="true"></i>' : ''}</a>`)].join('');
+    content = `<p class="ag-sum center">${s.visits ? `<b>${plural(s.visits, 'visita', 'visitas')}</b> · ${hours(s.minutes)}${s.chachatCents ? ` · <b class="num">${money(s.chachatCents)}</b>` : ''}${s.externalCents ? ` · ${money(s.externalCents)} fuera` : ''}` : 'Sin visitas'}</p><div class="month-grid section">${DAY_INITIALS.map((x) => `<span class="xs muted h">${x}</span>`).join('')}${cells}</div>`;
   } else {
-    const from = sel < today ? sel : today;
-    const { days } = await api(`/pro/agenda?from=${from}&days=28`);
+    const from = sel < today ? sel : today, days = await agenda(from, 28);
     nav = navRow(`?vista=lista&dia=${addDays(from, -28)}`, `${esc(fmtDateShort(from))} – ${esc(fmtDateShort(addDays(from, 27)))}`, `?vista=lista&dia=${addDays(from, 28)}`);
-    const rows = days.filter((d) => d.items.length || d.pending.length).map((d) => `<p class="xs bold muted section">${esc(cap(fmtDayNum(d.date)))}</p>${d.items.map((it) => `<a class="list-item" href="${it.kind === 'chachat' ? `/visitas/${it.id}` : it.kind === 'bloqueo' ? `?vista=dia&dia=${d.date}` : `/profesional/casas/${it.id}`}">${icon(it.kind === 'chachat' ? 'door' : it.kind === 'externa' ? 'home' : 'lock')}<span class="grow"><b>${fmtTime(it.start)}–${fmtTime(it.end)}</b> · ${esc(it.kind === 'chachat' ? `Casa de ${it.name}` : it.name)}<br><span class="small muted">${esc([it.zone, it.kind === 'externa' ? 'Fuera de Chachat' : it.kind === 'chachat' ? statusText.visit[it.status] : 'Tiempo personal'].filter(Boolean).join(' · '))}</span></span>${it.kind === 'chachat' ? `<span class="num bold">${money(it.proCents)}</span>` : ''}</a>`).join('')}${d.pending.map((x) => `<a class="list-item" href="/profesional/solicitudes/${x.requestId}">${icon('inbox')}<span class="grow"><b>${fmtTime(x.start)}</b> · Solicitud de ${esc(x.clientName)}<br><span class="small muted">${x.conflict ? 'No encaja en tu agenda' : 'Pendiente'}</span></span></a>`).join('')}`).join('');
-    content = rows || '<div class="empty"><p class="big">Nada en estas cuatro semanas</p><p class="small muted">Cuando aceptes visitas o añadas casas, aparecerán aquí.</p></div>';
+    content = days.filter((d) => d.items.length || d.pending.length).map((d) => `<h2 class="ag-h">${esc(cap(fmtDayNum(d.date)))}</h2><div class="ag-l">${dayRows({ ...d, free: [] }, null)}</div>`).join('') || '<div class="empty"><p class="big">Nada en estas cuatro semanas</p></div>';
   }
-  const hoyBtn = sel !== today ? `<a class="btn ghost sm" href="?vista=${view}">Hoy</a>` : '';
-  const body = `<div class="pad" style="padding-top:12px"><div class="row between wrap" style="gap:8px"><div class="seg" role="group" aria-label="Vista">${VIEWS.map(([k, l]) => `<a href="?vista=${k}&dia=${sel}" ${view === k ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</div>${hoyBtn}</div>${nav}${content}
-    <a class="btn secondary block section" href="/profesional/casas/nueva">${icon('plus')} Añadir visita</a>
-    <a class="list-item" style="margin-top:8px" href="/profesional/solicitudes">${icon('inbox')}<span class="grow">Solicitudes${S.me?.proPending ? ` · <b>${S.me.proPending} por responder</b>` : ''}</span>${icon('chev', 'sm')}</a>
-    <a class="list-item" style="margin-top:8px" href="/profesional/casas">${icon('home')}<span class="grow">Mis casas</span>${icon('chev', 'sm')}</a><a class="list-item" href="/profesional/ausencias">${icon('calendar')}<span class="grow">Vacaciones y ausencias</span>${icon('chev', 'sm')}</a><a class="list-item" href="/profesional/disponibilidad">${icon('clock')}<span class="grow">Cambiar mis horarios</span>${icon('chev', 'sm')}</a></div>`;
+  const li = (href, ic, t) => `<a class="list-item" href="${href}">${icon(ic)}<span class="grow">${t}</span>${icon('chev', 'sm')}</a>`;
+  const body = `<div class="pad" style="padding-top:12px"><div class="row between" style="gap:8px"><div class="seg" role="group" aria-label="Vista">${VIEWS.map(([k, l]) => `<a href="?vista=${k}&dia=${sel}" ${view === k ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</div>${sel !== today ? `<a class="btn ghost sm" href="?vista=${view}">Hoy</a>` : ''}</div>${nav}${content}
+    <div class="gap">${li('/profesional/organizar', 'agenda', 'Organizar la próxima semana')}${S.me?.proPending ? li('/profesional/solicitudes', 'inbox', `Solicitudes · <b>${S.me.proPending} por responder</b>`) : ''}${li('/profesional/casas', 'home', 'Mis casas')}${li('/profesional/ausencias', 'sun', 'Vacaciones y ausencias')}${li('/profesional/disponibilidad', 'clock', 'Mi horario de siempre')}</div></div>`;
   return { title: 'Agenda', header: header('Agenda'), body, tabs: 'pro' };
-});
-act('freeSlot', (el) => {
-  const { date, a, b } = el.dataset;
-  const opts = (sel, lo, hi) => { let o = ''; for (let t = Number(lo); t <= Number(hi); t += 30) o += `<option value="${t}" ${t === Number(sel) ? 'selected' : ''}>${fmtTime(t)}</option>`; return o; };
-  const p = panel(`<h2>${esc(cap(fmtDayNum(date)))} · ${fmtTime(Number(a))}–${fmtTime(Number(b))}</h2><p class="small muted">Nadie podrá pedirte visitas en ese hueco.</p><form><div class="row" style="gap:8px"><label class="field grow"><span class="lbl">Desde</span><select class="input" name="s">${opts(a, a, b)}</select></label><label class="field grow"><span class="lbl">Hasta</span><select class="input" name="e">${opts(b, a, b)}</select></label></div><label class="field"><span class="lbl">Motivo (solo lo ves tú)</span><input class="input" name="note" maxlength="60" placeholder="Médico, recados…"/></label><button class="btn primary block" style="margin-top:12px">Bloquear este rato</button></form><a class="btn ghost block" href="/profesional/casas/nueva?tipo=personal&fecha=${date}">Bloquear tiempo que se repite</a>`, { label: 'Bloquear tiempo' });
-  p.el.querySelector('form').onsubmit = async (e) => { e.preventDefault(); const fd = new FormData(e.target); try { await api('/pro/blocks', { method: 'POST', body: { date, start: fd.get('s'), end: fd.get('e'), note: fd.get('note') } }); p.close(); toast('Tiempo bloqueado'); rerender(); } catch (err) { toast(err.message); } };
 });
 act('unblockSlot', async (el) => { await api(`/pro/blocks/${el.dataset.id}`, { method: 'DELETE' }); toast('Bloqueo quitado'); rerender(); });
 
@@ -183,8 +164,8 @@ route('/profesional/casas', async () => {
 act('saveProNote', async (f, data) => { try { await api(`/pro/client-notes/${f.dataset.client}`, { method: 'PUT', body: { text: data.text } }); toast('Nota guardada. Solo la ves tú.'); } catch (e) { toast(e.message); } });
 
 // ───────── Añadir / editar una casa o tiempo personal ─────────
-function homeForm(h, kind, date) {
-  const s = h?.schedule || { freq: 'weekly', startDate: date || todayStr(), days: [weekday(date || todayStr())], start: 600, dur: 180 };
+function homeForm(h, kind, date, start) {
+  const s = h?.schedule || { freq: 'weekly', startDate: date || todayStr(), days: [weekday(date || todayStr())], start: start || 600, dur: 180 };
   const timeOpts = (sel, lo = 6 * 60, hi = 22 * 60) => { let o = ''; for (let t = lo; t <= hi; t += 15) o += `<option value="${t}" ${t === sel ? 'selected' : ''}>${fmtTime(t)}</option>`; return o; };
   const durOpts = (sel) => [30, 45, 60, 90, 120, 150, 180, 210, 240, 300, 360, 420, 480].map((d) => `<option value="${d}" ${d === sel ? 'selected' : ''}>${durShort(d)}</option>`).join('');
   const personal = kind === 'personal';
@@ -218,7 +199,7 @@ route('/profesional/casas/nueva', async ({ query }) => {
       <a class="card link" style="margin-top:8px" href="?tipo=personal"><div class="row">${icon('lock')}<div class="grow"><b>Bloquear tiempo personal</b><p class="small muted">Para que nadie te pida visitas a esa hora.</p></div>${icon('chev', 'sm')}</div></a></div>`;
     return { title: 'Añadir visita', body, backTo: '/profesional/casas' };
   }
-  return { title: kind === 'personal' ? 'Bloquear tiempo personal' : 'Una casa en la que ya trabajo', body: `<div class="pad section">${homeForm(null, kind === 'personal' ? 'personal' : 'casa', query.fecha)}</div>`, backTo: '/profesional/casas/nueva' };
+  return { title: kind === 'personal' ? 'Bloquear tiempo personal' : 'Una casa en la que ya trabajo', body: `<div class="pad section">${homeForm(null, kind === 'personal' ? 'personal' : 'casa', query.fecha, Number(query.hora) || null)}</div>`, backTo: '/profesional/casas/nueva' };
 });
 const parsePrice = (v) => { if (!v) return null; const n = Number(String(v).replace(/\./g, '').replace(',', '.')); return Number.isFinite(n) ? Math.round(n * 100) : NaN; };
 async function saveProHome(f, data, force = false) {

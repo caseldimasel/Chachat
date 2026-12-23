@@ -278,8 +278,7 @@ textarea.input { min-height: 96px; resize: vertical; }
 
 /* Hoja inferior */
 .backdrop { position: fixed; inset: 0; background: rgba(32, 32, 35, .45); z-index: 80; display: flex; align-items: flex-end; justify-content: center; animation: fade .15s ease; }
-.panel { background: var(--blanco); width: 100%; max-width: 480px; border-radius: 20px 20px 0 0; padding: 8px var(--m) calc(20px + var(--safe-b)); max-height: 88vh; max-height: 88dvh; overflow: auto; animation: up .2s ease; }
-.panel .grab { width: 40px; height: 4px; border-radius: 2px; background: var(--linea); margin: 4px auto 14px; }
+.panel { background: var(--blanco); width: 100%; max-width: 480px; border-radius: 20px 20px 0 0; padding: 22px var(--m) calc(20px + var(--safe-b)); max-height: 88vh; max-height: 88dvh; overflow: auto; animation: up .2s ease; }
 .panel h2 { margin-bottom: 8px; }
 @keyframes up { from { transform: translateY(30px); opacity: 0; } }
 @keyframes fade { from { opacity: 0; } }
@@ -443,7 +442,6 @@ main:focus { outline: none; }
   .float-map { bottom: 28px; }
   .backdrop { align-items: center; }
   .panel { max-width: 520px; border-radius: 20px; padding-bottom: 24px; }
-  .panel .grab { display: none; }
 
   /* Inicio */
   main.home { max-width: none; }
@@ -1028,7 +1026,7 @@ li.wk-row { cursor: default; align-items: center; }
 .av .av-day { font-size: 17px; letter-spacing: 0; color: var(--tinta); }
 
 /* ───────── Semana ───────── */
-.panel.week { padding-bottom: 0; }
+.panel.week { padding-top: 12px; padding-bottom: 0; }
 .wk-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .wk-head h2 { margin: 0; font-size: 20px; line-height: 26px; }
 .wk-head .icon-btn { margin-right: -12px; }
@@ -1112,3 +1110,78 @@ li.wk-row { cursor: default; align-items: center; }
 .plus-i[hidden] { display: none; }
 .plus-i span { width: 56px; height: 56px; border-radius: 50%; background: var(--superficie); display: grid; place-items: center; }
 .plus-i:hover span { background: var(--linea); }
+
+/* ───────── Agenda de quien trabaja ───────── */
+.ag-sum { margin: 12px 0 0; font-size: 16px; }
+.wg { display: grid; grid-template-columns: 22px repeat(var(--n), minmax(0, 1fr)); gap: 0 3px; margin-top: 10px; }
+.wg-d { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 48px; font-size: 13px; color: var(--apoyo); text-decoration: none; }
+.wg-d b { font-size: 17px; line-height: 22px; color: var(--tinta); min-width: 30px; text-align: center; border-radius: 15px; padding: 4px 2px; }
+.wg-d.today b { background: var(--tinta); color: #fff; }
+.wg-h { position: relative; font-size: 12px; color: var(--apoyo); font-variant-numeric: tabular-nums; }
+.wg-h span { position: absolute; right: 2px; transform: translateY(-1px); line-height: 12px; }
+.wg-c { position: relative; background: var(--superficie); border-radius: 8px; overflow: hidden; }
+.wg-on { position: absolute; left: 0; right: 0; background: var(--blanco); box-shadow: inset 0 0 0 1px var(--linea); border-radius: 6px; }
+.wg-free { position: absolute; left: 0; right: 0; border: 0; background: none; color: var(--apoyo); display: grid; place-items: center; cursor: pointer; padding: 0; border-radius: 6px; }
+.wg-free:hover { background: var(--superficie); }
+.wg-v { position: absolute; left: 0; right: 0; z-index: 1; display: flex; flex-direction: column; gap: 1px; padding: 5px 4px; border: 0; border-radius: 6px; background: var(--marca); color: #fff; font: inherit; font-size: 12px; line-height: 14px; text-align: left; text-decoration: none; overflow: hidden; cursor: pointer; }
+.wg-v b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wg-v span { font-variant-numeric: tabular-nums; }
+.wg-v.ext { background: var(--tinta); }
+.wg-v.own { background: var(--linea); color: var(--apoyo); align-items: center; justify-content: center; }
+.wg-v.wait { background: var(--blanco); color: var(--marca); border: 1.5px dashed var(--marca); padding: 4px 3px; }
+.wg-v.done { opacity: .5; }
+.wg-v:focus-visible, .wg-free:focus-visible { outline: 3px solid var(--tinta); outline-offset: -3px; }
+.wg-now { position: absolute; left: 0; right: 0; height: 2px; background: var(--tinta); z-index: 2; pointer-events: none; }
+.ag-l { margin-top: 8px; }
+.ag-h { font-size: 16px; line-height: 22px; margin: 22px 0 0; }
+.ag-r { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 12px; margin-top: 6px; border: 1px solid var(--linea); border-radius: 14px; background: var(--blanco); color: var(--tinta); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.ag-r.v { border-left: 5px solid var(--marca); }
+.ag-r.ext { border-left: 5px solid var(--tinta); }
+.ag-r.own { background: var(--superficie); }
+.ag-r.wait { border: 1.5px dashed var(--marca); }
+.ag-r.free { border-style: dashed; color: var(--apoyo); }
+.ag-r.done { opacity: .6; }
+.ag-t { flex: 0 0 46px; font-size: 15px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.mpend { width: 6px; height: 6px; border-radius: 50%; border: 1.5px solid var(--marca); }
+.org-t { margin: 10px 0 0; text-align: center; }
+.org-t b { font-size: 20px; }
+.org-h { padding: 6px 0 10px; border-bottom: 1px solid var(--linea); }
+.org-h:last-child { border-bottom: 0; }
+.org-a { display: flex; align-items: center; gap: 10px; min-height: 48px; color: var(--tinta); text-decoration: none; }
+.org-b { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.org-b .btn { flex: 1 1 auto; min-height: 44px; margin: 0; }
+.action-bar .btns.two .btn, .action-bar .btns.two .btn.secondary { flex: 1 1 0; }
+.av-hours-box { scroll-margin-bottom: 150px; }
+.wg-v.ext { background: var(--linea); color: var(--tinta); }
+.wg-v.own { background: var(--superficie); box-shadow: inset 0 0 0 1px var(--linea); }
+.ag-r.ext { border-left-color: var(--apoyo); }
+.hs-row > .hs { margin: 0; }
+a.plus-i { text-decoration: none; }
+
+/* ───────── Espacio de las dos personas: Chat · Resumen · Calendario · Tareas · Pagos ───────── */
+.rel-nav { border-bottom: 1px solid var(--linea); padding: 4px calc(var(--m) - 12px); }
+.rel-nav a { color: var(--apoyo); font-size: 14px; flex: 1 1 auto; padding: 0 5px; }
+.rel-nav a[aria-current="page"] { color: var(--marca); box-shadow: inset 0 -2px 0 var(--marca); border-radius: 0; }
+.rc-g { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px 0; margin-top: 10px; justify-items: center; }
+.rc-h { font-size: 13px; color: var(--apoyo); padding: 4px 0; }
+.rc-d { width: 44px; max-width: 100%; height: 44px; display: grid; place-items: center; border-radius: 50%; color: var(--tinta); text-decoration: none; font-size: 16px; font-variant-numeric: tabular-nums; }
+.rc-d.has { background: var(--marca); color: #fff; font-weight: 700; }
+.rc-d.has.past { background: var(--linea); color: var(--tinta); }
+.rc-d.wait { box-shadow: inset 0 0 0 1.5px var(--marca); color: var(--marca); font-weight: 700; }
+.rc-d.past:not(.has) { color: var(--apoyo); }
+.rc-d.away { text-decoration: line-through; color: var(--apoyo); }
+.rc-d.today:not(.has) { font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
+.rc-d.sel { outline: 2px solid var(--tinta); outline-offset: 1px; }
+.rc-l { list-style: none; margin: 0; padding: 0; }
+.rc-l > li.ag-r { cursor: default; }
+.rc-a { color: inherit; text-decoration: none; }
+.pay-c { border: 1px solid var(--linea); border-radius: 16px; padding: 0 14px; margin-top: 10px; }
+.pay-c summary { display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 10px 0; cursor: pointer; list-style: none; }
+.pay-c summary::-webkit-details-marker { display: none; }
+.pay-c summary::after { content: ''; width: 8px; height: 8px; border: solid var(--apoyo); border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-2px, -2px); flex: none; margin: 0 4px; }
+.pay-c[open] summary::after { transform: rotate(-135deg) translate(-2px, -2px); }
+.pay-r { text-align: right; }
+.pay-r b { font-size: 18px; }
+.arr-o { display: block; width: 100%; min-height: 56px; padding: 10px 14px; margin-top: 8px; border: 1px solid var(--linea); border-radius: 14px; background: var(--blanco); font: inherit; color: var(--tinta); text-align: left; cursor: pointer; }
+.arr-o.on { border: 2px solid var(--marca); padding: 9px 13px; }
+.arr-h { margin-top: 8px; }

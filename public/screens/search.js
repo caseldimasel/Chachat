@@ -867,7 +867,7 @@ route('/p/:id', async ({ params, query }) => {
   else if (partialOk) main = `<button class="btn secondary" data-act="reviewDates" data-id="${p.id}">Revisar fechas</button>`;
   else main = `<button class="btn secondary" data-act="seeWhen">Ver disponibilidad</button>`;
   const pr = m.price;
-  const bar = `<div class="sum"><span class="t">${money(pr.firstCents)} ${n > 1 ? 'la primera visita' : 'por visita'}</span><span class="small muted">${n > 1 ? `<span class="num">${ok ? `${pr.nextCents !== pr.firstCents ? `${money(pr.nextCents)} las siguientes · ` : ''}${n} visitas · ${money(total)}` : `${cov.ok} de ${n} fechas`}</span>` : 'Escribir es gratis'}</span></div><div class="btns col">${m.paused ? '' : `<a class="btn primary xl" href="/mensajes/nuevo?p=${p.id}">${icon('chat')} Escribir a ${esc(p.firstName)}</a>`}${main}</div>`;
+  const bar = `<div class="sum"><span class="t">${money(pr.firstCents)} ${n > 1 ? 'la primera visita' : 'por visita'}</span><span class="small muted">${n > 1 ? `<span class="num">${ok ? `${pr.nextCents !== pr.firstCents ? `${money(pr.nextCents)} las siguientes · ` : ''}${n} visitas · ${money(total)}` : `${cov.ok} de ${n} fechas`}</span>` : 'Escribir es gratis'}</span></div><div class="btns two">${main}${m.paused ? '' : `<a class="btn primary" href="/mensajes/nuevo?p=${p.id}" aria-label="Escribir a ${esc(p.firstName)}">${icon('chat')} Escribir</a>`}</div>`;
   return { title: p.displayName, header: '', body, actionBar: bar, mainClass: 'profile', mount: m.paused ? undefined : (app) => mountAvailability(app) };
 });
 // Horario habitual agrupado: «Lunes a viernes · 9:00–14:00»

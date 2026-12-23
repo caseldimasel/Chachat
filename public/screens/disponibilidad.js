@@ -88,11 +88,11 @@ function syncBar() {
   if (bar.querySelector('[data-avbook]')) return;
   const btns = bar.querySelector('.btns');
   if (!btns) return;
-  const nb = document.createElement('button'); nb.type = 'button'; nb.className = 'btn primary xl'; nb.dataset.avbook = '1'; nb.textContent = 'Solicitar visita'; nb.onclick = book;
+  const nb = document.createElement('button'); nb.type = 'button'; nb.className = 'btn primary'; nb.dataset.avbook = '1'; nb.textContent = 'Solicitar visita'; nb.onclick = book;
   btns.querySelector('.btn.secondary')?.remove(); // «Ver disponibilidad» o «Solicitar visita» del buscador
   const chat = btns.querySelector('a.btn.primary');
   if (chat) chat.className = chat.className.replace('primary', 'secondary');
-  btns.prepend(nb);
+  btns.append(nb);
 }
 
 let box = null;
@@ -120,6 +120,7 @@ async function pickDay(date, startWanted) {
   paint(`[data-av=day][data-v="${date}"]`);
   box.querySelector('.av-hours-box')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   await refreshQuote(); paint(`[data-av=day][data-v="${date}"]`);
+  box.querySelector('.av-hours-box')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 export async function mountAvailability(app) {

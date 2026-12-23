@@ -278,6 +278,19 @@ export function registerOrganizar(x) {
     families.sort((a, b) => a.thisWeek - b.thisWeek || a.name.localeCompare(b.name));
     return { date, start, end, families };
   });
+  // Cambiar el horario solo unos días (o devolverles el de siempre). Las visitas confirmadas no se tocan.
+  route('POST', '/api/pro/day-hours', (c) => {
+    const p = needPro(c), today = localParts(c.now).date;
+    const dates = [...new Set((c.body.dates || []).map(String))].filter((d) => DATE.test(d) && d >= today).slice(0, 7);
+    if (!dates.length) fail(400, 'Elige un día');
+    if ((p.exceptions || []).some((e) => e.absenceId && dates.includes(e.date))) fail(409, 'Ese día está en tus vacaciones. Cámbialo ahí.');
+    const usual = c.body.usual === true;
+    const windows = usual ? null : (Array.isArray(c.body.windows) ? c.body.windows : []).slice(0, 4).map(([a, b]) => [Number(a), Number(b)]).sort((x2, y2) => x2[0] - y2[0]);
+    if (windows?.some(([a, b], i) => !(a >= 0 && b <= 24 * 60 && b - a >= 30 && a % 15 === 0 && b % 15 === 0) || (i && a < windows[i - 1][1]))) fail(400, 'Ese horario no es válido');
+    p.exceptions = [...(p.exceptions || []).filter((e) => !dates.includes(e.date)), ...(usual ? [] : dates.map((date) => ({ date, windows, note: '' })))].sort((x2, y2) => x2.date.localeCompare(y2.date));
+    const out = c.db.visits.filter((v) => v.profileId === p.id && dates.includes(v.date) && ACTIVE_VISIT.has(v.status) && !windowsFor(p, v.date).some(([a, b]) => a <= v.start && v.start + v.dur <= b));
+    return { days: dates.map((date) => ({ date, windows: windowsFor(p, date) })), outside: out.map((v) => ({ ...kid(v), name: firstName(c.db, v.clientId) })) };
+  });
   // La conversación de una casa (se abre si aún no la hay).
   route('POST', '/api/relations/:id/chat', (c) => {
     const rel = relationFor(c, c.params.id);
@@ -343,5 +356,5 @@ export function registerOrganizar(x) {
     }
     for (const [userId, list] of pending) say(userId, list.length === 1 ? `Te falta organizar la semana con ${firstName(db, list[0].clientId)}.` : `Todavía tienes ${list.length} casas pendientes de organizar.`, `/profesional/organizar?semana=${from}`, `orgp:${from}`);
   }
-  return { cards, facts, rev, payPlanOf, arrangement, cleanArrangement, reminders };
+  return { cards, facts, rev, payPlanOf, arrangement, cleanArrangement, reminders, freeOn };
 }

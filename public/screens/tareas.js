@@ -3,7 +3,8 @@
 // y lo va marcando. Se trabaja dentro del tiempo acordado: no cambia el horario ni el precio,
 // y si no da tiempo, se dice qué ha quedado pendiente. Nada se envía sin pulsar «Guardar y avisar».
 import { route, act, api, navigate, rerender, S, esc, icon, toast, panel } from '../core.js';
-import { fmtTime, fmtDateLong, cap } from '../shared/time.js';
+import { fmtTime, fmtDateLong, fmtDayNum, cap } from '../shared/time.js';
+import { relNav } from './espacio.js';
 
 const nameOf = (items, id) => items.find((x) => x.id === id)?.name || id;
 
@@ -44,7 +45,7 @@ export function visitPlanCard(r, weekdays = ['', 'lunes', 'martes', 'miércoles'
   return `<div class="card section plan-card"><p class="bold">${icon('list', 'sm')} ${isPro ? 'Qué hacer en esta visita' : 'Lo que hay que hacer'}</p><p class="xs muted">${esc(sourceText(plan, weekdays))}</p>
     <div style="margin-top:6px">${list}</div>
     ${asks ? `<p class="xs muted" style="margin-top:6px">Preparar la comida solo si lo habéis hablado.</p>` : ''}
-    <p class="xs muted" style="margin-top:6px">Dentro del tiempo acordado.</p>
+    ${r.left?.length ? `<p class="small" style="margin-top:8px"><b>Quedó pendiente:</b> ${esc(r.left.map((id) => nameOf(items, id)).join(', '))}</p>${r.canCarry ? `<button type="button" class="btn secondary block" style="margin-top:8px" data-act="carry" data-id="${v.id}">Pasar a la próxima visita</button>` : ''}` : ''}
     ${editable ? `<div class="stack" style="margin-top:10px"><button type="button" class="btn secondary block" data-act="prepVisit" data-id="${v.id}">Cambiar solo esta visita</button>${plan.source === 'visita' ? `<button type="button" class="btn ghost block" data-act="prepReset" data-id="${v.id}">Volver a lo de siempre</button>` : ''}</div>` : ''}
     ${!isPro && r.relationId && editable ? `<a class="small" style="display:inline-block;margin-top:8px" href="/relacion/${encodeURIComponent(r.relationId)}/tareas">Cambiar lo de cada día</a>` : ''}
   </div>`;
@@ -97,17 +98,16 @@ route('/relacion/:id/tareas', async ({ params, query }) => {
   const homeNav = P.homes.length ? `<nav class="plan-tabs section" aria-label="Vivienda">${[{ id: null, name: 'Todas las casas' }, ...P.homes].map((h) => `<a class="plan-tab ${h.id === P.homeId ? 'on' : ''}" ${h.id === P.homeId ? 'aria-current="page"' : ''} href="${self}${h.id ? `?casa=${h.id}` : ''}">${esc(h.name)}</a>`).join('')}</nav><p class="xs muted" style="margin-top:6px">${P.homeId ? 'Solo para esta casa.' : 'Vale para todas.'}</p>` : '';
   if (!isClient) {
     const rows = days.filter((k) => P.days[k]).map((k) => `<div class="card flat section"><p class="bold">${esc(k === '0' ? 'Cualquier día' : label(k))}</p><div style="margin-top:4px">${planLines(P.days[k], P.items)}</div></div>`).join('');
-    const body = `<div class="pad section"><h1>Qué hacer en casa de ${esc(other)}</h1>
-      <p class="muted small">Dentro del tiempo acordado. Si no da tiempo, díselo.</p>${homeNav}
+    const body = `${relNav(params.id, 'tareas', P.conversationId)}<div class="pad section"><h1 class="sr-only">Qué hacer en casa de ${esc(other)}</h1>${homeNav}
       ${rows || `<div class="card flat section"><p class="small">${esc(other)} todavía no ha indicado nada.</p></div>`}
       ${P.upcoming.length ? `<div class="section"><h2 class="h3">Próximas visitas</h2>${P.upcoming.map((u) => `<a class="list-item" href="/visitas/${u.id}"><span class="grow"><b class="small">${esc(cap(fmtDateLong(u.date)))} · ${fmtTime(u.start)}</b><br><span class="xs muted">${u.home ? `${esc(u.home)} · ` : ''}${esc(sourceText(u.plan, P.weekdays))}${u.plan.first ? ` · empieza por ${esc(nameOf(P.items, u.plan.first).toLowerCase())}` : ''}</span></span>${icon('chev', 'sm')}</a>`).join('')}</div>` : ''}
     </div>`;
     return { title: 'Qué hacer', body, backTo: `/relacion/${encodeURIComponent(params.id)}` };
   }
   const tabs = `<div class="plan-tabs" role="tablist" aria-label="Día">${days.map((k) => `<button type="button" role="tab" aria-selected="${T.day === k}" class="plan-tab ${T.day === k ? 'on' : ''}" data-act="planDay" data-k="${k}">${esc(label(k))}${filled(k) ? ' <span class="dot-on" aria-label="con indicaciones"></span>' : ''}</button>`).join('')}</div>`;
-  const body = `<div class="pad section"><h1>Lo que hay que hacer</h1>
-    <p class="muted small">Dentro del tiempo acordado.</p>
-    ${homeNav}<div class="section">${tabs}</div>
+  const body = `${relNav(params.id, 'tareas', P.conversationId)}<div class="pad section"><h1 class="sr-only">Lo que hay que hacer</h1>
+    ${P.upcoming.length ? `<h2 class="h3">Próxima visita</h2>${P.upcoming.slice(0, 1).map((u) => `<button type="button" class="list-item wk-pick" data-act="prepVisit" data-id="${u.id}"><span class="grow"><b>${esc(cap(fmtDayNum(u.date)))}, ${fmtTime(u.start)}–${fmtTime(u.start + u.dur)}</b><br><span class="small muted">${esc(u.plan.tasks.map((id) => nameOf(P.items, id)).join(', ') || 'Sin indicaciones')}</span></span><span class="small bold">Cambiar</span></button>`).join('')}<h2 class="h3 gap">En todas las visitas</h2>` : ''}
+    ${homeNav}<div style="margin-top:8px">${tabs}</div>
     <p class="xs muted" style="margin-top:6px">${T.day === '0' ? 'Vale para todos los días.' : T.day === '8' ? 'Se añade a la primera visita del mes.' : `Solo los ${esc(label(T.day).toLowerCase())}.`}</p>
     <form id="planForm" class="card section" data-k="${T.day}"><div data-dayform>${dayForm(T.draft[T.day], P.items, other)}</div>
       ${filled(T.day) ? `<button type="button" class="btn ghost sm" style="margin-top:8px" data-act="planClear">Vaciar este día</button>` : ''}</form>
