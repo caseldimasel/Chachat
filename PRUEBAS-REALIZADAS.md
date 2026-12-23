@@ -1,5 +1,7 @@
 # Pruebas realizadas
 
+> **Última ejecución: 23/12/2026.** `npm test` 185/185 · `npm run organizar` 40/40 (dos cuentas, 390 y 320 px). El resto de recorridos y sus resultados están en ESTADO-DEL-PROYECTO.md. Los 15 casos de chat y calendario, uno a uno, en PLAN-CHAT-Y-CALENDARIO.md. Lo que sigue es la primera etapa (21/12).
+
 Todas las pruebas de esta lista **se han ejecutado de verdad** contra el servidor HTTP real con una base de datos temporal (`npm test`), o en un navegador Chromium (`node scripts/e2e.mjs`). Ninguna se ha dado por buena solo con leer el código.
 
 - Salida completa de la última ejecución: [`docs/evidencias/npm-test.txt`](docs/evidencias/npm-test.txt). Resultado: **26 de 26 correctas** (21/12/2026).

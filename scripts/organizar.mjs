@@ -328,8 +328,8 @@ const RUN = {
     const at = (date, min) => api('POST', '/demo/clock', { to: { date, min } });
     await step('i1', 'Carmen olvidó pulsar «Empezar»: cierra la visita después y Jaime paga', async () => {
       await at(a.date, 13 * 60); await C.go('/profesional/hoy'); await C.see('¿Has terminado en casa de Jaime?'); await C.shot('i1a-hoy');
-      await C.click('.alert-card:has-text("¿Has terminado")'); await C.see('Terminar la visita'); await C.click('button:has-text("He terminado")'); await C.see('Visita terminada');
-      await J.go(`/visitas/${a.id}/cierre`); await J.click('[data-act=confirmPay]'); await J.settle(500); same(await st(a.id), 'completada', 'visita');
+      await C.click('.alert-card:has-text("¿Has terminado")'); await C.see('Terminar la visita'); await C.click('button:has-text("He terminado")'); await C.see('Se cobra cuando lo confirme Jaime');
+      await J.go(`/visitas/${a.id}/cierre`); await J.see('¿Ha venido Carmen?', 'No ha venido'); await J.shot('i1b-jaime'); await J.click('[data-act=confirmPay]'); await J.settle(500); same(await st(a.id), 'completada', 'visita');
     });
     await step('i2', 'Carmen no aparece: Jaime lo dice, ella lo reconoce y no se cobra', async () => {
       await at(b.date, 9 * 60 + 40); await J.go(`/visitas/${b.id}`); await J.click('[data-act=notDone]'); await J.see('No pagas nada mientras se aclara'); await J.shot('i2a-no-ha-venido'); await J.click('.panel [data-ok]'); await J.see('Has dicho que Carmen no ha venido'); await J.shot('i2b-dicho');

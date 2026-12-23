@@ -20,7 +20,8 @@
     "acuerdo": "node scripts/acuerdo.mjs",
     "ausencias": "node scripts/ausencias.mjs",
     "casas": "node scripts/casas.mjs",
-    "efectivo": "node scripts/efectivo.mjs"
+    "efectivo": "node scripts/efectivo.mjs",
+    "organizar": "node scripts/organizar.mjs"
   },
   "engines": {
     "node": ">=20"

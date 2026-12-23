@@ -1,4 +1,14 @@
-# Errores corregidos (rediseño del buscador, 21/12/2026)
+# Errores corregidos
+
+## Chat y calendario (23/12/2026)
+- **Una visita sin «Empezar» se quedaba abierta para siempre y no se cobraba.** Ahora se pregunta a las dos partes (D-30).
+- **La forma de pago elegida en el chat se perdía** si antes había que poner la dirección o la tarjeta.
+- **Una contrapropuesta y un cambio decían a qué hora era otra visita.** Ya no dicen nada de otras casas.
+- **La reserva confirmada salía dos veces en el chat**, como tarjeta y como mensaje.
+- **«Pendiente: CocinaPendiente: Baños»**, pegado al cerrar la visita. Ahora es una línea.
+- **A 320 px**: el panel de horas se salía, las pestañas saltaban de línea, «Pagada» se pegaba al importe y la campana quedaba bajo su número.
+
+# Rediseño del buscador (21/12/2026)
 
 ## Segunda parte (buscador, servicios y chat)
 7. **El asistente de horas quedaba debajo del buscador** («#hsGo intercepts pointer events»). Se ha corregido la capa (`z-index` del buscador 70, paneles 80), y Escape ya no cierra el buscador si hay un panel abierto.

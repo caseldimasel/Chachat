@@ -666,7 +666,7 @@ route('/visitas/:id', async ({ params }) => {
     ${actionsHtml ? `<div class="section">${actionsHtml}</div>` : ''}${cashBlock(r)}
     ${isPro ? addressCard(v.status === 'confirmada' ? r.home : { ...r.home, accessLater: false }) : ''}
     ${visitPlanCard(r)}
-    ${v.tasksDone?.length || v.tasksPending?.length ? `<div class="section"><h2 class="h3">Tareas</h2>${(v.tasksDone || []).map((t) => `<p class="small badge-ok">${icon('check', 'sm')} ${esc(t)}</p>`).join('')}${(v.tasksPending || []).map((t) => `<p class="small badge-warn">Pendiente: ${esc(t)}</p>`).join('')}</div>` : ''}
+    ${v.tasksDone?.length || v.tasksPending?.length ? `<div class="section"><h2 class="h3">Tareas</h2>${tasksSum(v)}</div>` : ''}
     <div class="row section" style="gap:8px"><a class="btn secondary grow" href="/mensajes/${r.request.conversationId}">${icon('chat', 'sm')} Escribir</a><a class="btn secondary grow" href="/ayuda/nueva?visita=${v.id}">${icon('help', 'sm')} Ayuda</a></div>
     ${isPro && r.home ? `<details class="fold section"><summary>Mis notas${r.proNote ? ' · 1' : ''}</summary><form data-submit="saveProNote" data-client="${v.clientId}"><textarea class="input" name="text" rows="3" maxlength="1000" aria-label="Notas privadas sobre esta casa" placeholder="Solo las ves tú. Sin claves.">${esc(r.proNote || '')}</textarea><button class="btn secondary sm" style="margin-top:8px">Guardar</button></form></details>` : ''}
     <details class="fold${isPro && r.home ? '' : ' section'}" ${['en_curso', 'pendiente_cierre'].includes(v.status) ? 'open' : ''}><summary>Qué ha pasado</summary><ul class="timeline" style="margin-top:8px">${evs}</ul></details>
@@ -675,6 +675,8 @@ route('/visitas/:id', async ({ params }) => {
   </div>`;
   return { title: 'Visita', body, backTo: isPro ? '/profesional/hoy' : '/reservas' };
 });
+// Lo hecho y lo que no dio tiempo, en dos líneas.
+const tasksSum = (v) => `${v.tasksDone?.length ? `<p class="small">${icon('check', 'sm')} Hecho: ${esc(v.tasksDone.join(', '))}</p>` : ''}${v.tasksPending?.length ? `<p class="small">Pendiente: ${esc(v.tasksPending.join(', '))}</p>` : ''}`;
 const SAVED = 'Guardado. Se envía al volver la conexión.';
 act('visitEvent', async (el) => {
   try {
@@ -691,7 +693,7 @@ act('notDone', (el) => {
   const p = panel(pro ? `<h2>¿Qué pasó?</h2><div class="stack"><button type="button" class="btn secondary block" data-act="clientAbsent" data-id="${id}" data-close>No había nadie en casa</button><button type="button" class="btn secondary block" data-ok>No pude ir</button></div><p class="small muted" style="margin-top:8px">Si no fuiste, no se cobra.</p>`
     : `<h2>¿No ha venido ${esc(name)}?</h2><p class="small muted">No pagas nada mientras se aclara.</p><div class="stack" style="margin-top:12px"><button type="button" class="btn primary block" data-ok>No ha venido</button><button type="button" class="btn ghost block" data-close>Volver</button></div>`, { label: 'La visita no se ha hecho' });
   p.el.querySelector('[data-ok]').onclick = async () => {
-    try { await api(`/visits/${id}/event`, { method: 'POST', body: { type: t } }); p.close(); toast(pro ? 'Anotado. No se cobra.' : 'Anotado. No se cobra nada.'); rerender(); }
+    try { await api(`/visits/${id}/event`, { method: 'POST', body: { type: t } }); p.close(); toast(pro ? 'Anotado. No se cobra.' : 'Anotado. No se cobra nada.'); navigate(`/visitas/${id}`, { replace: true }); }
     catch (e) { p.close(); toast(e.message); }
   };
 });
@@ -715,7 +717,7 @@ route('/visitas/:id/cierre', async ({ params, query }) => {
   if (r.role === 'pro') {
     if (v.status !== 'en_curso' && !r.leftOpen) { navigate(`/visitas/${v.id}`, { replace: true }); return { body: '' }; }
     const names = Object.fromEntries((r.planItems || []).map((x) => [x.id, x.name]));
-    const planned = (r.plan?.tasks || []).map((id) => ({ name: names[id] || id, done: !!v.checks?.[id] }));
+    const planned = (r.plan?.tasks || []).map((id) => ({ name: names[id] || id, done: !v.startedAt || !!v.checks?.[id] }));
     const tasks = planned.length ? planned : (r.request.priorities?.length ? r.request.priorities : r.request.tasks.map((t) => taskById(t)?.name)).map((name) => ({ name, done: true }));
     const body = `<div class="pad section"><h1>Terminar la visita</h1>
       <form data-submit="finishVisit" data-id="${v.id}" class="card section"><p class="bold">Duración: ${durLabel(v.dur)} (${fmtTime(v.start)}–${fmtTime(v.start + v.dur)})</p>${v.extensions?.filter((e) => e.status === 'aceptada').map((e) => `<p class="small">Extra aceptado: ${e.minutes} min · ${money(e.priceDelta)}</p>`).join('') || ''}
@@ -730,8 +732,8 @@ route('/visitas/:id/cierre', async ({ params, query }) => {
   const done = v.status === 'completada';
   const req = await api(`/requests/${r.request.id}`);
   const body = `<div class="pad section">
-    ${!done ? `<h1>¿Todo bien con la visita?</h1><div class="card section"><p class="bold">${esc(fmtSlot(v))}</p><p class="small">${esc(r.profile.displayName)} · ${durLabel(v.dur)}</p>${v.bookedDur && v.bookedDur > v.dur ? `<p class="small badge-ok">${icon('check', 'sm')} Terminó antes: pagas ${durLabel(v.dur)} en lugar de ${durLabel(v.bookedDur)}</p>` : ''}${v.extensions?.filter((e) => e.status === 'aceptada').map((e) => `<p class="small">Incluye ${e.minutes} min adicionales aceptados (${money(e.priceDelta)})</p>`).join('') || ''}${(v.tasksDone || []).map((t) => `<p class="small badge-ok">${icon('check', 'sm')} ${esc(t)}</p>`).join('')}${(v.tasksPending || []).map((t) => `<p class="small badge-warn">Pendiente: ${esc(t)}</p>`).join('')}<p class="num" style="margin-top:8px;font-size:20px;font-weight:700">${money(v.breakdown.total)}</p></div>
-      ${v.status === 'pendiente_cierre' ? `${v.cash?.status === 'declarado' ? '' : `<div class="stack section"><button class="btn primary block" data-act="confirmPay" data-id="${v.id}" data-total="${v.breakdown.total}">${r.request?.payPlan && r.request.payPlan !== 'visita' ? 'Confirmar la visita' : `Confirmar y pagar ${money(v.breakdown.total)}`}</button></div>`}${cashBlock(r)}<button class="btn ghost block" data-act="needHelp" data-id="${v.id}">Algo no ha ido bien</button>` : `<p class="note info">${icon('info')} La visita aún no ha terminado.</p>`}`
+    ${!done ? `<h1>${v.needsYes ? `¿Ha venido ${esc(r.profile.firstName)}?` : '¿Todo bien con la visita?'}</h1><div class="card section"><p class="bold">${esc(fmtSlot(v))}</p><p class="small">${esc(r.profile.displayName)} · ${durLabel(v.dur)}</p>${v.bookedDur && v.bookedDur > v.dur ? `<p class="small badge-ok">${icon('check', 'sm')} Terminó antes: pagas ${durLabel(v.dur)} en lugar de ${durLabel(v.bookedDur)}</p>` : ''}${v.extensions?.filter((e) => e.status === 'aceptada').map((e) => `<p class="small">Incluye ${e.minutes} min adicionales aceptados (${money(e.priceDelta)})</p>`).join('') || ''}${tasksSum(v)}<p class="num" style="margin-top:8px;font-size:20px;font-weight:700">${money(v.breakdown.total)}</p></div>
+      ${v.status === 'pendiente_cierre' ? `${v.cash?.status === 'declarado' ? '' : `<div class="stack section"><button class="btn primary block" data-act="confirmPay" data-id="${v.id}" data-total="${v.breakdown.total}">${r.request?.payPlan && r.request.payPlan !== 'visita' ? 'Confirmar la visita' : `Confirmar y pagar ${money(v.breakdown.total)}`}</button></div>`}${cashBlock(r)}${v.needsYes ? `<button type="button" class="btn secondary block" data-act="notDone" data-t="no_ha_venido" data-id="${v.id}" data-name="${esc(r.profile.firstName)}">No ha venido</button>` : ''}<button class="btn ghost block" data-act="needHelp" data-id="${v.id}">Algo no ha ido bien</button>` : `<p class="note info">${icon('info')} La visita aún no ha terminado.</p>`}`
     : v.cash?.status === 'confirmado' ? cashBlock(r) : v.billing && v.billing !== 'cobrado' ? `<div class="note ok">${icon('checkCircle')}<div><b>Visita confirmada.</b> Se paga ${esc(r.request.payPlanText.toLowerCase())}.</div></div>${cashBlock(r)}`
     : `<div class="note ok">${icon('checkCircle')}<div><b>Visita confirmada.</b> Cobrado ${money(r.payment?.capturedCents || v.breakdown.total)}. ${r.payment?.receiptId ? `<a href="/cuenta/pagos/${r.payment.receiptId}">Ver recibo</a>` : ''}</div></div>`}
     ${done && (req.review.eligible || (req.review.updatable && query.actualizar)) ? reviewForm(r, req, !!query.actualizar) : ''}
@@ -753,7 +755,7 @@ function reviewForm(r, req, update = false) {
 }
 act('finishVisit', async (f, data) => {
   const fd = new FormData(f);
-  try { const out = await visitStep(f.dataset.id, { type: 'terminar', tasksDone: fd.getAll('done'), tasksPending: [...[...f.querySelectorAll('input[name=done]:not(:checked)')].map((x) => x.value), ...(data.pending ? [data.pending] : [])], workedMin: Number(fd.get('workedMin')) || undefined, note: data.note || '' }); if (out.queued) return toast(SAVED); toast('Visita terminada'); navigate(`/visitas/${f.dataset.id}`, { replace: true }); }
+  try { const out = await visitStep(f.dataset.id, { type: 'terminar', tasksDone: fd.getAll('done'), tasksPending: [...[...f.querySelectorAll('input[name=done]:not(:checked)')].map((x) => x.value), ...(data.pending ? [data.pending] : [])], workedMin: Number(fd.get('workedMin')) || undefined, note: data.note || '' }); if (out.queued) return toast(SAVED); toast(out.waits ? `Listo. Se cobra cuando lo confirme ${out.waits}.` : 'Visita terminada'); navigate(`/visitas/${f.dataset.id}`, { replace: true }); }
   catch (e) { toast(e.message); }
 });
 act('confirmPay', async (el) => {

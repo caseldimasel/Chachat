@@ -861,12 +861,18 @@ function sendReminders(db, now) {
   }
   // Visitas que se han quedado abiertas: primero a quien trabaja; si sigue igual, al hogar.
   for (const v of db.visits) {
+    if (v.needsYes && v.status === 'pendiente_cierre' && now - v.finishedAt >= 20 * H1) say(v.clientId, `¿Vino ${profileOf(db, v.profileId).firstName} el ${fmtDayNum(v.date).toLowerCase()}? No se cobra hasta que lo confirmes.`, `/visitas/${v.id}/cierre`, `si:${v.id}`, { kind: 'action', group: v.requestId });
     const end = localToMs(v.date, v.start + v.dur);
     if (!leftOpen(v, now) || now - end < H1 || now - end > 7 * 24 * H1) continue;
     say(v.proUserId, `¿Has terminado en casa de ${firstName(db, v.clientId)}? Márcalo para poder cobrar.`, `/visitas/${v.id}/cierre`, `fin:${v.id}`, { kind: 'action', group: v.requestId });
     if (now - end >= 5 * H1) say(v.clientId, `¿Vino ${profileOf(db, v.profileId).firstName} el ${fmtDayNum(v.date).toLowerCase()}? Confírmalo.`, `/visitas/${v.id}`, `vino:${v.id}`, { kind: 'action', group: v.requestId });
   }
   ORG.reminders(db, now, say);
+  // El viernes, si hay dinero listo para enviar a su banco. Una vez por semana como mucho.
+  if (weekday(today) === 5 && hourNow >= 17 * 60) for (const a of db.payoutAccounts || []) {
+    const cents = a.status === 'verificada' ? proBalances(db, a.userId).available : 0;
+    if (cents >= 1000) say(a.userId, `Ya puedes enviar ${fmtMoney(cents)} a tu cuenta.`, '/profesional/saldo', `saldo:${a.userId}:${today}`);
+  }
   // El domingo por la tarde, la semana que viene de un vistazo.
   if (weekday(today) === 7 && hourNow >= 18 * 60) {
     const until = addDays(today, 7), week = new Map();
@@ -949,6 +955,7 @@ export function tick(db, now) {
       voidPayment(db, now, pay, 'retención caducada'); pay.status = 'caducado';
       if (r) authorizeVisit(db, now, v, r);
     }
+    if (v.needsYes && v.status === 'pendiente_cierre') continue; // no se marcó el inicio: el silencio no vale como «sí»
     if (v.cash?.status === 'declarado') continue; // el hogar dice que pagó en efectivo: se espera a quien lo recibe
     // Cobro definitivo automático unas horas después de terminar, salvo incidencia abierta.
     if (grouped(r) && v.status === 'pendiente_cierre' && v.finishedAt && now - v.finishedAt >= S2.captureAfterEndHours * 3600000 && !openIncidentOn(db, v.id)) { closeGroupedVisit(db, now, v, r, 'sistema'); continue; }
@@ -2733,13 +2740,14 @@ route('POST', '/api/visits/:id/event', (c) => {
   if (type === 'empezar') { v.status = 'en_curso'; v.startedAt = at; }
   const gone = noShowOf(c.db, v);
   if (type === 'no_ha_venido') {
-    if (v.status !== 'confirmada') fail(409, 'Esta visita ya ha empezado o ya está cerrada');
+    if (v.status !== 'confirmada' && !(v.needsYes && v.status === 'pendiente_cierre')) fail(409, 'Esta visita ya ha empezado o ya está cerrada');
     if (c.now < startMs + 30 * 60000) fail(409, 'Espera media hora desde la hora de inicio y escríbele antes por el chat');
     v.status = 'incidencia';
     c.db.incidents.push(newIncident(c.db, c.now, { reporterId: c.user.id, visitId: v.id, requestId: v.requestId, proUserId: v.proUserId, reason: 'profesional_ausente', description: String(c.body.note || 'No ha venido a la visita').slice(0, 2000), status: 'en_revision' }));
   }
   if (type === 'ha_venido') { // el hogar corrige lo que dijo, o confirma una visita que nadie cerró
-    if (gone) { closeNoShow(c, gone, 'Sí vino: lo ha corregido el hogar'); v.status = 'confirmada'; } else if (!leftOpen(v, c.now)) fail(409, 'Podrás confirmarla cuando termine');
+    if (gone) { closeNoShow(c, gone, 'Sí vino: lo ha corregido el hogar'); v.status = 'confirmada'; } else if (v.needsYes && v.status === 'pendiente_cierre') { v.needsYes = false; } else if (!leftOpen(v, c.now)) fail(409, 'Podrás confirmarla cuando termine');
+    v.needsYes = false;
     if (leftOpen(v, c.now)) finishVisit(c, v);
   }
   if (type === 'no_fui') {
@@ -2763,6 +2771,7 @@ route('POST', '/api/visits/:id/event', (c) => {
   }
   if (type === 'terminar') {
     if (v.status !== 'en_curso' && !(v.status === 'confirmada' && at >= endMs)) fail(409, 'Primero empieza la visita');
+    if (v.status === 'confirmada') v.needsYes = true; // nadie marcó que empezara: solo se cobra si el hogar lo confirma
     finishVisit(c, v); v.tasksDone = c.body.tasksDone || []; v.tasksPending = c.body.tasksPending || [];
     // Si termina antes de lo reservado, se paga el tiempo real (en tramos de 30 min y respetando su mínimo).
     const worked = Number(c.body.workedMin);
@@ -2775,14 +2784,14 @@ route('POST', '/api/visits/:id/event', (c) => {
         v.events.push({ type: 'tiempo_real', at: c.now, by: 'pro', note: `${durLabel(real)} en lugar de ${durLabel(v.bookedDur)}` });
       }
     }
-    notify(c.db, c.now, v.clientId, `¿Todo bien con la visita? Confirma y paga ${fmtMoney(v.breakdown.total)}`, `/visitas/${v.id}/cierre`, { kind: 'action', group: v.requestId });
+    notify(c.db, c.now, v.clientId, v.needsYes ? `${profileOf(c.db, v.profileId).firstName} dice que hizo la visita del ${fmtDayNum(v.date).toLowerCase()}. No se cobra hasta que lo confirmes.` : `¿Todo bien con la visita? Confirma y paga ${fmtMoney(v.breakdown.total)}`, `/visitas/${v.id}/cierre`, { kind: 'action', group: v.requestId });
   }
   const labels = { no_ha_venido: 'dice que no has ido a la visita. Si no es así, escríbele', ha_venido: 'confirma que la visita se hizo', cliente_ausente: 'dice que no había nadie en casa. Soporte revisará lo ocurrido', de_camino: 'va de camino', he_llegado: 'ha llegado', empezar: 'ha empezado la visita', terminar: 'ha terminado la visita', no_consigo_entrar: 'no consigue entrar', retraso: 'avisa de un retraso', aviso: 'ha dejado un aviso' };
   v.events.push({ type, at, by: role, note: String(c.body.note || '').slice(0, 300) });
   const other = role === 'pro' ? v.clientId : v.proUserId;
   const who = role === 'pro' ? profileOf(c.db, v.profileId).firstName : firstName(c.db, v.clientId);
   if (type !== 'terminar') notify(c.db, c.now, other, `${who} ${labels[type]}${c.body.note ? `: «${String(c.body.note).slice(0, 80)}»` : ''}`, `/visitas/${v.id}`, { kind: ['no_consigo_entrar', 'no_ha_venido'].includes(type) ? 'action' : 'info', group: v.requestId });
-  return { ok: true, status: v.status };
+  return { ok: true, status: v.status, ...(v.needsYes && type === 'terminar' ? { waits: firstName(c.db, v.clientId) } : {}) };
 });
 const EXT_MIN = [15, 30, 45, 60, 90, 120];
 function extensionQuote(c, v, minutes) {

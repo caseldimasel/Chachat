@@ -35,6 +35,15 @@ Convenciones:
 | `reports`, `audit`, `blockedUsers` | Denuncias, registro de actuaciones de soporte (operador, motivo, resultado) y bloqueos | |
 | `demo` | `offsetMs, refMonday` | Reloj de demo y lunes de referencia |
 
+Campos que añade la organización desde el chat (sin colecciones nuevas):
+
+- `conversations.skips{lunes: {by, at}}`: «Esta semana no».
+- `messages.kind`: `availability` (guarda `from`–`to`, o `gaps[]` si ofrece un hueco concreto; las horas se calculan al mirar), `change`, `extension`, `term`, `audio`. La tarjeta guarda solo el identificador.
+- `requests.payPlan`: `visita`, `semana`, `quincena` o `mes`.
+- `changes.items[].to.extra` (dividir) y `items[].to.join` + `also` (juntar).
+- `visits.joinedTo`: visita en la que se ha unido. `visits.needsYes`: cerrada sin marcar el inicio; solo se cobra si el hogar lo confirma.
+- «Cómo os organizáis» es un acuerdo aceptado con `topic: 'organizacion'`.
+
 ## Reglas de disponibilidad (`server/availability.js`)
 
 Una fecha es válida si: la duración cumple el mínimo general y el del servicio; respeta la antelación mínima; cae dentro de una ventana semanal o de la excepción de ese día (las excepciones sustituyen al horario semanal); no choca con visitas activas ni bloqueos, contando el margen de desplazamiento; y la zona está cubierta (barrio propio o dentro del radio desde su punto público). Para cada fecha no válida se guarda el motivo y se busca la alternativa más cercana ese mismo día (máximo ±2 h).

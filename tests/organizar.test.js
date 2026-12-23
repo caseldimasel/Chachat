@@ -387,6 +387,11 @@ test('Nadie pulsó «Empezar»: la visita no se queda atascada; la cierra quien 
   assert.ok(!(await notes(jorge)).some((x) => /¿Vino/.test(x)), 'al hogar, más tarde y solo si sigue abierta');
   await ok(sara, 'POST', `/api/visits/${a.id}/event`, { type: 'terminar', tasksDone: ['Cocina'] });
   assert.equal((await visitsOf(jorge, r.id))[0].status, 'pendiente_cierre');
+  // Nadie marcó que empezara: el silencio del hogar no la cobra. Se le vuelve a preguntar una vez.
+  await clock({ to: { date: addDays(mon, 1), min: H(10) } });
+  assert.equal((await visitsOf(jorge, r.id))[0].status, 'pendiente_cierre');
+  assert.equal((await notes(jorge)).filter((x) => /No se cobra hasta que lo confirmes/.test(x)).length, 2);
+  await ok(jorge, 'POST', `/api/visits/${a.id}/confirm`, { idempotencyKey: 'a' });
   // La segunda no la cierra nadie hasta la noche: el hogar la confirma y paga.
   await clock({ to: { date: addDays(mon, 1), min: H(18) } });
   await ok(sara, 'GET', '/api/pro/today');
@@ -472,4 +477,51 @@ test('«Esta semana no»: deja de estar pendiente, no se avisa más y proponer v
   assert.ok(!(await ok(jorge, 'GET', '/api/notifications')).notifications.some((n) => /Organizamos la próxima semana/.test(n.text)));
   await propose(jorge, conv, list([addDays(next, 1), H(9), 180]));
   assert.equal(await st(), 'responder');
+});
+
+test('El viernes, un solo aviso si hay dinero listo para enviar al banco', async () => {
+  const { sara, jorge, conv } = await pair();
+  const mon = addDays(ref, 7);
+  const r = (await propose(jorge, conv, list([mon, H(9), 180]))).request;
+  await ok(sara, 'POST', `/api/requests/${r.id}/accept`, {});
+  const [a] = await visitsOf(jorge, r.id);
+  await doVisit(jorge, sara, a.id);
+  const notes = async () => (await ok(sara, 'GET', '/api/notifications')).notifications.filter((n) => /Ya puedes enviar/.test(n.text));
+  await clock({ to: { date: addDays(mon, 3), min: H(18) } });
+  assert.equal((await notes()).length, 0, 'el jueves no');
+  await clock({ to: { date: addDays(mon, 4), min: H(17) + 5 } });
+  await clock({ to: { date: addDays(mon, 4), min: H(20) } });
+  const l = await notes(), bal = (await ok(sara, 'GET', '/api/pro/balance')).balances.available;
+  assert.equal(l.length, 1);
+  assert.match(l[0].text.replace(/\s/g, ' '), new RegExp(`Ya puedes enviar ${(bal / 100).toLocaleString('es-ES', { minimumFractionDigits: bal % 100 ? 2 : 0 })} € a tu cuenta`));
+});
+
+test('Llega tarde, no le abren, trabaja menos horas o no están de acuerdo: nada se cobra de más', async () => {
+  const { sara, jorge, conv } = await pair();
+  const mon = addDays(ref, 7);
+  const r = (await propose(jorge, conv, list([mon, H(9), 180], [addDays(mon, 1), H(9), 180], [addDays(mon, 2), H(9), 180]))).request;
+  await ok(sara, 'POST', `/api/requests/${r.id}/accept`, {});
+  const [a, b, d] = await visitsOf(jorge, r.id);
+  const paid = async (id) => (await ok(jorge, 'GET', '/api/account/payments')).payments.filter((p) => p.visitId === id).reduce((s, p) => s + (p.capturedCents || 0), 0);
+  // Llega tarde: avisa y la visita sigue.
+  await clock({ to: { date: mon, min: H(8) + 40 } });
+  await ok(sara, 'POST', `/api/visits/${a.id}/event`, { type: 'retraso', note: 'Unos 20 min' });
+  assert.ok((await ok(jorge, 'GET', '/api/notifications')).notifications.some((n) => /20 min/.test(n.text)));
+  await clock({ to: { date: mon, min: H(9) + 20 } });
+  await ok(sara, 'POST', `/api/visits/${a.id}/event`, { type: 'empezar' });
+  // Hace dos horas en vez de tres: se paga lo trabajado.
+  await clock({ to: { date: mon, min: H(11) + 20 } });
+  await ok(sara, 'POST', `/api/visits/${a.id}/event`, { type: 'terminar', tasksDone: [], workedMin: 120 });
+  const va = (await ok(jorge, 'GET', `/api/visits/${a.id}`)).visit;
+  assert.equal(va.dur, 120); assert.ok(va.breakdown.total < a.totalCents);
+  await ok(jorge, 'POST', `/api/visits/${a.id}/confirm`, { idempotencyKey: 'a' });
+  assert.equal(await paid(a.id), va.breakdown.total);
+  // No le abren: no se cobra solo; lo mira soporte.
+  await clock({ to: { date: b.date, min: H(9) + 40 } });
+  await ok(sara, 'POST', `/api/visits/${b.id}/event`, { type: 'cliente_ausente', note: 'He llamado dos veces' });
+  // No están de acuerdo con las horas: mientras se aclara, no se cobra.
+  await doVisit(jorge, sara, d.id, false);
+  await ok(jorge, 'POST', '/api/incidents', { visitId: d.id, reason: 'horas', description: 'Estuvo dos horas, no tres' });
+  await clock({ to: { date: addDays(d.date, 2), min: H(12) } });
+  assert.equal(await paid(b.id), 0); assert.equal(await paid(d.id), 0);
 });

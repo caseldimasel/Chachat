@@ -1,12 +1,12 @@
 # Estado del proyecto
 
-> **Para retomar en otra sesión**: lee este archivo, después AUDITORIA-CHACHAT.md y PLAN-DE-TRABAJO.md. Ejecuta `npm test` (159/159) antes de tocar nada. Para dejar `docs/evidencias/` como estaba después de las pruebas: `git checkout docs/evidencias`.
+> **Para retomar en otra sesión**: lee este archivo, después AUDITORIA-CHACHAT.md y PLAN-DE-TRABAJO.md. Ejecuta `npm test` (185/185) antes de tocar nada. Para dejar `docs/evidencias/` como estaba después de las pruebas: `git checkout docs/evidencias`.
 
 - **Última actualización**: 23-12-2026
 - **Rama**: `claude/great-wright-lqehsy` (PR #1 contra `main`). GitHub Pages se despliega solo con cada envío a esta rama.
-- **Encargo vigente**: documento maestro (secciones 01–61) ampliado el 22-12 con la visión de la relación completa (secciones 01–44, fases A–K).
-- **Fase actual**: A, C (primera parte) y G (pago semanal o mensual, simulado) comprobadas. Flujo acordado el 22-12: primero una visita para conoceros; si os gusta, la relación se organiza en «Con Sara».
-- **Siguiente tarea exacta**: bloques 1–6 de `docs/PROMPT-MAESTRO.md` hechos. El 7 (pagos reales y facturas) y el 8 (modo empresa) necesitan decisiones y cuentas externas: ver BLOQUEOS-PRODUCCION.md.
+- **Encargo vigente**: chat, calendario y organización de la semana (23-12). Progreso, situaciones y recorridos en [PLAN-CHAT-Y-CALENDARIO.md](PLAN-CHAT-Y-CALENDARIO.md). Antes: documento maestro (secciones 01–61) ampliado el 22-12 con la visión de la relación completa (secciones 01–44, fases A–K).
+- **Fase actual**: fases 1–8 y 10 hechas con dinero de prueba; la 9 (contratación) solo prepara. Flujo acordado el 22-12: primero una visita para conoceros; si os gusta, la relación se organiza en «Con Sara».
+- **Siguiente tarea exacta**: poner en marcha el servidor para que dos móviles compartan datos (B-01; necesita autorización) o entrada y salida de huéspedes en pisos turísticos. Bloques 1–6 de `docs/PROMPT-MAESTRO.md` hechos. El 7 (pagos reales y facturas) y el 8 (modo empresa) necesitan decisiones y cuentas externas: ver BLOQUEOS-PRODUCCION.md.
 
 ## Hecho en esta etapa (comprobado)
 | Cambio | Cómo se ha comprobado |
@@ -29,11 +29,13 @@
 | Varias viviendas: tareas, visitas, resumen y propuestas por casa | `tests/recordatorios.test.js` y `npm run casas` |
 | Recordatorios y «Seguir cuatro semanas más» | `tests/recordatorios.test.js` y `npm run casas` |
 | Dirección exacta con «Cómo llegar», pago en efectivo confirmado por quien cobra, un solo estilo de desplegable y mucho menos texto | `tests/efectivo.test.js` y `npm run efectivo` |
+| Chat para organizarse (compartir horas, semanas, repetir, aceptar parte, mover, dividir, juntar), agenda por casas, espacio compartido e imprevistos | `tests/organizar.test.js` y `npm run organizar` (dos cuentas, 390 y 320 px) |
 | Pausa y reanudación de series | `tests/pausa.test.js` y comprobación en el navegador |
 
 ## Resultados de la última ejecución
 Ejecutado el 23-12-2026:
-- `npm test`: 159 de 159.
+- `npm test`: 185 de 185.
+- `npm run organizar`: 40 de 40 (15 recorridos y 5 imprevistos, a 390 y 320 px).
 - `npm run acuerdo`: 10 de 10. `npm run ausencias`: 10 de 10. `npm run casas`: 14 de 14. `npm run efectivo`: 12 de 12. `npm run tareas`: 16 de 16 (320 y 390 px).
 - `npm run calendario`: 14 de 14. `npm run e2e`: 21 de 21. `npm run recorridos`: 11 de 11.
 - `npm run movil-320`: todas las pantallas caben en 320 px.
