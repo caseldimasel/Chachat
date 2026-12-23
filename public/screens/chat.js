@@ -170,7 +170,8 @@ function subHead(r) {
   const N = r.now, s = r.summary, c = r.conversation;
   if (!N.relationId) return '';
   const v = N.live || N.next;
-  const line = N.live ? `<a class="chat-next" href="/visitas/${v.id}"><span>Ahora</span><b>Hasta las ${fmtTime(v.start + v.dur)}</b>${icon('chev', 'sm')}</a>`
+  const line = N.open ? `<a class="chat-next" href="/visitas/${N.open.id}"><span>${esc(cap(fmtDayNum(N.open.date)))}</span><b>${c.isClient ? `¿Ha venido ${esc(other(r))}?` : '¿Has terminado?'}</b>${icon('chev', 'sm')}</a>`
+    : N.live ? `<a class="chat-next" href="/visitas/${v.id}"><span>Ahora</span><b>Hasta las ${fmtTime(v.start + v.dur)}</b>${icon('chev', 'sm')}</a>`
     : v ? `<a class="chat-next" href="/visitas/${v.id}"><span>Próxima<i class="w-l"> visita</i></span><b>${esc(dayTimeShort(v))}</b>${icon('chev', 'sm')}</a>`
       : s && ['enviada', 'contrapropuesta'].includes(s.status) ? `<p class="chat-next"><span>${s.pendingWith === (c.isClient ? 'client' : 'pro') ? 'Te toca responder' : `Esperando a ${esc(other(r))}`}</span></p>` : '';
   const L = (p, l) => `<a href="${rel(N.relationId)}/${p}">${l}</a>`;
@@ -188,7 +189,7 @@ function cta(r) {
   } else if (N.live) return one(`<a class="btn primary" href="/visitas/${N.live.id}">Ver la visita de hoy</a>`);
   if (!N.published || open || N.live) return '';
   if (!N.known) return c.isClient ? one(`<button type="button" class="btn primary" data-act="weekOpen" ${d}>${icon('calendar', 'sm')} Pedir una visita</button>`) : one(`<button type="button" class="btn primary" data-act="shareHours" ${d}>${icon('calendar', 'sm')} Compartir mis horas libres</button>`);
-  if (!N.nextWeek.visits && !N.nextWeek.waiting && N.arrangement.mode !== 'marcha') return one(`<button type="button" class="btn secondary" data-act="weekOpen" ${d} data-from="${N.nextWeek.from}">Organizar la próxima semana</button>`);
+  if (!N.nextWeek.visits && !N.nextWeek.waiting && !N.nextWeek.skip && N.arrangement.mode !== 'marcha') return one(`<button type="button" class="btn secondary" data-act="weekOpen" ${d} data-from="${N.nextWeek.from}">Organizar la próxima semana</button>`);
   return '';
 }
 // Se abre por el último mensaje. Al repintar, si se estaba leyendo más arriba, no se mueve, salvo que se acabe de enviar algo.
@@ -256,10 +257,10 @@ function changeCard(m, r) {
   const x = r.cards[m.id], name = other(r);
   if (!x) return '';
   const one = x.items.length === 1;
-  const lines = li(x.items.slice(0, 4).map((i) => `<li><s class="muted">${esc(dayTime(i.from))}</s><br><b>${esc(dayTime(i.to))}</b>${i.to.extra ? `<br><b>${esc(dayTime(i.to.extra))}</b>` : ''}</li>`).join('')) + (x.items.length > 4 ? `<p class="small muted">Y ${x.items.length - 4} más</p>` : '');
+  const lines = li(x.items.slice(0, 4).map((i) => `<li><s class="muted">${esc(dayTime(i.from))}</s><br>${i.also ? `<s class="muted">${esc(dayTime(i.also))}</s><br>` : ''}<b>${esc(dayTime(i.to))}</b>${i.to.extra ? `<br><b>${esc(dayTime(i.to.extra))}</b>` : ''}</li>`).join('')) + (x.items.length > 4 ? `<p class="small muted">Y ${x.items.length - 4} más</p>` : '');
   const price = x.samePrice ? '<p class="small">El precio se mantiene.</p>' : x.money ? `<p class="small">Antes ${money(x.money.before)} · Ahora <b>${money(x.money.after)}</b></p>` : '';
   const ST = { aceptado: `${icon('check', 'sm')} Aceptado`, rechazado: 'No aceptado. Sigue como estaba.', retirado: 'Retirado', caducado: 'Sin respuesta. Sigue como estaba.', sustituido: 'Sustituido por otra propuesta' };
-  const foot = x.canAnswer ? btns(B('chgYes', 'primary', 'Aceptar cambio', `data-id="${x.id}"`), one && !x.items[0].to.extra ? B('chgOther', 'secondary', 'Proponer otra hora', `data-id="${x.id}" data-req="${x.requestId}" data-v="${x.items[0].visitId}"`) : '', B('chgNo', 'ghost', 'No puedo', `data-id="${x.id}"`))
+  const foot = x.canAnswer ? btns(B('chgYes', 'primary', 'Aceptar cambio', `data-id="${x.id}"`), one && !x.items[0].to.extra && !x.items[0].also ? B('chgOther', 'secondary', 'Proponer otra hora', `data-id="${x.id}" data-req="${x.requestId}" data-v="${x.items[0].visitId}"`) : '', B('chgNo', 'ghost', 'No puedo', `data-id="${x.id}"`))
     : x.status === 'pendiente' ? `${ended(`Esperando a ${esc(name)}. Hasta entonces sigue como estaba.`)}${btns(B('chgNo', 'ghost', 'Retirar', `data-id="${x.id}" data-w="1"`))}` : ended(ST[x.status] || esc(x.status));
   return card(x.mine, x.mine ? 'Tu cambio' : `${name} propone un cambio`, `${lines}${price}${x.note ? `<p class="small">«${esc(x.note)}»</p>` : ''}${foot}`);
 }

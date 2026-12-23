@@ -367,3 +367,109 @@ test('Las tareas de la visita salen en la agenda y al terminar cada una sabe cu�
   assert.equal(v.after.start, H(15));
   assert.ok(!(await ok(jorge, 'GET', `/api/visits/${items[0].id}`)).after, 'el hogar no ve a dónde va después');
 });
+
+test('Nadie pulsó «Empezar»: la visita no se queda atascada; la cierra quien trabaja o la confirma el hogar', async () => {
+  const { sara, jorge, conv } = await pair();
+  const mon = addDays(ref, 7);
+  const r = (await propose(jorge, conv, list([mon, H(9), 180], [addDays(mon, 1), H(9), 180]))).request;
+  await ok(sara, 'POST', `/api/requests/${r.id}/accept`, {});
+  const [a, b] = await visitsOf(jorge, r.id);
+  await clock({ to: { date: mon, min: H(11) } });
+  await no(409, sara, 'POST', `/api/visits/${a.id}/event`, { type: 'terminar' }, 'antes de la hora de fin hay que empezarla');
+  await no(409, jorge, 'POST', `/api/visits/${a.id}/event`, { type: 'ha_venido' });
+  await clock({ to: { date: mon, min: H(13) + 5 } });
+  const t = await ok(sara, 'GET', '/api/pro/today');
+  assert.deepEqual(t.toClose.map((x) => x.visitId), [a.id]);
+  assert.equal(t.plan.items.find((i) => i.id === a.id).state, 'sin_cerrar');
+  assert.equal((await chat(jorge, conv)).now.open.id, a.id);
+  const notes = async (u) => (await ok(u, 'GET', '/api/notifications')).notifications.map((n) => n.text);
+  assert.ok((await notes(sara)).some((x) => /¿Has terminado en casa de/.test(x)));
+  assert.ok(!(await notes(jorge)).some((x) => /¿Vino/.test(x)), 'al hogar, más tarde y solo si sigue abierta');
+  await ok(sara, 'POST', `/api/visits/${a.id}/event`, { type: 'terminar', tasksDone: ['Cocina'] });
+  assert.equal((await visitsOf(jorge, r.id))[0].status, 'pendiente_cierre');
+  // La segunda no la cierra nadie hasta la noche: el hogar la confirma y paga.
+  await clock({ to: { date: addDays(mon, 1), min: H(18) } });
+  await ok(sara, 'GET', '/api/pro/today');
+  assert.ok((await notes(jorge)).some((x) => /¿Vino Sara el martes/.test(x)));
+  assert.equal((await visitsOf(jorge, r.id))[1].status, 'confirmada', 'sin respuesta no se da por hecha');
+  await ok(jorge, 'POST', `/api/visits/${b.id}/event`, { type: 'ha_venido' });
+  assert.ok((await ok(jorge, 'POST', `/api/visits/${b.id}/confirm`, { idempotencyKey: 'x' })).ok);
+});
+
+test('No ha venido: no se cobra; se corrige si llegó tarde y, si no pudo ir, queda cerrada sin coste', async () => {
+  const { sara, jorge, conv } = await pair();
+  const mon = addDays(ref, 7);
+  const r = (await propose(jorge, conv, list([mon, H(9), 180], [addDays(mon, 1), H(9), 180]))).request;
+  await ok(sara, 'POST', `/api/requests/${r.id}/accept`, {});
+  const [a, b] = await visitsOf(jorge, r.id);
+  await clock({ to: { date: mon, min: H(9) + 10 } });
+  await no(409, jorge, 'POST', `/api/visits/${a.id}/event`, { type: 'no_ha_venido' });
+  await clock({ to: { date: mon, min: H(9) + 40 } });
+  await ok(jorge, 'POST', `/api/visits/${a.id}/event`, { type: 'no_ha_venido' });
+  assert.ok((await ok(sara, 'GET', `/api/visits/${a.id}`)).noShow);
+  await no(409, sara, 'POST', `/api/visits/${a.id}/event`, { type: 'empezar' });
+  await ok(jorge, 'POST', `/api/visits/${a.id}/event`, { type: 'ha_venido' }); // llegó tarde
+  await ok(sara, 'POST', `/api/visits/${a.id}/event`, { type: 'empezar' });
+  await clock({ to: { date: addDays(mon, 1), min: H(10) } });
+  await ok(jorge, 'POST', `/api/visits/${b.id}/event`, { type: 'no_ha_venido' });
+  await no(400, jorge, 'POST', `/api/visits/${b.id}/event`, { type: 'no_fui' });
+  await ok(sara, 'POST', `/api/visits/${b.id}/event`, { type: 'no_fui' });
+  const v = (await ok(jorge, 'GET', `/api/visits/${b.id}`));
+  assert.equal(v.visit.status, 'cancelada'); assert.equal(v.visit.cancel.feeCents, 0); assert.equal(v.noShow, false);
+  const pays = (await ok(jorge, 'GET', '/api/account/payments')).payments.filter((p) => p.visitId === b.id);
+  assert.ok(!pays.some((p) => p.capturedCents > 0), 'nada cobrado');
+});
+
+test('Sin conexión: el paso llega después con su hora y no se repite', async () => {
+  const { sara, jorge, conv } = await pair();
+  const mon = addDays(ref, 7);
+  const r = (await propose(jorge, conv, list([mon, H(9), 180]))).request;
+  await ok(sara, 'POST', `/api/requests/${r.id}/accept`, {});
+  const [a] = await visitsOf(jorge, r.id);
+  await clock({ to: { date: mon, min: H(9) } });
+  const pressed = (await ok(sara, 'GET', `/api/visits/${a.id}`)).startMs + 60000;
+  await clock({ to: { date: mon, min: H(9) + 50 } });
+  await ok(sara, 'POST', `/api/visits/${a.id}/event`, { type: 'empezar', at: pressed });
+  assert.ok((await ok(sara, 'POST', `/api/visits/${a.id}/event`, { type: 'empezar', at: pressed })).already);
+  const v = (await ok(sara, 'GET', `/api/visits/${a.id}`)).visit;
+  assert.equal(v.startedAt, pressed); assert.equal(v.events.filter((e) => e.type === 'empezar').length, 1);
+});
+
+test('Juntar dos visitas: una se alarga, la otra desaparece sin coste y el precio lo ven antes', async () => {
+  const { sara, jorge, conv } = await pair();
+  const mon = addDays(ref, 7);
+  const r = (await propose(jorge, conv, list([mon, H(9), 120], [addDays(mon, 2), H(9), 120]))).request;
+  await ok(sara, 'POST', `/api/requests/${r.id}/accept`, {});
+  const [a, b] = await visitsOf(jorge, r.id);
+  assert.deepEqual((await ok(jorge, 'GET', `/api/visits/${a.id}/near`)).visits.map((x) => x.id), [b.id]);
+  const items = [{ visitId: a.id, date: mon, start: H(9), dur: 240, join: b.id }];
+  const pv = (await ok(jorge, 'POST', '/api/changes', { items, preview: true })).preview;
+  assert.equal(pv.beforeCents, a.totalCents + b.totalCents); assert.ok(pv.afterCents > 0);
+  const ch = (await ok(jorge, 'POST', '/api/changes', { items })).change;
+  assert.deepEqual((await visitsOf(jorge, r.id)).map((v) => v.dur), [120, 120], 'hasta que acepte, todo sigue igual');
+  await no(409, jorge, 'POST', '/api/changes', { items: [{ visitId: b.id, start: H(10) }] });
+  const card = (await cardOf(sara, conv, 'change')); assert.ok(card.items[0].also);
+  assert.equal(card.money.before, a.serviceCents + b.serviceCents);
+  await ok(sara, 'POST', `/api/changes/${ch.id}/respond`, { accept: true });
+  const after = await visitsOf(jorge, r.id);
+  assert.deepEqual(after.filter((v) => v.status === 'confirmada').map((v) => [v.date, v.dur]), [[mon, 240]]);
+  const S = await ok(jorge, 'GET', `/api/summary/month?role=client&month=${mon.slice(0, 7)}`);
+  assert.equal(S.total.cancelled, 0, 'juntar no es cancelar'); assert.equal(S.total.visits, 1);
+});
+
+test('«Esta semana no»: deja de estar pendiente, no se avisa más y proponer visitas lo deshace', async () => {
+  const { sara, jorge, conv } = await pair();
+  const mon = addDays(ref, 7), next = addDays(mon, 7);
+  const r = (await propose(jorge, conv, list([mon, H(9), 180]))).request;
+  await no(409, jorge, 'POST', `/api/conversations/${conv}/skip`, { from: mon });
+  await ok(sara, 'POST', `/api/requests/${r.id}/accept`, {});
+  await no(409, jorge, 'POST', `/api/conversations/${conv}/skip`, { from: mon });
+  await ok(jorge, 'POST', `/api/conversations/${conv}/skip`, { from: next });
+  const st = async () => (await ok(sara, 'GET', `/api/pro/organize?from=${next}`)).homes.find((h) => h.conversationId === conv).state;
+  assert.equal(await st(), 'no');
+  await clock({ to: { date: addDays(mon, 3), min: H(19) } });
+  await ok(jorge, 'GET', '/api/me');
+  assert.ok(!(await ok(jorge, 'GET', '/api/notifications')).notifications.some((n) => /Organizamos la próxima semana/.test(n.text)));
+  await propose(jorge, conv, list([addDays(next, 1), H(9), 180]));
+  assert.equal(await st(), 'responder');
+});

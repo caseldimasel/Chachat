@@ -9,10 +9,10 @@ act('openDemo', async () => {
   const r = await api('/demo/accounts');
   const now = localParts(r.now);
   const groups = [['Clientes', r.accounts.filter((a) => !a.roles.includes('pro') && !a.roles.includes('support'))], ['Profesionales', r.accounts.filter((a) => a.roles.includes('pro'))], ['Soporte', r.accounts.filter((a) => a.roles.includes('support'))]];
-  const p = panel(`<h2>${esc(CONFIG.demo.label)}</h2><p class="small muted">Personas inventadas para ver cada parte de Chachat: quien busca ayuda, quien ofrece sus servicios y el equipo de soporte.</p>
-    <p class="small" style="margin-top:8px">Reloj de pruebas (adelántalo para terminar visitas): <b>${esc(cap(fmtDateLong(now.date)))} · ${fmtTime(now.min)}</b>${r.offsetMs > 60000 ? ' <span class="chip warn xs">adelantado</span>' : ''}</p>
+  const p = panel(`<h2>${esc(CONFIG.demo.label)}</h2><p class="small muted">Personas inventadas. Nada es real.</p>
+    <p class="small" style="margin-top:8px">Reloj de pruebas: <b>${esc(cap(fmtDateLong(now.date)))} · ${fmtTime(now.min)}</b>${r.offsetMs > 60000 ? ' <span class="chip warn xs">adelantado</span>' : ''}</p>
     <div class="row wrap" style="margin-top:8px"><button class="btn soft sm" data-clock="60">+1 hora</button><button class="btn soft sm" data-clock="1440">+1 día</button><button class="btn soft sm" data-clock="reset">Hora real</button></div>
-    <button class="btn primary block section" data-sunday="1">Domingo por la tarde: Carmen y sus 8 casas</button><p class="xs muted" style="margin-top:4px">Borra lo que hayas probado y prepara este ejemplo.</p>
+    <button class="btn primary block section" data-sunday="1">El domingo de Carmen: 8 casas</button><p class="xs muted" style="margin-top:4px">Empieza de cero: borra lo que hayas probado.</p>
     ${groups.map(([t, list]) => `<p class="xs muted bold section">${t}</p>${list.map((a) => `<div class="row between" style="padding:6px 0;border-bottom:1px solid var(--linea)"><span class="small"><b>${esc(a.name)}</b><br><span class="muted xs">${esc(a.label)}</span></span><span class="row" style="gap:4px">${a.roles.includes('pro') ? `<button class="btn soft sm" data-login="${a.id}" data-mode="client">Cliente</button><button class="btn primary sm" data-login="${a.id}" data-mode="pro">Profesional</button>` : `<button class="btn primary sm" data-login="${a.id}">Entrar</button>`}</span></div>`).join('')}`).join('')}
     <div class="row section"><button class="btn secondary grow" data-logout="1">Salir</button><button class="btn ghost grow" data-reset="1" style="color:var(--rojo)">Volver a los datos iniciales</button></div>
     <p class="xs muted" style="margin-top:8px">Código de acceso para cualquier contacto: <b>${esc(CONFIG.demo.code)}</b></p>`, { label: 'Cuentas de ejemplo' });
@@ -25,8 +25,8 @@ act('openDemo', async () => {
         const D = await domingo((method, path, body, token) => api(path, { method, body, token }));
         const out = await api('/demo/login', { method: 'POST', body: { userId: 'u_carmen', mode: 'pro' } });
         S.offsetMs = D.offsetMs; await setToken(out.token, out.user); p.close();
-        toast('Has entrado como Carmen. En «Cuentas de ejemplo» puedes entrar como Jaime.'); navigate(`/profesional/agenda?vista=semana&dia=${D.next}`);
-      } catch (err) { toast(err.message); b.disabled = false; b.textContent = 'Domingo por la tarde: Carmen y sus 8 casas'; }
+        toast('Has entrado como Carmen. Jaime está en «Cuentas de ejemplo».'); navigate(`/profesional/agenda?vista=semana&dia=${D.next}`);
+      } catch (err) { toast(err.message); b.disabled = false; b.textContent = 'El domingo de Carmen: 8 casas'; }
       return;
     }
     if (b.dataset.login) {

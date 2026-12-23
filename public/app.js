@@ -1,5 +1,5 @@
 // Arranque: configuración, sesión y pantallas.
-import { S, api, loadMe, render, store, navigate } from './core.js';
+import { S, api, loadMe, flushSteps, render, store, navigate } from './core.js';
 import { CONFIG } from './shared/config.js';
 import './screens/info.js';
 import './screens/search.js';
@@ -32,7 +32,7 @@ async function boot() {
   } catch {
     S.config = null;
   }
-  if (store.get('ch.token')) await loadMe();
+  if (store.get('ch.token')) { await loadMe(); flushSteps(); }
   if (window.history.state?.depth == null) history.replaceState({ depth: 0, scroll: 0 }, '', location.href);
   await render({ scroll: history.state?.scroll || 0 });
 }

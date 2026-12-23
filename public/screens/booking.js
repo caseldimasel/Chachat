@@ -1,6 +1,6 @@
 // Acceso, mensajes, reserva, visitas, pagos, ayuda, cuenta y avisos.
 import { homeFields, homeBody, fullAddress, mapsHref, addressCard, cashBlock } from './casa.js';
-import { route, act, actions, api, navigate, rerender, render, S, store, esc, icon, logo, avatar, portrait, stars, money, toast, panel, announce, nowMs, goBack, setToken, loadMe, busy, ApiError, errorBlock, statusText, fileUrl, defaultHome, uidLocal, confirmDlg, askText, loc, shrinkImage } from '../core.js';
+import { route, act, actions, api, navigate, rerender, render, S, store, esc, icon, logo, avatar, portrait, stars, money, toast, panel, announce, nowMs, goBack, setToken, loadMe, busy, ApiError, errorBlock, statusText, fileUrl, defaultHome, uidLocal, confirmDlg, askText, loc, shrinkImage, visitStep } from '../core.js';
 import { CONFIG } from '../shared/config.js';
 import { zoneById, ZONES, TASKS, taskById, tasksPhrase, tasksText, PRIORITIES } from '../shared/catalog.js';
 import { mensajeInicial, sugerencias } from '../shared/mensajes.js';
@@ -621,7 +621,7 @@ route('/visitas/:id', async ({ params }) => {
   const v = r.visit;
   const isPro = r.role === 'pro';
   const ext = v.extensions?.find((e) => e.status === 'pendiente');
-  const evLabels = { confirmada: 'Visita confirmada', de_camino: 'Va de camino', he_llegado: 'Ha llegado', empezar: 'Visita empezada', terminar: 'Visita terminada', no_consigo_entrar: 'No consigue entrar', retraso: 'Aviso de retraso', aviso: 'Aviso', ampliacion_propuesta: 'Propone tiempo adicional', ampliacion_aceptada: 'Tiempo adicional aceptado', ampliacion_rechazada: 'Se mantiene la hora de fin', ampliacion_caducada: 'La propuesta de tiempo caducó: se mantiene lo acordado', completada: 'Confirmada y pagada', reprogramada: 'Horario cambiado', cancelada: 'Cancelada', pausada: 'Visita en pausa (sin coste)', reanudada: 'Visita reanudada', ayuda_solicitada: 'Ayuda solicitada', efectivo: 'Pago en efectivo confirmado', efectivo_dicho: 'Dice que ha pagado en efectivo', efectivo_no: 'Efectivo no recibido', efectivo_deshecho: 'Efectivo deshecho', situacion_insegura: 'Situación insegura notificada' };
+  const evLabels = { confirmada: 'Visita confirmada', de_camino: 'Va de camino', he_llegado: 'Ha llegado', empezar: 'Visita empezada', terminar: 'Visita terminada', no_consigo_entrar: 'No consigue entrar', no_ha_venido: 'El hogar dice que no ha venido', ha_venido: 'El hogar confirma que se hizo', retraso: 'Aviso de retraso', aviso: 'Aviso', ampliacion_propuesta: 'Propone tiempo adicional', ampliacion_aceptada: 'Tiempo adicional aceptado', ampliacion_rechazada: 'Se mantiene la hora de fin', ampliacion_caducada: 'La propuesta de tiempo caducó: se mantiene lo acordado', completada: 'Confirmada y pagada', reprogramada: 'Horario cambiado', cancelada: 'Cancelada', pausada: 'Visita en pausa (sin coste)', reanudada: 'Visita reanudada', ayuda_solicitada: 'Ayuda solicitada', efectivo: 'Pago en efectivo confirmado', efectivo_dicho: 'Dice que ha pagado en efectivo', efectivo_no: 'Efectivo no recibido', efectivo_deshecho: 'Efectivo deshecho', situacion_insegura: 'Situación insegura notificada' };
   const evs = v.events.map((e) => `<li class="done"><span class="dotc">${icon('check', 'sm')}</span><div><b class="small">${esc(evLabels[e.type] || e.type)}</b><p class="xs muted">${esc(fmtStamp(e.at))}${e.note ? ` · ${esc(e.note)}` : ''}</p></div></li>`).join('');
   const now = nowMs();
   const sent = new Set(v.events.map((e) => e.type));
@@ -634,8 +634,15 @@ route('/visitas/:id', async ({ params }) => {
   const extHtml = !ext ? '' : extMine ? `<div class="note" style="margin-bottom:12px">${icon('clock')}<div>Has pedido ${durLabel(ext.minutes)} más, hasta las ${fmtTime(ext.newEnd)}. Esperando a ${esc(name)}.</div></div>`
     : `<div class="card" style="border:2px solid var(--marca);margin-bottom:12px" role="alert"><p class="bold">${esc(name)} pide ${durLabel(ext.minutes)} más</p><p>Hasta las <b>${fmtTime(ext.newEnd)}</b> · <b class="num">${paysMore(ext)}</b></p><div class="stack" style="margin-top:10px"><button class="btn primary block" data-act="respondExt" data-id="${v.id}" data-a="1" data-total="${ext.newTotal}">Aceptar</button><button class="btn secondary block" data-act="respondExt" data-id="${v.id}">Terminar a su hora</button></div><p class="xs muted" style="margin-top:6px">Si no respondes, termina a su hora.</p></div>`;
   const more = ext ? '' : btn(`data-act="moreTime" data-name="${esc(name)}"`, `${icon('clock', 'sm')} ${isPro ? 'Necesito más tiempo' : 'Pedir más tiempo'}`, 'secondary block');
+  const ask = (t, label) => btn(`data-act="notDone" data-t="${t}" data-name="${esc(name)}"`, label, 'secondary block');
   let actionsHtml = '';
-  if (isPro) {
+  if (r.noShow) {
+    actionsHtml = isPro ? `<div class="card" style="border-color:var(--marca)"><p class="bold">${esc(r.clientName)} dice que no has venido</p><p class="small muted">No se cobra mientras se aclara.</p><div class="stack" style="margin-top:12px"><a class="btn primary block" href="/mensajes/${r.request.conversationId}">Escribir</a>${ask('no_fui', 'No pude ir')}</div></div>`
+      : `<div class="card"><p class="bold">Has dicho que ${esc(name)} no ha venido</p><p class="small muted">No se cobra nada.</p><div class="stack" style="margin-top:12px"><button type="button" class="btn primary block" data-act="weekOpen" data-conv="${r.request.conversationId}">Buscar otro día</button>${btn('data-act="itCame"', 'Al final sí ha venido', 'secondary block')}</div></div>`;
+  } else if (r.leftOpen) {
+    actionsHtml = isPro ? `${extHtml}<div class="stack"><a class="btn primary block" href="/visitas/${v.id}/cierre">He terminado</a>${v.status === 'confirmada' ? ask('no_fui', 'No se hizo') : ''}</div>`
+      : `<div class="card"><p class="bold">¿Ha venido ${esc(name)}?</p><div class="stack" style="margin-top:12px">${btn('data-act="itCame"', 'Sí, ya ha terminado', 'primary block')}${v.status === 'confirmada' ? ask('no_ha_venido', 'No ha venido') : ''}</div></div>`;
+  } else if (isPro) {
     if (v.status === 'confirmada') {
       // Un paso cada vez, y solo cuando toca: antes del día de la visita no hay nada que pulsar.
       const near = now >= r.startMs - 6 * 3600000, onTime = now >= r.startMs - 30 * 60000;
@@ -646,7 +653,8 @@ route('/visitas/:id', async ({ params }) => {
   } else {
     actionsHtml = extHtml;
     if (v.status === 'pendiente_cierre' && v.cash?.status !== 'declarado') actionsHtml += `<a class="btn primary block" href="/visitas/${v.id}/cierre">${grouped ? 'Confirmar la visita' : `Confirmar y pagar ${money(v.breakdown.total)}`}</a>`;
-    if (v.status === 'confirmada') actionsHtml += `<div class="stack">${manage}${btn('data-act="visitNote" data-t="aviso"', 'Dejar un aviso', 'ghost block')}</div>`;
+    if (v.status === 'confirmada' && now >= r.startMs + 30 * 60000) actionsHtml += `<div class="stack"><a class="btn primary block" href="/mensajes/${r.request.conversationId}">Escribir</a>${ask('no_ha_venido', 'No ha venido')}</div>`;
+    else if (v.status === 'confirmada') actionsHtml += `<div class="stack">${manage}${btn('data-act="visitNote" data-t="aviso"', 'Dejar un aviso', 'ghost block')}</div>`;
     else if (v.status === 'en_curso') actionsHtml += more;
   }
   const extras = v.extensions?.filter((e) => e.status === 'aceptada') || [];
@@ -667,7 +675,26 @@ route('/visitas/:id', async ({ params }) => {
   </div>`;
   return { title: 'Visita', body, backTo: isPro ? '/profesional/hoy' : '/reservas' };
 });
-act('visitEvent', async (el) => { try { await api(`/visits/${el.dataset.id}/event`, { method: 'POST', body: { type: el.dataset.t } }); toast('Registrado. Hemos avisado.'); } catch (e) { toast(e.message); } rerender(); });
+const SAVED = 'Guardado. Se envía al volver la conexión.';
+act('visitEvent', async (el) => {
+  try {
+    const r = await visitStep(el.dataset.id, { type: el.dataset.t });
+    toast(r.queued ? SAVED : 'Registrado. Hemos avisado.');
+    if (r.queued) { el.disabled = true; el.textContent = 'Pendiente de enviar'; return; }
+  } catch (e) { toast(e.message); }
+  rerender();
+});
+// Nadie la cerró: se pregunta a cada parte lo que sabe.
+act('itCame', async (el) => { try { const r = await visitStep(el.dataset.id, { type: 'ha_venido' }); if (r.queued) return toast(SAVED); if (r.status === 'pendiente_cierre') navigate(`/visitas/${el.dataset.id}/cierre`); else rerender(); } catch (e) { toast(e.message); } });
+act('notDone', (el) => {
+  const { id, name, t } = el.dataset, pro = t === 'no_fui';
+  const p = panel(pro ? `<h2>¿Qué pasó?</h2><div class="stack"><button type="button" class="btn secondary block" data-act="clientAbsent" data-id="${id}" data-close>No había nadie en casa</button><button type="button" class="btn secondary block" data-ok>No pude ir</button></div><p class="small muted" style="margin-top:8px">Si no fuiste, no se cobra.</p>`
+    : `<h2>¿No ha venido ${esc(name)}?</h2><p class="small muted">No pagas nada mientras se aclara.</p><div class="stack" style="margin-top:12px"><button type="button" class="btn primary block" data-ok>No ha venido</button><button type="button" class="btn ghost block" data-close>Volver</button></div>`, { label: 'La visita no se ha hecho' });
+  p.el.querySelector('[data-ok]').onclick = async () => {
+    try { await api(`/visits/${id}/event`, { method: 'POST', body: { type: t } }); p.close(); toast(pro ? 'Anotado. No se cobra.' : 'Anotado. No se cobra nada.'); rerender(); }
+    catch (e) { p.close(); toast(e.message); }
+  };
+});
 // Lo que puede salir mal el día de la visita, en un solo sitio.
 act('visitTrouble', (el) => {
   const { id, req, label } = el.dataset;
@@ -686,7 +713,7 @@ route('/visitas/:id/cierre', async ({ params, query }) => {
   const r = await api(`/visits/${params.id}`);
   const v = r.visit;
   if (r.role === 'pro') {
-    if (v.status !== 'en_curso') { navigate(`/visitas/${v.id}`, { replace: true }); return { body: '' }; }
+    if (v.status !== 'en_curso' && !r.leftOpen) { navigate(`/visitas/${v.id}`, { replace: true }); return { body: '' }; }
     const names = Object.fromEntries((r.planItems || []).map((x) => [x.id, x.name]));
     const planned = (r.plan?.tasks || []).map((id) => ({ name: names[id] || id, done: !!v.checks?.[id] }));
     const tasks = planned.length ? planned : (r.request.priorities?.length ? r.request.priorities : r.request.tasks.map((t) => taskById(t)?.name)).map((name) => ({ name, done: true }));
@@ -726,7 +753,7 @@ function reviewForm(r, req, update = false) {
 }
 act('finishVisit', async (f, data) => {
   const fd = new FormData(f);
-  try { await api(`/visits/${f.dataset.id}/event`, { method: 'POST', body: { type: 'terminar', tasksDone: fd.getAll('done'), tasksPending: [...[...f.querySelectorAll('input[name=done]:not(:checked)')].map((x) => x.value), ...(data.pending ? [data.pending] : [])], workedMin: Number(fd.get('workedMin')) || undefined, note: data.note || '' } }); toast('Visita terminada. Hemos pedido al cliente que la confirme.'); navigate(`/visitas/${f.dataset.id}`, { replace: true }); }
+  try { const out = await visitStep(f.dataset.id, { type: 'terminar', tasksDone: fd.getAll('done'), tasksPending: [...[...f.querySelectorAll('input[name=done]:not(:checked)')].map((x) => x.value), ...(data.pending ? [data.pending] : [])], workedMin: Number(fd.get('workedMin')) || undefined, note: data.note || '' }); if (out.queued) return toast(SAVED); toast('Visita terminada'); navigate(`/visitas/${f.dataset.id}`, { replace: true }); }
   catch (e) { toast(e.message); }
 });
 act('confirmPay', async (el) => {

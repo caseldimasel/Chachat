@@ -121,6 +121,7 @@ svg.i.sm { width: 18px; height: 18px; }
 .card.flat { border: 1px solid var(--linea); }
 .card.pink { background: var(--superficie); border-color: var(--superficie); }
 .card.link { display: block; color: inherit; text-decoration: none; }
+.card.link.row { display: flex; gap: 12px; }
 .list-item { display: flex; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--linea); color: inherit; text-decoration: none; min-height: 56px; }
 .list-item:last-child { border-bottom: 0; }
 

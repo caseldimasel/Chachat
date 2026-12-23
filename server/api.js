@@ -859,6 +859,13 @@ function sendReminders(db, now) {
     const v = list[0], when = date === today ? 'Hoy' : 'Mañana';
     say(userId, list.length === 1 ? `${when} vas a casa de ${firstName(db, v.clientId)}, de ${fmtTime(v.start)} a ${fmtTime(v.start + v.dur)}. Mira qué hay que hacer.` : `${when} tienes ${list.length} visitas. Empiezas a las ${fmtTime(v.start)} en casa de ${firstName(db, v.clientId)}.`, list.length === 1 ? `/visitas/${v.id}` : `/profesional/agenda?vista=dia&dia=${date}`, `dia:${date}`);
   }
+  // Visitas que se han quedado abiertas: primero a quien trabaja; si sigue igual, al hogar.
+  for (const v of db.visits) {
+    const end = localToMs(v.date, v.start + v.dur);
+    if (!leftOpen(v, now) || now - end < H1 || now - end > 7 * 24 * H1) continue;
+    say(v.proUserId, `¿Has terminado en casa de ${firstName(db, v.clientId)}? Márcalo para poder cobrar.`, `/visitas/${v.id}/cierre`, `fin:${v.id}`, { kind: 'action', group: v.requestId });
+    if (now - end >= 5 * H1) say(v.clientId, `¿Vino ${profileOf(db, v.profileId).firstName} el ${fmtDayNum(v.date).toLowerCase()}? Confírmalo.`, `/visitas/${v.id}`, `vino:${v.id}`, { kind: 'action', group: v.requestId });
+  }
   ORG.reminders(db, now, say);
   // El domingo por la tarde, la semana que viene de un vistazo.
   if (weekday(today) === 7 && hourNow >= 18 * 60) {
@@ -1556,7 +1563,7 @@ function relationView(c, { u, role, clientId, p, reqs, visits }) {
   const conv = c.db.conversations.find((x) => x.clientId === clientId && x.profileId === p.id);
   const byTime = (a, b) => localToMs(a.date, a.start) - localToMs(b.date, b.start);
   const upcoming = visits.filter((v) => ACTIVE_VISIT.has(v.status) || v.status === 'pausada').sort(byTime);
-  const past = visits.filter((v) => !ACTIVE_VISIT.has(v.status) && v.status !== 'pausada').sort(byTime).reverse();
+  const past = visits.filter((v) => !ACTIVE_VISIT.has(v.status) && v.status !== 'pausada' && !v.joinedTo).sort(byTime).reverse();
   const done = visits.filter((v) => v.status === 'completada').length;
   const habitual = reqs.filter((r) => isWeekly(r) && ['aceptada'].includes(r.status)).sort((a, b) => b.createdAt - a.createdAt)[0] || null;
   const series = seriesOf(c, { role, reqs, visits });
@@ -1735,7 +1742,7 @@ route('POST', '/api/visits/:id/checks', (c) => {
 function monthSummary(c, u, role, month, { relationId = null, homeId = null } = {}) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) fail(400, 'Mes no válido');
   const all = c.db.visits.filter((v) => !v.historical && (role === 'client' ? v.clientId === u.id : v.proUserId === u.id) && (!relationId || relId(v.clientId, v.profileId) === relationId) && (!homeId || v.homeId === homeId));
-  const mine = all.filter((v) => v.date.startsWith(month));
+  const mine = all.filter((v) => v.date.startsWith(month) && !v.joinedTo);
   const amount = (v) => (role === 'client' ? v.breakdown.total : v.breakdown.proReceives);
   const payOf = (v) => (v.paymentId ? c.db.payments.find((p) => p.id === v.paymentId) : null);
   // Lo que de verdad se ha cobrado de esa visita, ya restadas las devoluciones (también lo cobrado por cancelar).
@@ -2663,6 +2670,12 @@ function canExtend(db, v, minutes) {
   if (end + gap.minutes <= next.start) return { ok: true };
   return { ok: false, reason: next.kind === 'bloqueo' ? `No cabe: a las ${fmtTime(next.start)} tiene un hueco bloqueado` : `No cabe: tiene otra visita a las ${fmtTime(next.start)} y necesita unos ${gap.minutes} min para llegar` };
 }
+// Otras visitas de la misma semana y la misma casa: se pueden juntar en una.
+route('GET', '/api/visits/:id/near', (c) => {
+  const v = visitFor(c), mon = mondayOf(v.date);
+  if (v.status !== 'confirmada') return { visits: [] };
+  return { visits: c.db.visits.filter((x) => x.id !== v.id && x.clientId === v.clientId && x.profileId === v.profileId && x.homeId === v.homeId && !x.historical && x.status === 'confirmada' && x.date >= mon && x.date <= addDays(mon, 6) && localToMs(x.date, x.start) > c.now && x.dur + v.dur <= 8 * 60).slice(0, 2).map((x) => ({ id: x.id, date: x.date, start: x.start, dur: x.dur })) };
+});
 route('GET', '/api/visits/:id', (c) => {
   const v = visitFor(c);
   const u = c.user;
@@ -2681,25 +2694,65 @@ route('GET', '/api/visits/:id', (c) => {
     change: c.db.changes.find((ch) => ch.visitIds.includes(v.id) && ch.status === 'pendiente') || null,
     incidents: c.db.incidents.filter((i) => i.visitId === v.id && (i.reporterId === u.id || role === 'support')).map((i) => ({ id: i.id, ref: i.ref, status: i.status, reason: i.reason })),
     startMs: localToMs(v.date, v.start), endMs: localToMs(v.date, v.start + v.dur),
-    plan: planForVisit(c.db, v), planItems: PLAN_ITEMS, relationId: relId(v.clientId, v.profileId),
+    plan: planForVisit(c.db, v), planItems: PLAN_ITEMS, relationId: relId(v.clientId, v.profileId), leftOpen: leftOpen(v, c.now), noShow: !!noShowOf(c.db, v),
     left: ['pendiente_cierre', 'completada'].includes(v.status) ? pendingTasks(c.db, v) : [], canCarry: role === 'client' && !v.carriedTo && !!nextVisitAfter(c.db, v),
     // Durante la visita, quien trabaja ve qué viene después (solo lo suyo).
     after: role === 'pro' && ['confirmada', 'en_curso'].includes(v.status) ? (() => { const x = dayPlan(c.db, p, v.date, c.now).items.find((i) => i.start >= v.start + v.dur && i.kind !== 'bloqueo' && i.kind !== 'personal'); return x ? { name: x.kind === 'chachat' ? `Casa de ${x.name}` : x.name, start: x.start, zone: x.zone || null, travelMin: x.before?.travelMin ?? null } : null; })() : undefined,
   };
 });
+// Terminada para el hogar: se para el tiempo extra sin responder y empieza el plazo para confirmar y pagar.
+function finishVisit(c, v) {
+  v.status = 'pendiente_cierre'; v.finishedAt = c.now;
+  for (const e of v.extensions) if (e.status === 'pendiente') e.status = 'caducada';
+  const hold = sched(c.db, c.db.requests.find((x) => x.id === v.requestId), c.now).holdHours * 3600000;
+  for (const po of c.db.payouts.filter((x) => x.visitId === v.id && !x.availableAt)) po.availableAt = c.now + hold;
+}
+// Alguien olvidó pulsar «Empezar» o «He terminado»: ya ha pasado la hora y sigue abierta. Nadie la cierra por nadie.
+const leftOpen = (v, now) => !v.historical && ['confirmada', 'en_curso'].includes(v.status) && localToMs(v.date, v.start + v.dur) <= now;
+const noShowOf = (db, v) => db.incidents.find((i) => i.visitId === v.id && i.reason === 'profesional_ausente' && i.status !== 'resuelta') || null;
+function closeNoShow(c, i, summary) {
+  i.status = 'resuelta'; i.resolution = { outcome: 'entre_las_partes', amountCents: null, reason: summary, by: c.user.id, at: c.now, faultPro: false, summary };
+  i.history.push({ status: 'resuelta', at: c.now, by: c.user.id, note: summary });
+}
 route('POST', '/api/visits/:id/event', (c) => {
   const v = visitFor(c);
   const role = v.clientId === c.user.id ? 'client' : 'pro';
   const type = c.body.type;
-  const proTypes = ['de_camino', 'he_llegado', 'empezar', 'terminar', 'no_consigo_entrar', 'retraso', 'cliente_ausente'];
-  const clientTypes = ['retraso', 'no_consigo_entrar', 'aviso'];
+  const proTypes = ['de_camino', 'he_llegado', 'empezar', 'terminar', 'no_consigo_entrar', 'retraso', 'cliente_ausente', 'no_fui'];
+  const clientTypes = ['retraso', 'no_consigo_entrar', 'aviso', 'no_ha_venido', 'ha_venido'];
   if (!(role === 'pro' ? proTypes : clientTypes).includes(type)) fail(400, 'Acción no disponible');
-  const startMs = localToMs(v.date, v.start);
+  const startMs = localToMs(v.date, v.start), endMs = localToMs(v.date, v.start + v.dur);
+  // Sin conexión, el paso se guarda en el teléfono y llega después, con la hora a la que se pulsó.
+  const sent = Number(c.body.at), at = sent > 0 && sent <= c.now && c.now - sent < 24 * 3600000 ? sent : c.now;
+  if (at !== c.now && v.events.some((e) => e.type === type && e.at === at)) return { ok: true, already: true, status: v.status };
   if (['de_camino', 'he_llegado', 'empezar'].includes(type)) {
+    if (noShowOf(c.db, v)) fail(409, `${firstName(c.db, v.clientId)} ha avisado de que no habías llegado. Escríbele para que lo corrija.`);
     if (v.status !== 'confirmada' && !(type !== 'empezar' && v.status === 'en_curso')) fail(409, 'La visita no está confirmada');
-    if (c.now < startMs - 3 * 3600000) fail(409, 'Podrás usar esta acción el mismo día de la visita');
+    if (at < startMs - 3 * 3600000) fail(409, 'Podrás usar esta acción el mismo día de la visita');
   }
-  if (type === 'empezar') { v.status = 'en_curso'; v.startedAt = c.now; }
+  if (type === 'empezar') { v.status = 'en_curso'; v.startedAt = at; }
+  const gone = noShowOf(c.db, v);
+  if (type === 'no_ha_venido') {
+    if (v.status !== 'confirmada') fail(409, 'Esta visita ya ha empezado o ya está cerrada');
+    if (c.now < startMs + 30 * 60000) fail(409, 'Espera media hora desde la hora de inicio y escríbele antes por el chat');
+    v.status = 'incidencia';
+    c.db.incidents.push(newIncident(c.db, c.now, { reporterId: c.user.id, visitId: v.id, requestId: v.requestId, proUserId: v.proUserId, reason: 'profesional_ausente', description: String(c.body.note || 'No ha venido a la visita').slice(0, 2000), status: 'en_revision' }));
+  }
+  if (type === 'ha_venido') { // el hogar corrige lo que dijo, o confirma una visita que nadie cerró
+    if (gone) { closeNoShow(c, gone, 'Sí vino: lo ha corregido el hogar'); v.status = 'confirmada'; } else if (!leftOpen(v, c.now)) fail(409, 'Podrás confirmarla cuando termine');
+    if (leftOpen(v, c.now)) finishVisit(c, v);
+  }
+  if (type === 'no_fui') {
+    if (!gone && !(v.status === 'confirmada' && c.now >= startMs)) fail(409, 'Si todavía no ha llegado la hora, cancela la visita');
+    if (gone) closeNoShow(c, gone, 'No pudo ir: lo ha confirmado quien iba a hacer la visita');
+    const r = c.db.requests.find((x) => x.id === v.requestId);
+    v.status = 'confirmada';
+    cancelOne(c, r, v, { ...cancelPreview(c, r, 'pro', [v])[0], chargeCents: 0 }, 'pro', { reason: 'no pudo ir' });
+    const from = mondayOf(localParts(c.now).date);
+    notify(c.db, c.now, v.clientId, `${profileOf(c.db, v.profileId).firstName} no pudo ir. No pagas esa visita. ¿Buscáis otro día?`, `/mensajes/${r.conversationId}?semana=${from}`, { kind: 'action', group: v.requestId });
+    sysMessage(c.db, c.now, r.conversationId, `La visita del ${fmtDayNum(v.date).toLowerCase()} no se hizo. No se cobra.`);
+    return { ok: true, status: v.status };
+  }
   if (type === 'cliente_ausente') {
     // Ausencia del cliente: no se cobra nada automáticamente; soporte revisa las pruebas.
     if (v.status !== 'confirmada') fail(409, 'Solo se puede comunicar con una visita confirmada que no ha empezado');
@@ -2709,8 +2762,8 @@ route('POST', '/api/visits/:id/event', (c) => {
     c.db.incidents.push(inc);
   }
   if (type === 'terminar') {
-    if (v.status !== 'en_curso') fail(409, 'Primero empieza la visita');
-    v.status = 'pendiente_cierre'; v.finishedAt = c.now; v.tasksDone = c.body.tasksDone || []; v.tasksPending = c.body.tasksPending || [];
+    if (v.status !== 'en_curso' && !(v.status === 'confirmada' && at >= endMs)) fail(409, 'Primero empieza la visita');
+    finishVisit(c, v); v.tasksDone = c.body.tasksDone || []; v.tasksPending = c.body.tasksPending || [];
     // Si termina antes de lo reservado, se paga el tiempo real (en tramos de 30 min y respetando su mínimo).
     const worked = Number(c.body.workedMin);
     if (worked && worked < v.dur) {
@@ -2722,16 +2775,13 @@ route('POST', '/api/visits/:id/event', (c) => {
         v.events.push({ type: 'tiempo_real', at: c.now, by: 'pro', note: `${durLabel(real)} en lugar de ${durLabel(v.bookedDur)}` });
       }
     }
-    for (const e of v.extensions) if (e.status === 'pendiente') e.status = 'caducada';
-    const hold = sched(c.db, c.db.requests.find((x) => x.id === v.requestId), c.now).holdHours * 3600000;
-    for (const po of c.db.payouts.filter((x) => x.visitId === v.id && !x.availableAt)) po.availableAt = c.now + hold;
     notify(c.db, c.now, v.clientId, `¿Todo bien con la visita? Confirma y paga ${fmtMoney(v.breakdown.total)}`, `/visitas/${v.id}/cierre`, { kind: 'action', group: v.requestId });
   }
-  const labels = { cliente_ausente: 'dice que no había nadie en casa. Soporte revisará lo ocurrido', de_camino: 'va de camino', he_llegado: 'ha llegado', empezar: 'ha empezado la visita', terminar: 'ha terminado la visita', no_consigo_entrar: 'no consigue entrar', retraso: 'avisa de un retraso', aviso: 'ha dejado un aviso' };
-  v.events.push({ type, at: c.now, by: role, note: String(c.body.note || '').slice(0, 300) });
+  const labels = { no_ha_venido: 'dice que no has ido a la visita. Si no es así, escríbele', ha_venido: 'confirma que la visita se hizo', cliente_ausente: 'dice que no había nadie en casa. Soporte revisará lo ocurrido', de_camino: 'va de camino', he_llegado: 'ha llegado', empezar: 'ha empezado la visita', terminar: 'ha terminado la visita', no_consigo_entrar: 'no consigue entrar', retraso: 'avisa de un retraso', aviso: 'ha dejado un aviso' };
+  v.events.push({ type, at, by: role, note: String(c.body.note || '').slice(0, 300) });
   const other = role === 'pro' ? v.clientId : v.proUserId;
   const who = role === 'pro' ? profileOf(c.db, v.profileId).firstName : firstName(c.db, v.clientId);
-  if (type !== 'terminar') notify(c.db, c.now, other, `${who} ${labels[type]}${c.body.note ? `: «${String(c.body.note).slice(0, 80)}»` : ''}`, `/visitas/${v.id}`, { kind: type === 'no_consigo_entrar' ? 'action' : 'info', group: v.requestId });
+  if (type !== 'terminar') notify(c.db, c.now, other, `${who} ${labels[type]}${c.body.note ? `: «${String(c.body.note).slice(0, 80)}»` : ''}`, `/visitas/${v.id}`, { kind: ['no_consigo_entrar', 'no_ha_venido'].includes(type) ? 'action' : 'info', group: v.requestId });
   return { ok: true, status: v.status };
 });
 const EXT_MIN = [15, 30, 45, 60, 90, 120];
@@ -2892,6 +2942,13 @@ route('POST', '/api/changes', (c) => {
     if (w?.extra) t.extra = { date: w.extra.date || t.date, start: num(w.extra.start, NaN), dur: num(w.extra.dur, NaN) };
     return t;
   });
+  // «Juntar dos visitas»: una se alarga y la otra desaparece, sin coste, cuando la otra parte acepta.
+  const joinId = wanted?.length === 1 ? wanted[0].join : null, joined = joinId ? c.db.visits.find((v) => v.id === joinId) : null;
+  if (joinId) {
+    if (!joined || joined.id === vis[0].id || joined.clientId !== vis[0].clientId || joined.profileId !== vis[0].profileId || joined.homeId !== vis[0].homeId || joined.status !== 'confirmada') fail(409, 'Esas dos visitas no se pueden juntar');
+    if (c.db.changes.some((ch) => ch.status === 'pendiente' && ch !== prev && ch.visitIds.includes(joinId))) fail(409, 'Ya hay un cambio pendiente para alguna de esas visitas');
+    ids.push(joinId); to[0].join = joinId;
+  }
   const flat = to.flatMap((t) => [slotOf(t), ...(t.extra ? [t.extra] : [])]);
   if (flat.some((x) => !/^\d{4}-\d{2}-\d{2}$/.test(x.date) || !Number.isInteger(x.start) || !Number.isInteger(x.dur) || x.dur <= 0)) fail(400, 'Revisa las fechas y las horas');
   const checked = checkSlots(c.db, p, flat, { now: c.now, tasks: r.tasks, excludeVisitIds: ids, ignoreNotice: true, zoneId: r.zoneId });
@@ -2900,22 +2957,22 @@ route('POST', '/api/changes', (c) => {
   const checks = to.map((t) => { const own = [checked[k++], ...(t.extra ? [checked[k++]] : [])]; const no = own.filter((x) => !x.check.ok); return { ...slotOf(t), ok: !no.length, reasons: no.flatMap((x) => x.check.reasons.map(why)) }; });
   const bad = checks.filter((x) => !x.ok);
   const cost = (b) => (role === 'client' ? b.total : b.proReceives);
-  const before = vis.reduce((a, v) => a + v.breakdown.total, 0), beforeMine = vis.reduce((a, v) => a + cost(v.breakdown), 0);
+  const was = [...vis, ...(joined ? [joined] : [])], before = was.reduce((a, v) => a + v.breakdown.total, 0), beforeMine = was.reduce((a, v) => a + cost(v.breakdown), 0);
   let after = 0, afterMine = 0;
   for (const t of to) for (const b of changedPrices(c, r, p, t)) { after += b.total; afterMine += cost(b); }
-  const preview = { items: vis.map((v, i) => ({ visitId: v.id, from: slotOf(v), to: to[i], ok: checks[i].ok, reasons: checks[i].reasons })), beforeCents: before, afterCents: after, beforeMine, afterMine };
+  const preview = { items: vis.map((v, i) => ({ visitId: v.id, from: slotOf(v), ...(joined ? { also: slotOf(joined) } : {}), to: to[i], ok: checks[i].ok, reasons: checks[i].reasons })), beforeCents: before, afterCents: after, beforeMine, afterMine };
   if (c.body.preview) return { preview };
   if (bad.length) fail(409, `No está disponible: ${bad.map((b) => fmtSlot(b)).join('; ')}`, { preview });
-  if (vis.every((v, i) => !to[i].extra && v.date === to[i].date && v.start === to[i].start && v.dur === to[i].dur)) fail(400, 'Es la misma hora que ya teníais');
+  if (!joined && vis.every((v, i) => !to[i].extra && v.date === to[i].date && v.start === to[i].start && v.dur === to[i].dur)) fail(400, 'Es la misma hora que ya teníais');
   if (prev) { prev.status = 'sustituido'; prev.resolvedAt = c.now; }
-  const ch = { id: uid('chg'), requestId: r.id, visitIds: vis.map((v) => v.id), proposedBy: role, by: u.id, items: preview.items, beforeCents: before, afterCents: after, status: 'pendiente', at: c.now, note: String(c.body.note || '').slice(0, 300), ...(prev ? { replaces: prev.id } : {}) };
+  const ch = { id: uid('chg'), requestId: r.id, visitIds: was.map((v) => v.id), proposedBy: role, by: u.id, items: preview.items, beforeCents: before, afterCents: after, status: 'pendiente', at: c.now, note: String(c.body.note || '').slice(0, 300), ...(prev ? { replaces: prev.id } : {}) };
   c.db.changes.push(ch);
   const first = preview.items[0];
   const n = vis.length;
-  const desc = first.to.extra && n === 1 ? `dividir en dos la visita del ${fmtDayNum(first.from.date).toLowerCase()}` : n === 1 ? `mover el ${fmtDayNum(first.from.date).toLowerCase()} a las ${fmtTime(first.to.start)}` : `cambiar ${n} visitas`;
+  const desc = joined ? `juntar dos visitas el ${fmtDayNum(first.to.date).toLowerCase()}` : first.to.extra && n === 1 ? `dividir en dos la visita del ${fmtDayNum(first.from.date).toLowerCase()}` : n === 1 ? `mover el ${fmtDayNum(first.from.date).toLowerCase()} a las ${fmtTime(first.to.start)}` : `cambiar ${n} visitas`;
   const proposer = role === 'client' ? firstName(c.db, r.clientId) : p.firstName;
   // Como en el manual: «Ana propone las 11:00. ¿Te viene bien?»
-  const ask = n === 1 && !first.to.extra ? (first.to.date === first.from.date ? `${proposer} propone las ${fmtTime(first.to.start)} del ${fmtDayNum(first.to.date).toLowerCase()}. ¿Te viene bien?` : `${proposer} propone el ${fmtDayNum(first.to.date).toLowerCase()} a las ${fmtTime(first.to.start)}. ¿Te viene bien?`) : `${proposer} propone ${desc}. ¿Te viene bien?`;
+  const ask = n === 1 && !joined && !first.to.extra ? (first.to.date === first.from.date ? `${proposer} propone las ${fmtTime(first.to.start)} del ${fmtDayNum(first.to.date).toLowerCase()}. ¿Te viene bien?` : `${proposer} propone el ${fmtDayNum(first.to.date).toLowerCase()} a las ${fmtTime(first.to.start)}. ¿Te viene bien?`) : `${proposer} propone ${desc}. ¿Te viene bien?`;
   notify(c.db, c.now, role === 'client' ? r.proUserId : r.clientId, ask, role === 'client' ? `/profesional/solicitudes/${r.id}` : `/reservas/${r.id}`, { kind: 'action', group: r.id });
   cardMessage(c.db, c.now, r.clientId, r.profileId, u.id, 'change', `Propuesta de cambio: ${desc}`, { changeId: ch.id });
   return { change: ch };
@@ -2952,6 +3009,12 @@ route('POST', '/api/changes/:id/respond', (c) => {
         const nv = { id: uid('vis'), requestId: r.id, index: c.db.visits.filter((x) => x.requestId === r.id).length + 1, clientId: r.clientId, profileId: r.profileId, proUserId: r.proUserId, homeId: r.homeId, date, start, dur, breakdown: extraPrice, agreedVersion: v.agreedVersion, status: 'confirmada', splitFrom: v.id, events: [{ type: 'confirmada', at: c.now, by: role }], extensions: [], tasksDone: [] };
         c.db.visits.push(nv);
         if (localToMs(date, start) - c.now <= sched(c.db, r, c.now).recurringAuthorizeBeforeHours * 3600000) authorizeVisit(c.db, c.now, nv, r);
+      }
+      if (it.to.join) {
+        const j = c.db.visits.find((x) => x.id === it.to.join), jp = j.paymentId && c.db.payments.find((x) => x.id === j.paymentId);
+        if (jp && jp.status !== 'cobrado') { voidPayment(c.db, c.now, jp, 'visita unida a otra'); j.paymentId = null; }
+        j.status = 'cancelada'; j.joinedTo = v.id; j.cancel = { by: role, at: c.now, reason: 'unida a otra visita', feeCents: 0 };
+        j.events.push({ type: 'cancelada', at: c.now, by: role, note: `Unida a la del ${fmtDayNum(v.date).toLowerCase()}` });
       }
       const pay = v.paymentId && c.db.payments.find((x) => x.id === v.paymentId);
       if (pay && pay.status === 'autorizado' && nb.total !== pay.authorizedCents) {
@@ -3321,7 +3384,7 @@ route('POST', '/api/pro/pause', (c) => {
 route('GET', '/api/pro/today', (c) => {
   const p = needPro(c);
   const mine = c.db.visits.filter((v) => v.profileId === p.id && !v.historical);
-  const upcoming = mine.filter((v) => ACTIVE_VISIT.has(v.status)).sort((a, b) => localToMs(a.date, a.start) - localToMs(b.date, b.start));
+  const upcoming = mine.filter((v) => ACTIVE_VISIT.has(v.status) && !leftOpen(v, c.now)).sort((a, b) => localToMs(a.date, a.start) - localToMs(b.date, b.start));
   const today = localParts(c.now).date;
   const wkStart = mondayOf(today);
   const weekMin = mine.filter((v) => ACTIVE_VISIT.has(v.status) && v.date >= wkStart && v.date <= addDays(wkStart, 6)).reduce((a, v) => a + v.dur, 0);
@@ -3335,7 +3398,7 @@ route('GET', '/api/pro/today', (c) => {
   }
   // Plan de hoy: todo en orden, con trayectos y tiempo libre. La siguiente casa se destaca.
   const plan = dayPlan(c.db, p, today, c.now);
-  const nextItem = plan.items.find((i) => i.state !== 'hecha' && i.kind !== 'bloqueo' && i.kind !== 'personal');
+  const nextItem = plan.items.find((i) => !['hecha', 'sin_cerrar'].includes(i.state) && i.kind !== 'bloqueo' && i.kind !== 'personal');
   if (nextItem) nextItem.isNext = true;
   const tomorrow = dayPlan(c.db, p, addDays(today, 1), c.now);
   const changes = (c.db.changes || []).filter((ch) => ch.status === 'pendiente' && ch.proposedBy === 'client' && c.db.requests.find((r) => r.id === ch.requestId)?.profileId === p.id)
@@ -3344,7 +3407,8 @@ route('GET', '/api/pro/today', (c) => {
   if (next) next.item = dayPlan(c.db, p, next.date, c.now).items.find((i) => i.id === next.id) || null;
   // De jueves a domingo, si queda alguna casa sin organizar para la semana que viene.
   const toOrganize = weekday(today) >= 4 ? ORG.toOrganize(c, p) : 0;
-  return { toOrganize, cash, profile: publicProfile(c.db, p), status: p.status, next, upcoming: upcoming.slice(0, 5).map((v) => visitLite(c.db, v)), requests, weekMinutes: weekMin, earnings: earn.totals, openSlots, plan, tomorrow: { date: tomorrow.date, totals: tomorrow.totals, first: tomorrow.items.find((i) => i.kind === 'chachat' || i.kind === 'externa') || null }, changes, transport: p.transport || 'publico', firstName: p.firstName };
+  const toClose = mine.filter((v) => leftOpen(v, c.now)).map((v) => ({ visitId: v.id, clientName: firstName(c.db, v.clientId), date: v.date }));
+  return { toOrganize, toClose, cash, profile: publicProfile(c.db, p), status: p.status, next, upcoming: upcoming.slice(0, 5).map((v) => visitLite(c.db, v)), requests, weekMinutes: weekMin, earnings: earn.totals, openSlots, plan, tomorrow: { date: tomorrow.date, totals: tomorrow.totals, first: tomorrow.items.find((i) => i.kind === 'chachat' || i.kind === 'externa') || null }, changes, transport: p.transport || 'publico', firstName: p.firstName };
 });
 route('GET', '/api/pro/requests', (c) => {
   const p = needPro(c);
@@ -3545,7 +3609,7 @@ function dayPlan(db, p, date, now) {
   for (const it of items) {
     const done = date < nowP.date || (date === nowP.date && it.end <= nowP.min) || ['completada', 'pendiente_cierre', 'no_realizada'].includes(it.status);
     const now_ = date === nowP.date && it.start <= nowP.min && nowP.min < it.end;
-    it.state = it.status === 'en_curso' ? 'en_curso' : done ? 'hecha' : now_ && it.kind !== 'chachat' ? 'ahora' : 'pendiente';
+    it.state = it.status === 'en_curso' ? 'en_curso' : done && it.status === 'confirmada' ? 'sin_cerrar' : done ? 'hecha' : now_ && it.kind !== 'chachat' ? 'ahora' : 'pendiente';
     if (prev && it.kind !== 'bloqueo' && it.kind !== 'personal') {
       const gap = gapNeeded(p, prev.zoneId, it.zoneId);
       const free = it.start - prev.end;
@@ -4292,13 +4356,13 @@ const setPath = (o, k, v) => { const ks = k.split('.'); const last = ks.pop(); k
 const DEFAULTS = Object.fromEntries(Object.keys(EDITABLE).map((k) => [k, getPath(CONFIG, k)]));
 // Organizar la relación desde el chat (huecos, semanas, tarjetas, pagos por periodo): ver organizar.js.
 const ORG = registerOrganizar({
-  route, fail, uid, needPro, convFor, profileOf, firstName, notify, relationFor, relId, dayStarts, freeIv, versionOf, homeLabel, publicReason, monthSummary, termsOf, planForVisit, pendingTasks, periodOf: periodEnd, PAY_PLANS, ensureConversation, absencesOf,
+  route, fail, uid, needPro, convFor, profileOf, firstName, notify, sysMessage, relationFor, relId, dayStarts, freeIv, versionOf, homeLabel, publicReason, monthSummary, termsOf, planForVisit, pendingTasks, periodOf: periodEnd, PAY_PLANS, ensureConversation, absencesOf,
   // Diferencia de importe de un cambio, según quién mira.
   reqMoney: (c, r, ch, role) => {
     if (role === 'client') return { before: ch.beforeCents, after: ch.afterCents };
     if (ch.status !== 'pendiente') return null;
     const p = profileOf(c.db, r.profileId);
-    return { before: ch.items.reduce((a, it) => a + (c.db.visits.find((v) => v.id === it.visitId)?.breakdown.proReceives || 0), 0), after: ch.items.reduce((a, it) => a + changedPrices(c, r, p, it.to).reduce((x, b) => x + b.proReceives, 0), 0) };
+    return { before: ch.visitIds.reduce((a, id) => a + (c.db.visits.find((v) => v.id === id)?.breakdown.proReceives || 0), 0), after: ch.items.reduce((a, it) => a + changedPrices(c, r, p, it.to).reduce((x, b) => x + b.proReceives, 0), 0) };
   },
 });
 export function applySettings(db) {

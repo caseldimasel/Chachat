@@ -61,12 +61,16 @@ route('/relacion/:id', async ({ params }) => {
 });
 
 // Cambiar una visita: un botón por visita, y aquí las dos opciones.
-act('visitManage', (el) => {
+let JOIN = null; // con qué visita se puede juntar la que está abierta
+act('joinPick', () => JOIN?.());
+act('visitManage', async (el) => {
   const { req, v, role, label } = el.dataset;
-  const pro = role === 'pro';
-  panel(`<h2>${esc(label)}</h2><div class="stack" style="margin-top:12px"><button type="button" class="btn primary block" data-act="relMove" data-req="${req}" data-v="${v}" data-close>Cambiar día u hora</button>${el.dataset.dur >= 240 ? `<button type="button" class="btn secondary block" data-act="relMove" data-req="${req}" data-v="${v}" data-split="1" data-close>Dividir en dos días</button>` : ''}<button type="button" class="btn secondary block" data-act="relCancel" data-req="${req}" data-v="${v}" data-close>${pro ? 'No puedo ir' : 'Cancelar la visita'}</button></div>`, { label: 'Cambiar visita' });
+  const near = (await api(`/visits/${v}/near`).catch(() => ({ visits: [] }))).visits; // otras visitas de esa semana en la misma casa
+  const pro = role === 'pro', joinBtn = (x) => `<button type="button" class="btn secondary block" data-act="relMove" data-req="${req}" data-v="${v}" data-join="${x.id}" data-close>Juntar con la del ${esc(dayNameByIdx(weekday(x.date)))}</button>`;
+  JOIN = () => panel(`<h2>¿Con cuál?</h2><div class="stack" style="margin-top:12px">${near.map(joinBtn).join('')}</div>`, { label: 'Juntar dos visitas' });
+  panel(`<h2>${esc(label)}</h2><div class="stack" style="margin-top:12px"><button type="button" class="btn primary block" data-act="relMove" data-req="${req}" data-v="${v}" data-close>Cambiar día u hora</button>${el.dataset.dur >= 240 ? `<button type="button" class="btn secondary block" data-act="relMove" data-req="${req}" data-v="${v}" data-split="1" data-close>Dividir en dos días</button>` : ''}${near.length > 1 ? `<button type="button" class="btn secondary block" data-act="joinPick" data-close>Juntar con otra visita</button>` : near.map(joinBtn).join('')}<button type="button" class="btn secondary block" data-act="relCancel" data-req="${req}" data-v="${v}" data-close>${pro ? 'No puedo ir' : 'Cancelar la visita'}</button></div>`, { label: 'Cambiar visita' });
 });
-act('relMove', (el) => openMove({ requestId: el.dataset.req, visitId: el.dataset.v, split: !!el.dataset.split }));
+act('relMove', (el) => openMove({ requestId: el.dataset.req, visitId: el.dataset.v, split: !!el.dataset.split, join: el.dataset.join }));
 act('relCancel', async (el) => {
   const r = await api(`/requests/${el.dataset.req}`);
   cancelPanel(el.dataset.req, r.request.role === 'pro' ? 'pro' : 'client', 'pick', [el.dataset.v]);

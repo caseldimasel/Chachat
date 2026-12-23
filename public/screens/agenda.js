@@ -51,6 +51,7 @@ route('/profesional/hoy', async () => {
     ...(t.requests.length ? [alert('/profesional/solicitudes', 'inbox', plural(t.requests.length, 'solicitud nueva', 'solicitudes nuevas'))] : []),
     ...t.changes.map((ch) => alert(`/profesional/solicitudes/${ch.requestId}`, 'swap', `${esc(ch.clientName)} propone un cambio`)),
     ...t.cash.map((x) => alert(`/visitas/${x.visitId}`, 'euro', `¿Has recibido ${money(x.cents)} en efectivo?`, `${esc(x.clientName)} · ${esc(fmtDayNum(x.date).toLowerCase())}`)),
+    ...t.toClose.map((x) => alert(`/visitas/${x.visitId}/cierre`, 'check', `¿Has terminado en casa de ${esc(x.clientName)}?`, esc(cap(fmtDayNum(x.date))))),
     ...(t.toOrganize ? [alert('/profesional/organizar', 'agenda', `${plural(t.toOrganize, 'casa', 'casas')} por organizar`, 'La próxima semana')] : []),
   ];
   const tm = t.tomorrow;
@@ -82,7 +83,7 @@ function dayList(d, transport) {
 }
 function dayItem(it, date, i) {
   const own = it.kind === 'bloqueo' || it.kind === 'personal';
-  const sub = own ? '' : [it.state === 'hecha' ? 'Hecha' : it.state === 'en_curso' || it.state === 'ahora' ? 'Ahora' : null, it.address ? fullAddress(it) : it.zone, it.kind === 'externa' ? 'Fuera de Chachat' : null].filter(Boolean).join(' · ');
+  const sub = own ? '' : [it.state === 'hecha' ? 'Hecha' : it.state === 'sin_cerrar' ? 'Por cerrar' : it.state === 'en_curso' || it.state === 'ahora' ? 'Ahora' : null, it.address ? fullAddress(it) : it.zone, it.kind === 'externa' ? 'Fuera de Chachat' : null].filter(Boolean).join(' · ');
   return `<button type="button" class="ag-r ${it.kind === 'chachat' ? 'v' : own ? 'own' : 'ext'} ${it.state === 'hecha' ? 'done' : ''}" data-act="itemOpen" data-date="${date}" data-i="${i}"><b class="ag-t">${fmtTime(it.start)}<br>${fmtTime(it.end)}</b><span class="grow"><b>${esc(it.kind === 'chachat' ? `Casa de ${it.name}` : it.name)}</b>${sub ? `<br><span class="small muted">${esc(sub)}</span>` : ''}${it.firstTask && it.state !== 'hecha' ? `<br><span class="small">Primero: ${esc(it.firstTask)}</span>` : ''}</span>${it.kind === 'chachat' ? `<span class="num">${money(it.proCents)}</span>` : ''}</button>`;
 }
 route('/profesional/agenda', async ({ query }) => {

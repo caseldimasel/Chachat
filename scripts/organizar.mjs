@@ -1,4 +1,4 @@
-// Los 15 casos de «chat y calendario» con dos cuentas (o más), cada una en su navegador, a 390 y 320 px.
+// Los 15 casos de «chat y calendario» y 5 imprevistos (i1–i5) con dos cuentas (o más), cada una en su navegador, a 390 y 320 px.
 // Uso: node scripts/organizar.mjs [carpeta-capturas]   ·   GRUPO=A ANCHO=390 para una parte sola.
 // El reloj de pruebas es de cada proceso: cada grupo de casos corre en el suyo, varios a la vez.
 import { spawn } from 'node:child_process';
@@ -6,7 +6,7 @@ import os from 'node:os'; import fs from 'node:fs'; import path from 'node:path'
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
-const GROUPS = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+const GROUPS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 const shots = process.argv[2] ? path.resolve(process.argv[2]) : null;
 if (!process.env.GRUPO) {
   const jobs = [390, 320].flatMap((w) => GROUPS.map((g) => [g, w])), out = [];
@@ -317,6 +317,38 @@ const RUN = {
       const Q = await C.api('GET', `/relations/${R}/payments`); same(Q.periods.reduce((s, g) => s + g.cents, 0), Math.round(min / 60 * 1600), 'lo que recibe Carmen');
       for (const [A, n] of [[J, 'jaime'], [C, 'carmen']]) for (const [p, k] of [[`/relacion/${R}`, 'resumen'], [`/relacion/${R}/calendario?mes=${vs[8].date.slice(0, 7)}`, 'calendario'], [`/relacion/${R}/pagos`, 'pagos'], [`/relacion/${R}/tareas`, 'tareas'], [`/mensajes/${cl.conv}`, 'chat']]) { await A.go(p); await A.shot(`15-${n}-${k}`); }
       return `24 visitas, ${min / 60} h, ${P.periods.length} pagos; ${moved} cambio, ${longer} ampliación, ${dropped} anulada`;
+    });
+  },
+  // ── Imprevistos: olvidos, plantones, juntar visitas, una semana sin visita y quedarse sin conexión
+  async H() {
+    const pro = await carmenIn(), cl = await hogar(api, 'Jaime Soler', 'Calle Inventada 8'); cl.conv = await chat(cl.token);
+    const [a, b, c, d, e] = await book(cl, pro, [[next, 540, 180], [addDays(next, 1), 540, 180], [addDays(next, 7), 540, 120], [addDays(next, 9), 540, 120], [addDays(next, 10), 540, 180]]);
+    const J = await open('Jaime', cl.token), C = await open('Carmen', pro), rel = encodeURIComponent(await relOf(cl.token));
+    const st = async (id) => (await visitsOf(cl.token)).find((v) => v.id === id)?.status;
+    const at = (date, min) => api('POST', '/demo/clock', { to: { date, min } });
+    await step('i1', 'Carmen olvidó pulsar «Empezar»: cierra la visita después y Jaime paga', async () => {
+      await at(a.date, 13 * 60); await C.go('/profesional/hoy'); await C.see('¿Has terminado en casa de Jaime?'); await C.shot('i1a-hoy');
+      await C.click('.alert-card:has-text("¿Has terminado")'); await C.see('Terminar la visita'); await C.click('button:has-text("He terminado")'); await C.see('Visita terminada');
+      await J.go(`/visitas/${a.id}/cierre`); await J.click('[data-act=confirmPay]'); await J.settle(500); same(await st(a.id), 'completada', 'visita');
+    });
+    await step('i2', 'Carmen no aparece: Jaime lo dice, ella lo reconoce y no se cobra', async () => {
+      await at(b.date, 9 * 60 + 40); await J.go(`/visitas/${b.id}`); await J.click('[data-act=notDone]'); await J.see('No pagas nada mientras se aclara'); await J.shot('i2a-no-ha-venido'); await J.click('.panel [data-ok]'); await J.see('Has dicho que Carmen no ha venido'); await J.shot('i2b-dicho');
+      await C.go(`/visitas/${b.id}`); await C.see('Jaime dice que no has venido'); await C.shot('i2c-carmen'); await C.click('[data-act=notDone]'); await C.click('.panel [data-ok]'); await C.settle(400); same(await st(b.id), 'cancelada', 'visita');
+      await J.go(`/mensajes/${cl.conv}`); await J.see('no se hizo. No se cobra'); const p = await J.api('GET', '/account/payments'); if (p.payments.some((x) => x.visitId === b.id && x.capturedCents)) throw new Error('se ha cobrado');
+    });
+    await step('i3', 'Juntar dos visitas de la semana en una', async () => {
+      await J.go(`/relacion/${rel}/calendario?mes=${c.date.slice(0, 7)}&dia=${c.date}`); await J.click('.rc-l [data-act=visitManage]'); await J.shot('i3a-opciones'); await J.click('.panel [data-act=joinPick]'); await J.click(`.panel [data-join="${d.id}"]`); await J.see('Juntar dos visitas'); await J.shot('i3b-juntar'); await J.send();
+      await C.go(`/mensajes/${cl.conv}`); await C.shot('i3c-carmen'); await C.click('[data-act=chgYes]'); await C.see('Aceptado');
+      const l = (await visitsOf(cl.token)).filter((v) => [c.id, d.id].includes(v.id) && v.status === 'confirmada'); same(l.map((v) => [v.date, v.dur]), [[c.date, 240]], 'visitas');
+    });
+    await step('i4', '«Esta semana no»: deja de estar pendiente para las dos', async () => {
+      const w = addDays(next, 14); await J.go(`/mensajes/${cl.conv}`); await J.plus('Organizar semana'); for (let k = 0; k < 6 && !(await J.page.locator('[data-w=skip]').count()); k++) await J.click('[data-w=week][data-v="7"]');
+      await J.shot('i4a-semana'); await J.click('[data-w=skip]'); await J.see('no hay visita'); await C.go(`/profesional/organizar?semana=${w}`); await C.see('Esta semana no'); await C.shot('i4b-carmen');
+    });
+    await step('i5', 'Sin conexión al empezar: se guarda en el teléfono y llega con su hora', async () => {
+      await at(e.date, 9 * 60); await C.go(`/visitas/${e.id}`); await C.page.context().setOffline(true);
+      await C.page.locator('[data-act=visitEvent][data-t=empezar]').click(); await C.see('Se envía al volver la conexión'); await C.shot('i5a-sin-conexion'); same(await st(e.id), 'confirmada', 'antes');
+      await C.page.context().setOffline(false); await C.page.waitForTimeout(1200); same(await st(e.id), 'en_curso', 'después'); await C.see('En curso');
     });
   },
 };

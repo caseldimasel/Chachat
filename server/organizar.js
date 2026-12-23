@@ -22,7 +22,7 @@ export const MODES = {
 const PLAN_NAMES = Object.fromEntries(PLAN_ITEMS.map((x) => [x.id, x.name]));
 
 export function registerOrganizar(x) {
-  const { route, fail, uid, needPro, convFor, profileOf, firstName, notify, relationFor, relId, dayStarts, freeIv, versionOf, homeLabel, publicReason, reqMoney, monthSummary, termsOf, planForVisit, pendingTasks, periodOf, PAY_PLANS, ensureConversation, absencesOf } = x;
+  const { route, fail, uid, needPro, convFor, profileOf, firstName, notify, sysMessage, relationFor, relId, dayStarts, freeIv, versionOf, homeLabel, publicReason, reqMoney, monthSummary, termsOf, planForVisit, pendingTasks, periodOf, PAY_PLANS, ensureConversation, absencesOf } = x;
 
   const pairVisits = (db, clientId, profileId) => db.visits.filter((v) => v.clientId === clientId && v.profileId === profileId && !v.historical);
   const pairReqs = (db, clientId, profileId) => db.requests.filter((r) => r.clientId === clientId && r.profileId === profileId).sort((a, b) => b.createdAt - a.createdAt);
@@ -98,8 +98,23 @@ export function registerOrganizar(x) {
       conversationId: cv.id, role, firstName: p.firstName, clientName: firstName(db, cv.clientId), profileId: p.id, from, today, minDur: p.minDurationMin || 60, usualDur: Math.max(often || 180, p.minDurationMin || 60), days,
       last: lastWeek(c, p, visits, from, { now: c.now, zoneId, ...opts }), target: target(db, cv.clientId, p.id, from), homes, homeId, zoneId,
       offers: (p.services || []).map((y) => y.taskId), rateCents: p.rateCents, tasks: last?.tasks || ['habitual'], payPlan: payPlanOf(db, cv.clientId, p.id), payPlans: PAY_PLANS, hasCard: role === 'pro' || db.payMethods.some((m) => m.userId === c.user.id), known: visits.length > 0,
-      weekVisits: visits.filter((v) => inRange(from)(v) && !DEAD.includes(v.status)).length,
+      weekVisits: visits.filter((v) => inRange(from)(v) && !DEAD.includes(v.status)).length, skip: !!cv.skips?.[from],
     };
+  });
+
+  // ── «Esta semana no»: lo dice cualquiera de las dos partes. Deja de salir como pendiente y no se avisa más. Proponer visitas lo deshace.
+  route('POST', '/api/conversations/:id/skip', (c) => {
+    const cv = convFor(c), db = c.db, role = cvRole(c, cv), from = String(c.body.from || '');
+    if (!DATE.test(from) || mondayOf(from) !== from || from < mondayOf(localParts(c.now).date)) fail(400, 'Elige una semana que no haya pasado');
+    const week = inRange(from);
+    if (pairVisits(db, cv.clientId, cv.profileId).some((v) => week(v) && !DEAD.includes(v.status))) fail(409, 'Esa semana ya tenéis visitas. Cámbialas o cancélalas en el calendario.');
+    if (pairReqs(db, cv.clientId, cv.profileId).some((r) => OPEN_REQ.includes(r.status) && versionOf(r).slots.some(week))) fail(409, 'Hay una propuesta por responder para esa semana');
+    if (cv.skips?.[from]) return { ok: true };
+    cv.skips = { ...(cv.skips || {}), [from]: { by: role, at: c.now } };
+    const who = role === 'pro' ? profileOf(db, cv.profileId).firstName : firstName(db, cv.clientId), when = `del ${fmtDayNum(from).toLowerCase()}`;
+    sysMessage(db, c.now, cv.id, `La semana ${when} no hay visita`);
+    notify(db, c.now, role === 'pro' ? cv.clientId : cv.proUserId, `${who}: la semana ${when} no hay visita.`, `/mensajes/${cv.id}`, { group: cv.id });
+    return { ok: true };
   });
 
   // ── Compartir disponibilidad: guarda qué días, nunca las horas; las horas se calculan al mirarlas
@@ -156,7 +171,7 @@ export function registerOrganizar(x) {
         if (!ch) continue;
         const r = reqById(db, ch.requestId);
         const money = ch.beforeCents === ch.afterCents ? null : reqMoney(c, r, ch, role);
-        out[m.id] = { type: 'change', id: ch.id, requestId: ch.requestId, status: ch.status, mine: ch.proposedBy === role, canAnswer: ch.status === 'pendiente' && ch.proposedBy !== role, items: ch.items.map(({ visitId, from, to }) => ({ visitId, from, to })), note: ch.note, samePrice: ch.beforeCents === ch.afterCents, money };
+        out[m.id] = { type: 'change', id: ch.id, requestId: ch.requestId, status: ch.status, mine: ch.proposedBy === role, canAnswer: ch.status === 'pendiente' && ch.proposedBy !== role, items: ch.items.map(({ visitId, from, also, to }) => ({ visitId, from, ...(also ? { also } : {}), to })), note: ch.note, samePrice: ch.beforeCents === ch.afterCents, money };
       } else if (m.kind === 'extension') {
         const v = db.visits.find((y) => y.id === m.visitId), e = v?.extensions?.find((y) => y.id === m.extId);
         if (!e) continue;
@@ -201,20 +216,20 @@ export function registerOrganizar(x) {
   function facts(c, cv) {
     const db = c.db, role = cvRole(c, cv), p = profileOf(db, cv.profileId), today = localParts(c.now).date;
     const visits = pairVisits(db, cv.clientId, cv.profileId).sort(byTime), reqs = pairReqs(db, cv.clientId, cv.profileId);
-    const live = visits.find((v) => v.status === 'en_curso') || null;
+    const live = visits.find((v) => v.status === 'en_curso' && localToMs(v.date, v.start + v.dur) > c.now) || null;
     const next = visits.find((v) => v.status === 'confirmada' && localToMs(v.date, v.start + v.dur) > c.now) || null;
     const ended = visits.filter((v) => v.status === 'pendiente_cierre').at(-1) || null;
     const done = visits.filter((v) => ['completada', 'pendiente_cierre'].includes(v.status)).at(-1) || null;
     const from = mondayOf(addDays(today, 7));
     const week = visits.filter((v) => inRange(from)(v) && !DEAD.includes(v.status));
-    const nextWeek = { from, visits: week.length, minutes: week.reduce((a, v) => a + v.dur, 0), waiting: reqs.filter((r) => OPEN_REQ.includes(r.status)).flatMap((r) => versionOf(r).slots).filter(inRange(from)).length };
+    const nextWeek = { from, skip: !!cv.skips?.[from], visits: week.length, minutes: week.reduce((a, v) => a + v.dur, 0), waiting: reqs.filter((r) => OPEN_REQ.includes(r.status)).flatMap((r) => versionOf(r).slots).filter(inRange(from)).length };
     const recent = visits.filter((v) => v.date < from && v.date >= addDays(from, -42) && !DEAD.includes(v.status) && v.status !== 'incidencia');
     const cost = (v) => (role === 'client' ? v.breakdown.total : v.breakdown.proReceives);
     const owed = visits.filter((v) => v.billing === 'pendiente_periodo'), failed = visits.filter((v) => v.billing === 'fallido');
     const left = role === 'client' && done && !done.carriedTo && next && next.homeId === done.homeId ? pendingTasks(db, done) : [];
     return {
       relationId: reqs.length || visits.length ? relId(cv.clientId, cv.profileId) : null, known: visits.some((v) => !DEAD.includes(v.status)), published: p.status === 'published',
-      next: kid(next), live: live && { ...kid(live), startedAt: live.startedAt, waiting: (live.extensions || []).some((e) => e.status === 'pendiente') }, ended: kid(ended), last: done && { ...kid(done), left },
+      next: kid(next), live: live && { ...kid(live), startedAt: live.startedAt, waiting: (live.extensions || []).some((e) => e.status === 'pendiente') }, ended: kid(ended), open: kid(visits.filter((v) => ['confirmada', 'en_curso'].includes(v.status) && localToMs(v.date, v.start + v.dur) <= c.now).at(-1) || null), last: done && { ...kid(done), left },
       canRepeat: recent.length > 0 && !week.length, nextWeek, target: target(db, cv.clientId, cv.profileId, from), arrangement: arrangement(db, relId(cv.clientId, cv.profileId)),
       owed: owed.length ? { count: owed.length, cents: owed.reduce((a, v) => a + cost(v), 0), on: owed.map((v) => v.periodEnd).sort()[0] } : null, failed: failed.length,
       upcoming: visits.filter((v) => v.status === 'confirmada' && localToMs(v.date, v.start) > c.now).slice(0, 12).map((v) => ({ ...kid(v), requestId: v.requestId, changing: db.changes.some((ch) => ch.status === 'pendiente' && ch.visitIds.includes(v.id)) })),
@@ -241,7 +256,7 @@ export function registerOrganizar(x) {
       const paused = visits.some((v) => week(v) && v.status === 'pausada');
       const t = target(db, clientId, p.id, from);
       const minutes = mine.reduce((s, v) => s + v.dur, 0);
-      const state = waiting.length ? (waiting.some((w) => w.mine) ? 'responder' : 'esperando') : mine.length ? (t?.unit === 'semana' && minutes < t.minutes ? 'faltan' : 'confirmada') : paused ? 'pausa' : 'pendiente';
+      const state = waiting.length ? (waiting.some((w) => w.mine) ? 'responder' : 'esperando') : mine.length ? (t?.unit === 'semana' && minutes < t.minutes ? 'faltan' : 'confirmada') : paused ? 'pausa' : cv?.skips?.[from] ? 'no' : 'pendiente';
       const lw = usual.length ? usual.filter((v) => v.date >= mondayOf(usual[usual.length - 1].date)) : [];
       out.push({ kind: 'chachat', clientId, name: firstName(db, clientId), zone: zoneById(reqs.find((r) => r.zoneId)?.zoneId)?.name || null, relationId: relId(clientId, p.id), conversationId: cv?.id || null, state, visits: mine.map(kid), waiting, minutes, target: t, usual: lw.length ? { count: lw.length, minutes: lw.reduce((s, v) => s + v.dur, 0) } : null });
     }
@@ -252,7 +267,7 @@ export function registerOrganizar(x) {
       for (let k = 0; k < 7; k++) { const o = occursOn(h, addDays(from, k)); if (o) occ.push({ date: addDays(from, k), start: o.start, dur: o.dur }); }
       if (occ.length) outside.push({ kind: 'externa', id: h.id, name: h.name, state: 'confirmada', visits: occ, minutes: occ.reduce((s, v) => s + v.dur, 0) });
     }
-    const order = { responder: 0, pendiente: 1, faltan: 2, esperando: 3, confirmada: 4, pausa: 5 };
+    const order = { responder: 0, pendiente: 1, faltan: 2, esperando: 3, confirmada: 4, pausa: 5, no: 6 };
     out.sort((a, b) => order[a.state] - order[b.state] || (a.visits[0]?.date || '9').localeCompare(b.visits[0]?.date || '9') || a.name.localeCompare(b.name));
     const gaps = [];
     for (let k = 0; k < 7; k++) { const date = addDays(from, k); for (const f of freeOn(c, p, date, null, { ignoreNotice: true })) gaps.push({ date, start: f.start, end: f.end }); }
@@ -348,7 +363,7 @@ export function registerOrganizar(x) {
       const a = arrangement(db, relId(cv.clientId, cv.profileId));
       const visits = pairVisits(db, cv.clientId, cv.profileId), reqs = pairReqs(db, cv.clientId, cv.profileId);
       const weekly = visits.some((v) => v.date >= addDays(today, -13) && v.date <= addDays(today, 6) && !DEAD.includes(v.status) && reqById(db, v.requestId)?.spec?.type === 'list');
-      if (a.mode === 'marcha' || !(['flexible', 'horas_semana', 'horas_mes'].includes(a.mode) || weekly)) continue;
+      if (cv.skips?.[from] || a.mode === 'marcha' || !(['flexible', 'horas_semana', 'horas_mes'].includes(a.mode) || weekly)) continue;
       if (visits.some((v) => week(v)) || reqs.some((r) => OPEN_REQ.includes(r.status) && versionOf(r).slots.some(week))) continue;
       const p = profileOf(db, cv.profileId);
       if (p.status !== 'published' || absencesOf(db, p.id, from).some((y) => y.from <= from && y.until >= addDays(from, 6))) continue;

@@ -55,6 +55,25 @@ export async function api(path, { method = 'GET', body, token = store.get('ch.to
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
 }
+// Pasos de la visita («Empezar», «He terminado»…): si no hay conexión se guardan en el teléfono, con su hora, y se envían al volver.
+export async function visitStep(id, body) {
+  try { return await api(`/visits/${id}/event`, { method: 'POST', body }); }
+  catch (e) {
+    if (!e.data?.offline) throw e;
+    store.set('ch.outbox', [...(store.get('ch.outbox') || []), { id, user: S.me?.id, body: { ...body, at: nowMs() } }]);
+    return { queued: true };
+  }
+}
+export async function flushSteps() {
+  const all = store.get('ch.outbox') || [], mine = all.filter((x) => x.user === S.me?.id);
+  let sent = 0;
+  for (const x of mine) {
+    try { await api(`/visits/${x.id}/event`, { method: 'POST', body: x.body }); sent++; }
+    catch (e) { if (e.data?.offline) break; toast(e.message); }
+    store.set('ch.outbox', (store.get('ch.outbox') || []).filter((y) => !(y.id === x.id && y.body.at === x.body.at && y.body.type === x.body.type)));
+  }
+  return sent;
+}
 // Archivos (PDF, borradores, adjuntos): en la versión local se abren dentro de la página.
 export async function openLocalFile(href) {
   const { localFetch } = await localMod();
@@ -226,8 +245,8 @@ document.addEventListener('change', (e) => {
   const el = e.target.closest('[data-change]');
   if (el && actions[el.dataset.change]) actions[el.dataset.change](el, e);
 });
-window.addEventListener('online', () => { S.online = true; toast('Conexión recuperada. Comprobando el estado…'); rerender(); });
-window.addEventListener('offline', () => { S.online = false; toast('Parece que has perdido la conexión. Hemos conservado tu búsqueda.'); });
+window.addEventListener('online', async () => { S.online = true; const n = await flushSteps(); toast(n ? 'Conexión recuperada. Lo pendiente ya está enviado.' : 'Conexión recuperada'); rerender(); });
+window.addEventListener('offline', () => { S.online = false; toast('Sin conexión'); });
 
 // Ejecuta una acción con bloqueo frente a doble toque.
 export async function busy(el, fn) {
@@ -432,7 +451,7 @@ act('reload', () => rerender());
 
 export const statusText = {
   request: { borrador: 'Borrador', enviada: 'Enviada', contrapropuesta: 'Contrapropuesta', aceptada: 'Aceptada', rechazada: 'Rechazada', retirada: 'Retirada', caducada: 'Caducada', pendiente_pago: 'Pendiente de confirmar el pago', pago_fallido: 'Pago no autorizado' },
-  visit: { pendiente_confirmacion: 'Pendiente de confirmación', confirmada: 'Confirmada', en_curso: 'En curso', pendiente_cierre: 'Pendiente de cierre', completada: 'Completada', cancelada: 'Cancelada', pausada: 'En pausa', incidencia: 'En revisión por incidencia' },
+  visit: { pendiente_confirmacion: 'Pendiente de confirmación', confirmada: 'Confirmada', en_curso: 'En curso', pendiente_cierre: 'Pendiente de cierre', completada: 'Completada', cancelada: 'Cancelada', pausada: 'En pausa', incidencia: 'En revisión' },
   payment: { sin_iniciar: 'Sin iniciar', requiere_accion: 'Requiere acción', autorizado: 'Preautorizado (no cobrado)', cobrado: 'Cobrado', fallido: 'Rechazado por el banco', anulado: 'Preautorización anulada', caducado: 'Preautorización caducada', disputado: 'En disputa con el banco', reembolsado_parcial: 'Reembolsado parcialmente', reembolsado: 'Reembolsado' },
   incident: { abierta: 'Abierta', en_revision: 'En revisión', pendiente_info: 'Pendiente de información', resuelta: 'Resuelta' },
   payout: { pendiente: 'Pendiente', retenido: 'Retenido por incidencia', disponible: 'Disponible', anulado: 'Anulado', enviada: 'Enviada', confirmada: 'Confirmada', fallida: 'Fallida' },

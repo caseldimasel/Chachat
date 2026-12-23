@@ -22,9 +22,9 @@ const byTime = (a, b) => a.date.localeCompare(b.date) || a.start - b.start;
 export async function openWeek(o) {
   const mode = o.mode || 'propose';
   const weeks = new Map();
-  const ignore = o.visit ? `&ignore=${o.visit.id}` : '';
+  const ignore = o.visit ? `&ignore=${[o.visit.id, ...(o.join ? [o.join.id] : [])].join(',')}` : '';
   const st = { from: o.from ? mondayOf(o.from) : null, sels: (o.preset || []).map(slotOf), at: null, note: '', more: false, quote: null, err: '', busy: false, home: null, tasks: null, pay: null, rate: '', fixed: '', extra: '', split: !!o.split, step: 'pick' };
-  if (mode === 'move') { st.from = mondayOf(o.visit.date); st.sels = [slotOf(o.visit)]; st.at = 0; }
+  if (mode === 'move') { st.from = mondayOf(o.visit.date); st.sels = [{ ...slotOf(o.visit), dur: o.visit.dur + (o.join?.dur || 0) }]; st.at = 0; }
   else if (st.sels.length && !o.from) st.from = mondayOf([...st.sels].sort(byTime)[0].date);
   const load = async (from, force) => {
     if (from && weeks.has(from) && !force) return weeks.get(from);
@@ -62,7 +62,7 @@ export async function openWeek(o) {
     if (d.past) return '';
     const own = st.sels.map((s, i) => ({ ...s, i })).filter((s) => s.date === d.date);
     const free = d.free.filter((f) => !own.some((s) => s.start < f.end && f.start < s.start + s.dur));
-    const has = d.visits.filter((v) => v.id !== o.visit?.id);
+    const has = d.visits.filter((v) => v.id !== o.visit?.id && v.id !== o.join?.id);
     const cell = [
       ...has.map((v) => `<span class="wk-has">${icon('check', 'sm')}${span(v)}</span>`),
       ...d.waiting.filter((x) => x.requestId !== o.requestId).map((x) => `<span class="wk-wait">${span(x)} · ${x.mine ? 'esperando' : 'te toca'}</span>`),
@@ -92,8 +92,8 @@ export async function openWeek(o) {
     const n = st.sels.length;
     if (!n) return `<p class="small muted">${mode === 'move' ? '' : client ? `Toca las horas en las que quieres que venga ${esc(other)}.` : 'Toca las horas que quieres proponer.'}</p>`;
     if (mode === 'move') {
-      const q = st.quote, same = !st.split && n === 1 && st.sels[0].date === o.visit.date && st.sels[0].start === o.visit.start && st.sels[0].dur === o.visit.dur;
-      return `<p class="small">Ahora: <s>${esc(dayTime(o.visit))}</s></p><p class="bold">${st.sels.map((s) => esc(dayTime(s))).join('<br>')}</p>${same || !q ? '' : `<p class="small muted">${q.after === q.before ? 'El precio se mantiene.' : `Antes ${money(q.before)} · Ahora <b>${money(q.after)}</b>`}</p>`}`;
+      const q = st.quote, same = !o.join && !st.split && n === 1 && st.sels[0].date === o.visit.date && st.sels[0].start === o.visit.start && st.sels[0].dur === o.visit.dur;
+      return `<p class="small">Ahora: <s>${esc(dayTime(o.visit))}</s>${o.join ? ` y <s>${esc(dayTime(o.join))}</s>` : ''}</p><p class="bold">${st.sels.map((s) => esc(dayTime(s))).join('<br>')}</p>${same || !q ? '' : `<p class="small muted">${q.after === q.before ? 'El precio se mantiene.' : `Antes ${money(q.before)} · Ahora <b>${money(q.after)}</b>`}</p>`}`;
     }
     const q = st.quote;
     return `<div class="wk-sum"><span>${n === 1 ? '1 visita' : `${n} visitas`} · ${durLabel(sum())}</span><b class="num">${q ? money(q.total) : '…'}</b></div>${q ? `<p class="xs muted">${client ? `${money(q.service)} + ${money(q.fee)} de gestión` : 'Lo que recibirás'}</p>` : ''}`;
@@ -106,7 +106,7 @@ export async function openWeek(o) {
   };
   const html = () => {
     const w = weeks.get(st.from);
-    const title = mode === 'move' ? (st.split ? 'Dividir la visita' : 'Cambiar la visita') : mode === 'counter' ? 'Cambiar la propuesta' : client ? `Semana con ${other}` : `Semana de ${other}`;
+    const title = mode === 'move' ? (o.join ? 'Juntar dos visitas' : st.split ? 'Dividir la visita' : 'Cambiar la visita') : mode === 'counter' ? 'Cambiar la propuesta' : client ? `Semana con ${other}` : `Semana de ${other}`;
     const canRepeat = mode === 'propose' && w?.last?.slots.some((s) => !s.have) && !st.sels.length;
     const first = mondayOf(W.today);
     const days = w ? w.days.map(dayRow).join('') : '';
@@ -114,8 +114,8 @@ export async function openWeek(o) {
     <div class="avcal-h"><button type="button" class="icon-btn" data-w="week" data-v="-7" ${st.from > first ? '' : 'disabled'} aria-label="Semana anterior">${icon('back')}</button><b aria-live="polite">${esc(weekTitle(st.from))}</b><button type="button" class="icon-btn" data-w="week" data-v="7" ${st.from < addDays(first, 84) ? '' : 'disabled'} aria-label="Semana siguiente" style="transform:scaleX(-1)">${icon('back')}</button></div>
     ${!w ? '<p class="small muted">Cargando…</p>' : `${targetHtml(w)}${canRepeat ? `<button type="button" class="btn soft block" data-w="repeat">${icon('swap', 'sm')} Repetir la semana pasada</button>` : ''}${st.note ? `<p class="small wk-note" role="status">${esc(st.note)}</p>` : ''}
     <ul class="wk-days">${days || '<li class="small muted" style="padding:12px 0">Esta semana ya ha pasado.</li>'}</ul>`}
-    ${mode === 'move' && !st.split && o.visit.dur >= 2 * minDur ? `<button type="button" class="link-btn" data-w="split">Dividir en dos visitas</button>` : ''}
-    ${mode === 'propose' ? `<button type="button" class="wk-opt" data-w="more" aria-expanded="${st.more}"><span>${esc(cap(tasksPhrase(st.tasks)))}${W.homes.length > 1 ? ` · ${esc(W.homes.find((h) => h.id === st.home)?.name || '')}` : ''}<br><span class="xs muted">Pago: ${esc(W.payPlans[st.pay].toLowerCase())}</span></span><b class="small">${st.more ? 'Listo' : 'Cambiar'}</b></button>${st.more ? moreHtml() : ''}<button type="button" class="link-btn" data-w="fixed">Siempre los mismos días</button>` : ''}
+    ${mode === 'move' && !o.join && !st.split && o.visit.dur >= 2 * minDur ? `<button type="button" class="link-btn" data-w="split">Dividir en dos visitas</button>` : ''}
+    ${mode === 'propose' ? `<button type="button" class="wk-opt" data-w="more" aria-expanded="${st.more}"><span>${esc(cap(tasksPhrase(st.tasks)))}${W.homes.length > 1 ? ` · ${esc(W.homes.find((h) => h.id === st.home)?.name || '')}` : ''}<br><span class="xs muted">Pago: ${esc(W.payPlans[st.pay].toLowerCase())}</span></span><b class="small">${st.more ? 'Listo' : 'Cambiar'}</b></button>${st.more ? moreHtml() : ''}<button type="button" class="link-btn" data-w="fixed">Siempre los mismos días</button>${w && !w.skip && !st.sels.length && !w.weekVisits && !w.days.some((d) => d.waiting.length) && W.known ? '<br><button type="button" class="link-btn" data-w="skip">Esta semana no</button>' : ''}` : ''}
     <div class="wk-foot">${st.err ? `<div class="note bad" role="alert">${icon('alert')}<div>${esc(st.err)}</div></div>` : ''}<div aria-live="polite">${totalHtml()}</div>
       <button type="button" class="btn primary block" data-w="send" ${st.sels.length && !st.busy && !st.err && st.quote && (!st.split || st.sels.length === 2) ? '' : 'disabled'}>${label()}</button>
       <p class="xs muted center">${mode === 'move' ? `Sigue como estaba hasta que ${esc(other)} acepte.` : client ? `${esc(other)} tiene que aceptar. Hasta entonces no se cobra nada.` : `${esc(other)} tiene que aceptar.`}</p></div>`;
@@ -129,7 +129,7 @@ export async function openWeek(o) {
   const body = () => {
     const slots = [...st.sels].sort(byTime).map(slotOf);
     if (mode === 'counter') return [`/requests/${o.requestId}/counter`, { slots }];
-    if (mode === 'move') return ['/changes', { items: [{ visitId: o.visit.id, ...slots[0], ...(st.split && slots[1] ? { extra: slots[1] } : {}) }], replaces: o.replaces }];
+    if (mode === 'move') return ['/changes', { items: [{ visitId: o.visit.id, ...slots[0], ...(st.split && slots[1] ? { extra: slots[1] } : {}), ...(o.join ? { join: o.join.id } : {}) }], replaces: o.replaces }];
     return [`/conversations/${o.conv}/proposals`, { spec: { type: 'list', slots }, tasks: st.tasks, homeId: st.home || undefined, payPlan: st.pay, ...(client ? {} : prices(st)) }];
   };
   let turn = 0;
@@ -171,7 +171,7 @@ export async function openWeek(o) {
     const r = (await api(`/requests/${o.visit.requestId}`)).request;
     const later = r.visits.filter((v) => v.status === 'confirmada' && v.id !== o.visit.id && v.date > o.visit.date);
     const sib = later.filter((v) => weekday(v.date) === weekday(o.visit.date));
-    if (st.split || !sib.length || o.replaces) return send();
+    if (o.join || st.split || !sib.length || o.replaces) return send();
     const s = st.sels[0], shiftDays = Math.round((Date.parse(s.date) - Date.parse(o.visit.date)) / 86400000);
     const all = [o.visit, ...later].sort(byTime);
     const base = { shiftDays, start: s.start, dur: s.dur };
@@ -211,7 +211,7 @@ export async function openWeek(o) {
     if (k === 'add') {
       const d = dayOf(b.dataset.d), f = d.free.find((x) => x.start === Number(v)); if (!f) return;
       const one = mode === 'move' && !st.split;
-      const want = st.split ? st.total - st.sels[0].dur : one ? o.visit.dur : st.sels.at(-1)?.dur || W.usualDur;
+      const want = st.split ? st.total - st.sels[0].dur : one ? o.visit.dur + (o.join?.dur || 0) : st.sels.at(-1)?.dur || W.usualDur;
       const s = { date: d.date, ...startIn(f, want, minDur) };
       if (one) st.sels = [s]; else if (st.split) st.sels = [st.sels[0], s]; else st.sels.push(s);
       st.at = st.sels.length - 1; st.note = '';
@@ -222,6 +222,7 @@ export async function openWeek(o) {
     if (k === 'del') { st.sels.splice(st.at, 1); st.at = null; return changed(); }
     if (k === 'repeat') { repeat(); return changed(); }
     if (k === 'split') { splitNow(); return changed(); }
+    if (k === 'skip') { try { await api(`/conversations/${o.conv}/skip`, { method: 'POST', body: { from: st.from } }); p.close(); toast(`Avisado. Esa semana no hay visita.`); rerender(); } catch (err) { toast(err.message); } return; }
     if (k === 'fixed') { p.close(); return openFixed({ conv: o.conv, homeId: client ? st.home : null }); }
     if (k === 'more') { st.more = !st.more; return paint('[data-w=more]'); }
     if (k === 'home') { st.home = v; weeks.clear(); paint(); W = { ...W, ...(await load(st.from)) }; return changed(`[data-w=home][data-v="${v}"]`); }
@@ -237,10 +238,14 @@ export async function openWeek(o) {
 }
 
 // Cambiar o dividir una visita desde cualquier sitio: solo hace falta saber cuál es.
-export async function openMove({ requestId, visitId, split = false, replaces, done }) {
+export async function openMove({ requestId, visitId, split = false, join = null, replaces, done }) {
   const r = (await api(`/requests/${requestId}`)).request;
   const v = r.visits.find((x) => x.id === visitId);
   if (!v || v.status !== 'confirmada') return toast('Esa visita ya no se puede cambiar');
+  if (join) { // la primera de las dos es la que se queda y se alarga
+    const o = (await api(`/visits/${join}`)).visit, [a, b] = [{ ...v, requestId }, o].sort(byTime);
+    return openWeek({ conv: r.conversationId, mode: 'move', visit: a, join: b, done });
+  }
   return openWeek({ conv: r.conversationId, mode: 'move', visit: { ...v, requestId }, split, replaces, done });
 }
 act('weekMove', (el) => openMove({ requestId: el.dataset.req, visitId: el.dataset.v, split: !!el.dataset.split }));

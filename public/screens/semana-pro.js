@@ -56,7 +56,7 @@ export function openItem(it, date) {
     ${own ? '' : `<p class="small muted">${esc([it.address ? fullAddress(it) : it.zone, chachat ? money(it.proCents) : it.priceCents != null ? `${money(it.priceCents)} fuera de Chachat` : 'Fuera de Chachat'].filter(Boolean).join(' · '))}</p>`}
     ${it.todo?.length ? `<p class="small" style="margin-top:6px">${icon('list', 'sm')} ${esc(it.todo.slice(0, 5).join(', '))}${it.todo.length > 5 ? ` y ${it.todo.length - 5} más` : ''}</p>` : ''}
     <div class="plus-g ${L.length === 4 ? 'four' : ''}" style="margin-top:14px">${L.map((x, i) => (x.href ? `<a class="plus-i" href="${x.href}" target="_blank" rel="noopener" data-native="1"><span>${icon(x.ic)}</span>${x.label}</a>` : `<button type="button" class="plus-i" data-g="${i}"><span>${icon(x.ic)}</span>${x.label}</button>`)).join('')}</div>
-    ${chachat ? `<a class="btn primary block" style="margin-top:14px" data-close href="/visitas/${it.id}">${it.state === 'pendiente' && it.status === 'confirmada' ? 'Ver visita' : 'Abrir visita'}</a>` : ''}`, { label: 'Visita' });
+    ${chachat ? `<a class="btn primary block" style="margin-top:14px" data-close href="/visitas/${it.id}">${it.state === 'sin_cerrar' ? 'Cerrar la visita' : it.state === 'pendiente' && it.status === 'confirmada' ? 'Ver visita' : 'Abrir visita'}</a>` : ''}`, { label: 'Visita' });
   go(p.el, (i) => { p.close(); L[Number(i)].run(); });
 }
 
@@ -134,7 +134,7 @@ route('/profesional/organizar', async ({ query }) => {
   const btn = (act_, h, label, kind) => `<button type="button" class="btn ${kind} sm" data-act="${act_}" data-conv="${h.conversationId}" data-from="${R.from}" data-name="${esc(h.name)}">${label}</button>`;
   const row = (h) => {
     const t = h.target?.unit === 'semana' ? `${durShort(h.minutes)} de ${durShort(h.target.minutes)}` : h.target ? `${durShort(h.target.done)} de ${durShort(h.target.minutes)} este mes` : '';
-    const W2 = h.waiting || [], say = { responder: `Te propone ${esc(when(W2.filter((w) => w.mine)))}`, esperando: `${h.visits.length ? `${esc(when(h.visits))}<br>` : ''}Esperando: ${esc(when(W2))}`, faltan: `${esc(when(h.visits))}`, confirmada: esc(when(h.visits)), pausa: 'En pausa', pendiente: h.usual ? `La última semana: ${plural(h.usual.count, 'visita', 'visitas')}, ${durShort(h.usual.minutes)}` : 'Sin visitas todavía' }[h.state];
+    const W2 = h.waiting || [], say = { responder: `Te propone ${esc(when(W2.filter((w) => w.mine)))}`, esperando: `${h.visits.length ? `${esc(when(h.visits))}<br>` : ''}Esperando: ${esc(when(W2))}`, faltan: `${esc(when(h.visits))}`, confirmada: esc(when(h.visits)), pausa: 'En pausa', no: 'Sin visita', pendiente: h.usual ? `La última semana: ${plural(h.usual.count, 'visita', 'visitas')}, ${durShort(h.usual.minutes)}` : 'Sin visitas todavía' }[h.state];
     const acts = h.kind === 'externa' ? '' : h.state === 'responder' ? `<a class="btn primary sm" href="/mensajes/${h.conversationId}">Responder</a>` : ['pendiente', 'faltan'].includes(h.state) && h.conversationId ? `${btn('weekOpen', h, 'Proponer visitas', 'primary')}${btn('orgShare', h, 'Enviar mis huecos', 'secondary')}` : '';
     const href = h.kind === 'externa' ? `/profesional/casas/${h.id}` : `/mensajes/${h.conversationId}`;
     return `<li class="org-h"><a class="org-a" href="${href}"><span class="grow"><b>Casa de ${esc(h.name.replace(/^Casa de /, ''))}</b>${t ? ` <span class="small muted">${t}</span>` : ''}<br><span class="small">${say}</span></span>${icon('chev', 'sm')}</a>${acts ? `<div class="org-b">${acts}</div>` : ''}</li>`;
@@ -144,7 +144,7 @@ route('/profesional/organizar', async ({ query }) => {
   const byDay = new Map(); for (const g of R.gaps) byDay.set(g.date, [...(byDay.get(g.date) || []), g]);
   const body = `<div class="pad section"><div class="row between">${arrow(addDays(R.from, -7), 'Semana anterior', false, R.from > mon)}<b>${weekTitle(R.from)}</b>${arrow(addDays(R.from, 7), 'Semana siguiente', true, true)}</div>
     <p class="org-t"><b>${T.toOrganize ? `${plural(T.toOrganize, 'casa', 'casas')} por organizar` : 'Todo organizado'}</b><br><span class="muted">${T.confirmed ? `${plural(T.confirmed, 'visita', 'visitas')} · ${durShort(T.confirmedMin)}` : 'Aún sin visitas'}${T.waiting ? ` · ${durShort(T.waitingMin)} por confirmar` : ''}</span></p>
-    ${sec('Por organizar', S1('responder', 'pendiente', 'faltan'))}${sec('Esperando respuesta', S1('esperando'))}${sec('Confirmadas', [...S1('confirmada', 'pausa'), ...R.outside])}
+    ${sec('Por organizar', S1('responder', 'pendiente', 'faltan'))}${sec('Esperando respuesta', S1('esperando'))}${sec('Confirmadas', [...S1('confirmada', 'pausa'), ...R.outside])}${sec('Esta semana no', S1('no'))}
     ${byDay.size ? `<h2 class="h3 gap">Huecos libres</h2><ul class="mc-av">${[...byDay].map(([d, l]) => `<li><span class="mc-d">${cap(dayNameByIdx(weekday(d)).slice(0, 3))} ${Number(d.slice(8))}</span><span class="hr-list">${l.map((g) => `<button type="button" class="hr-chip" data-act="gapOpen" data-date="${d}" data-a="${g.start}" data-b="${g.end}">${rangeText(g)}</button>`).join('')}</span></li>`).join('')}</ul>` : ''}</div>`;
   return { title: 'Organizar mi semana', body, backTo: '/profesional/agenda' };
 });
