@@ -98,11 +98,11 @@ route('/relacion/:id/contratacion', async ({ params }) => {
   const one = (t, txt, extra = '') => `<details class="pay-c"><summary><b class="grow">${t}</b></summary><div class="small" style="padding-bottom:12px"><p>${txt}</p>${extra}</div></details>`;
   const guide = `<a class="btn secondary block" style="margin-top:10px" href="/relacion/${enc(R.id)}/alta">Ver los pasos del alta</a>`;
   const hist = `<a class="btn secondary block" style="margin-top:10px" href="/relacion/${enc(R.id)}/horas">Ver las horas de cada mes</a>`;
-  const body = `<div class="pad section"><h1>Gestionar la contratación</h1><p class="muted">¿Quién contrata a ${client ? esc(other) : 'quién'}?</p>
+  const body = `<div class="pad section"><p class="h3">¿Quién contrata a ${client ? esc(other) : 'quién'}?</p>
     <div class="section">${one(client ? 'Yo, directamente' : `${esc(other)}, directamente`, client ? `Normalmente tienes que dar de alta a ${esc(other)} antes de que empiece.` : `Normalmente es ${esc(other)} quien tiene que darte de alta antes de empezar.`, guide)}
     ${one(client ? `${esc(other)} trabaja por su cuenta` : 'Trabajo por mi cuenta', client ? `${esc(other)} se ocupa de su alta y de sus facturas. Pídele que te lo confirme.` : 'Te ocupas de tu alta y de tus facturas. Díselo a quien te contrata.')}
     ${one('Una empresa', `La empresa contrata, da de alta y factura. <b>En Chachat todavía no se puede gestionar así.</b>`)}
     ${one('Ya trabajábamos antes', 'Lo que ya teníais sigue igual: usar Chachat no cambia el contrato ni la antigüedad.', hist)}</div>
     <div class="note section">${icon('info')}<div class="small">Chachat no hace altas, no las comprueba y no decide qué opción os toca. Si dudáis, preguntad a la Seguridad Social o a una asesoría. Texto pendiente de revisión jurídica.</div></div></div>`;
-  return { title: 'Contratación', body, backTo: `/relacion/${enc(R.id)}` };
+  return { title: 'Gestionar la contratación', body, backTo: `/relacion/${enc(R.id)}` };
 });

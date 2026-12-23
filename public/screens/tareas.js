@@ -89,7 +89,7 @@ route('/relacion/:id/tareas', async ({ params, query }) => {
   const P = await api(`/relations/${encodeURIComponent(params.id)}/plan${query.casa ? `?home=${encodeURIComponent(query.casa)}` : ''}`);
   if (T.id !== params.id || T.home !== P.homeId || query.recargar) { T.id = params.id; T.home = P.homeId; T.draft = JSON.parse(JSON.stringify(P.days)); T.version = P.version; T.day = null; }
   const days = ['0', ...P.workDays.map(String), '8'];
-  if (!days.includes(T.day)) T.day = P.workDays.length ? String(P.workDays[0]) : '0';
+  if (!days.includes(T.day)) T.day = '0';
   const label = (k) => (k === '0' ? 'Siempre' : k === '8' ? 'Una vez al mes' : P.weekdays[k]);
   const isClient = P.role === 'client';
   const other = isClient ? P.firstName : P.clientName;
@@ -106,7 +106,7 @@ route('/relacion/:id/tareas', async ({ params, query }) => {
   }
   const tabs = `<div class="plan-tabs" role="tablist" aria-label="Día">${days.map((k) => `<button type="button" role="tab" aria-selected="${T.day === k}" class="plan-tab ${T.day === k ? 'on' : ''}" data-act="planDay" data-k="${k}">${esc(label(k))}${filled(k) ? ' <span class="dot-on" aria-label="con indicaciones"></span>' : ''}</button>`).join('')}</div>`;
   const body = `${relNav(params.id, 'tareas', P.conversationId)}<div class="pad section"><h1 class="sr-only">Lo que hay que hacer</h1>
-    ${P.upcoming.length ? `<h2 class="h3">Próxima visita</h2>${P.upcoming.slice(0, 1).map((u) => `<button type="button" class="list-item wk-pick" data-act="prepVisit" data-id="${u.id}"><span class="grow"><b>${esc(cap(fmtDayNum(u.date)))}, ${fmtTime(u.start)}–${fmtTime(u.start + u.dur)}</b><br><span class="small muted">${esc(u.plan.tasks.map((id) => nameOf(P.items, id)).join(', ') || 'Sin indicaciones')}</span></span><span class="small bold">Cambiar</span></button>`).join('')}<h2 class="h3 gap">En todas las visitas</h2>` : ''}
+    ${P.upcoming.length ? `<h2 class="h3">Próxima visita</h2>${P.upcoming.slice(0, 1).map((u) => `<button type="button" class="list-item wk-pick" data-act="prepVisit" data-id="${u.id}"><span class="grow"><b>${esc(cap(fmtDayNum(u.date)))}, ${fmtTime(u.start)}–${fmtTime(u.start + u.dur)}</b><br><span class="small muted">${esc(u.plan.tasks.map((id) => nameOf(P.items, id)).join(', ') || 'Sin indicaciones')}</span></span><span class="small bold">Cambiar</span></button>`).join('')}<h2 class="h3 gap">Lo de cada día</h2>` : ''}
     ${homeNav}<div style="margin-top:8px">${tabs}</div>
     <p class="xs muted" style="margin-top:6px">${T.day === '0' ? 'Vale para todos los días.' : T.day === '8' ? 'Se añade a la primera visita del mes.' : `Solo los ${esc(label(T.day).toLowerCase())}.`}</p>
     <form id="planForm" class="card section" data-k="${T.day}"><div data-dayform>${dayForm(T.draft[T.day], P.items, other)}</div>

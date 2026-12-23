@@ -11,6 +11,7 @@ import { visitBreakdown } from '../shared/money.js';
 import { visitPlanCard } from './tareas.js';
 import { uncoveredCards } from './ausencias.js';
 import { openMove } from './semana.js';
+import { PAY_WHEN } from './fijas.js';
 
 // ───────── 13 · Acceso ─────────
 // Un solo camino para registrarse y entrar: correo o teléfono + código de un solo uso.
@@ -101,6 +102,8 @@ function requireLogin(motivo, next = loc().pathname + loc().search) {
 }
 
 // ───────── Borrador de reserva ─────────
+// La primera frase de las condiciones vigentes: «Cancelar: sin coste hasta 24 h antes.»
+const cancelShort = () => { const t = CONFIG.cancellation.text.split('. ')[0].replace(/\.$/, ''); return /^Cancel/.test(t) ? `${t}.` : `Cancelar: ${t[0].toLowerCase()}${t.slice(1)}.`; };
 const booking = () => store.sget('ch.booking');
 const saveBooking = (b) => store.sset('ch.booking', b);
 async function bookingMatch(b) {
@@ -122,23 +125,23 @@ route('/reservar/hogar', async () => {
   const sel = b.homeId || homes.find((h) => h.zoneId === b.zoneId)?.id || homes[0]?.id || 'new';
   const h = homes.find((x) => x.id === sel);
   const body = `<div class="pad section"><h1>¿Dónde será la visita?</h1><p class="muted small" style="margin-top:4px">${esc(m.firstName)} verá la dirección cuando acepte.</p>
-    <div role="radiogroup" aria-label="Vivienda" style="margin-top:12px">${homes.map((x) => `<button class="option" role="radio" aria-checked="${x.id === sel}" data-act="pickHome" data-id="${x.id}"><span class="ic">${icon('door')}</span><span><b>${esc(x.alias)}</b><br><span class="small muted">${esc(fullAddress(x))} · ${esc(x.zone)}</span></span></button>`).join('')}
-      <button class="option" role="radio" aria-checked="${sel === 'new'}" data-act="pickHome" data-id="new"><span class="ic">${icon('plus')}</span><span><b>Otra dirección</b></span></button></div>
-    ${sel === 'new' ? `<form id="homeForm" data-submit="saveHome" class="card" style="margin-top:12px">
-      ${homeFields({ pets: d.details.pets || '' }, { zoneId: b.zoneId })}
-      <div id="homeErr"></div>
-      <button class="btn primary block" style="margin-top:12px">Guardar esta dirección</button></form>` : ''}
+    ${homes.length ? `<div role="radiogroup" aria-label="Vivienda" style="margin-top:12px">${homes.map((x) => `<button class="option" role="radio" aria-checked="${x.id === sel}" data-act="pickHome" data-id="${x.id}"><span class="ic">${icon('door')}</span><span><b>${esc(x.alias)}</b><br><span class="small muted">${esc(fullAddress(x))} · ${esc(x.zone)}</span></span></button>`).join('')}
+      <button class="option" role="radio" aria-checked="${sel === 'new'}" data-act="pickHome" data-id="new"><span class="ic">${icon('plus')}</span><span><b>Otra dirección</b></span></button></div>` : ''}
+    ${sel === 'new' ? `<form id="homeForm" data-submit="saveHome" style="margin-top:18px">
+      ${homeFields({ pets: d.details.pets || '' }, { zoneId: b.zoneId || d.zoneId || m.zone?.id })}
+      <div id="homeErr"></div></form>` : ''}
   </div>`;
-  return { title: 'Dónde', body, actionBar: bookingBar(b, m, `<button class="btn primary" data-act="homeNext" data-home="${esc(sel)}" ${sel === 'new' ? 'disabled' : ''}>Continuar</button>`) };
+  return { title: 'Dónde', body, actionBar: bookingBar(b, m, sel === 'new' ? '<button class="btn primary" form="homeForm">Continuar</button>' : `<button class="btn primary" data-act="homeNext" data-home="${esc(sel)}">Continuar</button>`) };
 });
 act('pickHome', (el) => { const b = booking(); b.homeId = el.dataset.id === 'new' ? null : el.dataset.id; if (el.dataset.id === 'new') b.homeId = 'new'; saveBooking(b); rerender(); });
 act('saveHome', async (f, data) => {
   const b = booking();
   try {
     const r = await api('/homes', { method: 'POST', body: { ...homeBody(data), products: b.details?.products, profileId: b.profileId } });
-    b.homeId = r.home.id; saveBooking(b); toast('Dirección guardada'); rerender();
+    b.homeId = r.home.id; saveBooking(b); navigate('/reservar/resumen');
   } catch (e) {
     document.getElementById('homeErr').innerHTML = `<div class="note bad" role="alert" style="margin-top:12px">${icon('alert')}<div>${esc(e.message)}</div></div>`;
+    document.getElementById('homeErr').scrollIntoView({ block: 'center' });
     if (e.data.field) f.querySelector(`[name="${e.data.field}"]`)?.setAttribute('aria-invalid', 'true');
   }
 });
@@ -152,8 +155,8 @@ route('/reservar/resumen', async () => {
   const [m, { homes }, { methods }, prof] = await Promise.all([bookingMatch(b), api('/homes'), api('/paymethods'), api(`/profiles/${b.profileId}`)]);
   // Resumen económico calculado en el servidor (mismas reglas que el cobro): nunca en el navegador.
   let qt = null, quoteErr = '';
-  try { qt = await api('/quote', { method: 'POST', body: { profileId: b.profileId, spec: b.spec, tasks: b.tasks, promoCode: b.promoCode || undefined } }); }
-  catch (e) { quoteErr = e.message; if (b.promoCode && e.status === 409) { quoteErr = `${e.message} Hemos quitado el código.`; delete b.promoCode; saveBooking(b); try { qt = await api('/quote', { method: 'POST', body: { profileId: b.profileId, spec: b.spec, tasks: b.tasks } }); } catch { qt = null; } } }
+  try { qt = await api('/quote', { method: 'POST', body: { profileId: b.profileId, spec: b.spec, tasks: b.tasks, payPlan: b.payPlan, promoCode: b.promoCode || undefined } }); }
+  catch (e) { quoteErr = e.message; if (b.promoCode && e.status === 409) { quoteErr = `${e.message} Hemos quitado el código.`; delete b.promoCode; saveBooking(b); try { qt = await api('/quote', { method: 'POST', body: { profileId: b.profileId, spec: b.spec, tasks: b.tasks, payPlan: b.payPlan } }); } catch { qt = null; } } }
   const home = homes.find((h) => h.id === b.homeId);
   const ok = m.per.filter((x) => x.ok);
   const bad = m.per.filter((x) => !x.ok);
@@ -174,15 +177,15 @@ route('/reservar/resumen', async () => {
       <hr><div class="row between"><p class="bold">Cuándo</p><a class="small" href="/buscar/cuando?next=/reservar/resumen" data-act="editWhen">Editar</a></div>
       ${isSeries ? `<p class="small">${esc(daysLabel(b.spec.days))} · ${fmtTime(s0.start)}–${fmtTime(s0.start + s0.dur)} · desde el ${esc(fmtDateLong(b.spec.startDate))}${b.spec.continuous ? ' · bloque renovable de 4 semanas' : ''}</p>${Object.entries(b.spec.overrides || {}).map(([dt, o]) => `<p class="small badge-warn">${esc(fmtDayNum(dt))}: de ${fmtTime(o.start)} a ${fmtTime(o.start + o.dur)} (cambio que has aceptado)</p>`).join('')}
         <details style="margin-top:6px" ${removedCount ? 'open' : ''}><summary class="bold small" style="cursor:pointer;min-height:44px;color:var(--frambuesa);display:flex;align-items:center">Ver las ${ok.length} visitas</summary><ul style="list-style:none;padding:0;margin:0">${m.per.map((x) => `<li class="row between" style="padding:6px 0;border-bottom:1px solid var(--linea)"><span class="small ${x.ok ? '' : 'muted'}">${esc(fmtSlot(x))}${isHoliday(x.date) ? ' <span class="chip warn xs">Festivo</span>' : ''}</span><span class="row"><span class="small num bold">${money(x.totalCents)}</span><button class="icon-btn" data-act="removeDate" data-date="${x.date}" aria-label="Quitar ${esc(fmtDayNum(x.date))}">${icon('close')}</button></span></li>`).join('')}</ul>${removedCount ? `<p class="small muted" style="margin-top:6px">Has quitado ${removedCount} ${removedCount === 1 ? 'fecha' : 'fechas'}. <button class="link-btn small" data-act="restoreDates">Recuperar</button></p>` : ''}</details>` : `<p class="small">${esc(fmtSlot(s0))}</p>`}
-      <hr><p class="bold">Qué queda fuera</p><p class="small muted">${esc(excludes.join('; '))}.</p>
-      <hr><p class="bold">Condiciones</p><p class="small">${esc(CONFIG.cancellation.text)} ${esc(qt?.answer?.text || `${m.firstName} tiene ${CONFIG.booking.requestExpiryHours} h para responder.`)}</p>
+      <hr><p class="small">${esc(qt?.answer?.text || `${m.firstName} tiene ${CONFIG.booking.requestExpiryHours} h para responder.`)} ${esc(cancelShort())}</p>
+      <details style="margin-top:6px"><summary class="small bold">Cancelación y qué no incluye</summary><p class="small muted" style="margin-top:6px">${esc(CONFIG.cancellation.text)}</p>${excludes.length ? `<p class="small muted" style="margin-top:6px">No incluye: ${esc(excludes.join('; ').toLowerCase())}.</p>` : ''}</details>
     </div>
     ${qt ? economicSummary(qt, { isSeries: isSeries || qt.totals.count > 1, firstName: m.firstName }) : `<div class="note warn" role="alert">${icon('alert')}<div>No hemos podido calcular el precio: ${esc(quoteErr)}. No se enviará nada hasta que lo veas.</div></div>`}
-    <div class="card section"><div class="row between"><h2 class="h3">Pago</h2><a class="small" href="/reservar/pago">${pm ? 'Cambiar' : 'Elegir'}</a></div><p class="small" style="margin-top:4px">${pm ? `${esc(pm.label)} •••• ${pm.last4} · <span class="muted">simulado</span>` : 'Aún no has preparado un método de prueba.'}</p>
+    <div class="card section"><div class="row between"><h2 class="h3">Pago</h2><a class="small" href="/reservar/pago">${pm ? 'Cambiar' : 'Elegir'}</a></div><p class="small" style="margin-top:4px">${pm ? `${esc(pm.label)} •••• ${pm.last4} · <span class="muted">simulado</span>` : 'Sin tarjeta todavía'}</p>
       <form data-submit="applyPromo" class="row" style="margin-top:8px;gap:8px"><label class="grow"><span class="sr-only">Código promocional</span><input name="code" placeholder="Código promocional" value="${esc(b.promoCode || '')}" autocomplete="off"/></label><button class="btn ghost">Aplicar</button></form></div>
   </div>`;
   const nowCents = qt?.authorize?.cents || 0;
-  const main = pm ? `<button class="btn primary" data-act="sendRequest" data-total="${qt ? qt.totals.total : ''}" ${!ok.length || !qt ? 'disabled' : ''}>${nowCents ? `Autorizar ${money(nowCents)} y solicitar` : 'Solicitar · hoy no se retiene nada'}</button>` : `<a class="btn primary" href="/reservar/pago">Elegir método de pago</a>`;
+  const main = pm ? `<button class="btn primary" data-act="sendRequest" data-total="${qt ? qt.totals.total : ''}" ${!ok.length || !qt ? 'disabled' : ''}>${nowCents ? `Autorizar ${money(nowCents)} y solicitar` : 'Solicitar · hoy no se retiene nada'}</button>` : `<a class="btn primary" href="/reservar/pago">Elegir cómo pagar</a>`;
   return { title: 'Revisa tu solicitud', body: body.replace(/<\/div>$/, `<button class="btn ghost block section" data-act="askFirst">${icon('chat')} Preguntar antes a ${esc(m.firstName)}</button></div>`), actionBar: bookingBar(b, m, main) };
 });
 act('removeDate', (el) => {
@@ -251,7 +254,7 @@ act('sendRequest', async (el) => {
   await busy(el, async () => {
     el.textContent = 'Comprobando disponibilidad…';
     try {
-      const r = await api('/requests', { method: 'POST', body: { profileId: b.profileId, spec: b.spec, tasks: b.tasks, priorities: b.priorities, details: b.details, homeId: b.homeId, payMethodId: b.payMethodId, idempotencyKey: b.key, promoCode: b.promoCode || undefined, expectedTotal: el.dataset.total ? Number(el.dataset.total) : undefined } });
+      const r = await api('/requests', { method: 'POST', body: { profileId: b.profileId, spec: b.spec, tasks: b.tasks, priorities: b.priorities, details: b.details, homeId: b.homeId, payMethodId: b.payMethodId, payPlan: b.payPlan, idempotencyKey: b.key, promoCode: b.promoCode || undefined, expectedTotal: el.dataset.total ? Number(el.dataset.total) : undefined } });
       if (r.paymentFailed || r.needsAction) toast(r.message);
       store.sdel('ch.booking');
       clearSearchCache();
@@ -284,29 +287,24 @@ route('/reservar/pago', async ({ query }) => {
   if (!requireLogin('Entra para preparar el pago')) return { body: '' };
   const { methods } = await api('/paymethods');
   const m = b ? await bookingMatch(b) : null;
-  const sel = b?.payMethodId || methods[0]?.id;
-  const isSeries = b?.spec?.type === 'weekly';
-  const first = m?.per.find((x) => x.ok);
+  const add = !methods.length || query.nueva;
+  const sel = b?.payMethodId || methods[0]?.id, first = m?.per.find((x) => x.ok);
+  // Una sola acción abajo: guardar la tarjeta o seguir con la elegida.
   const body = `<div class="pad section">
     <h1>¿Cómo quieres pagar?</h1>
-    <div style="margin-top:12px"><div class="option sel" style="display:block"><p class="row bold">${icon('lock')} Pagar en ${esc(CONFIG.brand.name)}</p><p class="small muted" style="margin-top:4px">Mediante ${esc(CONFIG.payments.provider)}. Esta versión no hace cargos reales.</p></div>
-      <a class="option" href="#" data-act="askFirst" style="text-decoration:none;color:inherit"><span class="ic">${icon('chat')}</span><span><b>Hablar antes de reservar</b><br><span class="small muted">Abrimos el chat con tu propuesta guardada. No se envía nada hasta que lo pidas.</span></span></a>
-      <div class="option" aria-disabled="true" style="opacity:.55"><span class="ic">${icon('euro')}</span><span><b>Pago directo al profesional</b><br><span class="small muted">Modalidad futura con condiciones y registros propios. Desactivada.</span></span></div></div>
-    <div class="card section"><h2 class="h3">Así funciona el pago</h2><ol class="timeline" style="margin-top:12px">
-      <li class="now"><span class="dotc"></span><div><b>Al enviar la solicitud: preautorización${first ? ` de ${money(first.totalCents)}` : ''}</b><p class="small muted">Tu banco retiene el importe de la ${isSeries ? 'primera visita' : 'visita'}. No es un cobro: si no acepta, se anula.</p></div></li>
-      ${isSeries ? `<li><span class="dotc"></span><div><b>Antes de cada visita siguiente</b><p class="small muted">Se retiene su importe ${CONFIG.booking.authorizeBeforeHours} h antes. Nunca cobramos varias semanas por adelantado.</p></div></li>` : ''}
-      <li><span class="dotc"></span><div><b>Después de la visita</b><p class="small muted">${esc(CONFIG.tariff?.captureText || 'Se cobra el importe de esa visita al terminar, salvo que abras una incidencia.')} Recibes el justificante de pago.</p></div></li></ol></div>
-    <div class="section"><h2 class="h3">Método de prueba</h2>${methods.length ? `<div role="radiogroup" aria-label="Métodos guardados" style="margin-top:8px">${methods.map((x) => `<button class="option" role="radio" aria-checked="${x.id === sel}" data-act="pickPm" data-id="${x.id}"><span class="ic">${icon('lock')}</span><span><b>${esc(x.label)} •••• ${x.last4}</b><br><span class="small muted">${pmHint(x.last4)}</span></span></button>`).join('')}</div>` : ''}
-      <form data-submit="savePm" class="card flat" style="margin-top:12px"><p class="bold">Añadir tarjeta de prueba</p><p class="small muted">No introduzcas datos reales. Elige un comportamiento para probar.</p>
-        ${[['4242', 'Funciona normalmente'], ['3155', 'Pide una comprobación adicional'], ['0002', 'El banco la rechaza'], ['9995', 'Fondos insuficientes'], ['1117', 'El proveedor responde con retraso']].map(([v, l], i) => `<label class="check"><input type="radio" name="last4" value="${v}" ${i === 0 ? 'checked' : ''}/> <span>•••• ${v} · ${l}</span></label>`).join('')}
-        <button class="btn secondary block" style="margin-top:8px">Guardar método de prueba</button></form></div>
+    <p class="muted" style="margin-top:4px">${esc(PAY_WHEN[b?.payPlan] || CONFIG.tariff?.captureText || 'Se cobra cuando la visita está hecha.')}</p>
+    ${add ? `<form id="pmForm" data-submit="savePm" style="margin-top:16px"><p class="bold">Tarjeta de prueba <span class="chip xs">simulado</span></p><p class="small muted">No pongas datos reales: no se cobra nada.</p>
+      ${pmTest('4242', true)}<details style="margin-top:6px"><summary class="small bold">Probar otros casos</summary>${['3155', '0002', '9995', '1117'].map((v) => pmTest(v)).join('')}</details></form>`
+    : `<div role="radiogroup" aria-label="Tarjetas" style="margin-top:12px">${methods.map((x) => `<button class="option" role="radio" aria-checked="${x.id === sel}" data-act="pickPm" data-id="${x.id}"><span class="ic">${icon('lock')}</span><span><b>${esc(x.label)} •••• ${x.last4}</b><br><span class="small muted">${pmHint(x.last4)}</span></span></button>`).join('')}</div><a class="btn ghost block" style="margin-top:8px" href="/reservar/pago?nueva=1">${icon('plus', 'sm')} Otra tarjeta</a>`}
   </div>`;
-  const bar = b ? `<div class="sum"><span class="small muted">Se retendrá</span><span class="t">${first ? money(first.totalCents) : '—'}</span></div><div class="btns">${sel ? `<a class="btn primary" href="/reservar/resumen">Revisar el resumen</a>` : `<button class="btn primary" disabled>Guarda un método de prueba</button>`}</div>` : null;
+  const btn = add ? '<button class="btn primary" form="pmForm">Guardar y seguir</button>' : b ? '<a class="btn primary" href="/reservar/resumen">Seguir</a>' : '';
+  const bar = b ? bookingBar(b, m, btn) : btn ? `<div class="btns">${btn}</div>` : null;
   return { title: 'Pago', body, actionBar: bar };
 });
+const pmTest = (v, on) => `<label class="check"><input type="radio" name="last4" value="${v}" ${on ? 'checked' : ''}/> <span>•••• ${v} · ${pmHint(v)}</span></label>`;
 const pmHint = (l4) => ({ '4242': 'Funciona normalmente', '3155': 'Pedirá una comprobación adicional', '0002': 'Será rechazada', '9995': 'Fondos insuficientes', '1117': 'Respuesta con retraso' })[l4] || '';
 act('pickPm', (el) => { const b = booking(); if (b) { b.payMethodId = el.dataset.id; saveBooking(b); } rerender(); });
-act('savePm', async (f, data) => { const r = await api('/paymethods', { method: 'POST', body: { last4: data.last4 } }); const b = booking(); if (b) { b.payMethodId = r.method.id; saveBooking(b); } toast('Método de prueba guardado. No se ha cobrado nada.'); rerender(); });
+act('savePm', async (f, data) => { const r = await api('/paymethods', { method: 'POST', body: { last4: data.last4 } }); const b = booking(); if (b) { b.payMethodId = r.method.id; saveBooking(b); } if (b) return navigate('/reservar/resumen'); toast('Tarjeta de prueba guardada'); navigate('/reservar/pago', { replace: true }); });
 
 // ───────── 18 · Solicitud enviada ─────────
 // Si la otra persona responde mientras miras la solicitud o la reserva, la pantalla se actualiza sola.

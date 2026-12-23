@@ -1,5 +1,5 @@
 // Recorrido en el navegador del calendario público (pruebas 131–140): perfil de Sara, mes siguiente,
-// desplegables de llegada y salida, precio, primera visita; después, el espacio «Con Sara», aplazar y visitas habituales con pago semanal.
+// horas libres del día, empieza y termina, precio y solicitar visita; después, el espacio «Con Sara», aplazar y visitas habituales con pago semanal.
 // Uso: node scripts/calendario.mjs   (CAL_SHOTS=carpeta para guardar capturas)
 import { startServer } from '../server/index.js';
 import os from 'node:os'; import fs from 'node:fs'; import path from 'node:path';
@@ -30,23 +30,21 @@ for (const width of [320, 390]) {
   const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   // Jaime (Jorge en la demo) con sesión, para llegar hasta la vivienda.
   await page.goto(base + '/cuenta'); await w(600); await page.click('[data-act=openDemo]'); await page.click('[data-login=u_jorge]'); await w(700);
-  await page.goto(base + '/p/sara'); await w(1500);
-  await step(`[${width}] 131 · Su semana hora a hora: lo libre y lo ocupado de cada día (Mercedes trabaja los lunes 8:30–12:30 en otra casa)`, async () => {
+  const goDay = async (d) => { let el = page.locator(`.avd[data-v="${d}"]`); for (let k = 0; k < 3 && !(await el.count()); k++) { await page.click('[data-av=month][data-v="1"]'); await w(700); } await el.evaluate((x) => x.click()); await w(900); return el; };
+  const ranges = async () => (await page.locator('.av-hours-box .hr-list > *').allInnerTexts()).map((x) => x.trim());
+  await step(`[${width}] 131 · Al tocar un día salen sus horas libres; lo ocupado no se enseña (Mercedes trabaja los lunes 8:30–12:30 en otra casa)`, async () => {
     await page.goto(base + '/p/mercedes'); await w(1500);
-    await page.click('[data-av=week][data-v="1"]'); await w(900);
-    const mon = page.locator(`[data-av=wday][data-v="${ref}"]`);
-    const t = (await mon.innerText()).replace(/\s+/g, ' ');
-    if (!t.includes('Ocupado 08:30–12:30') || !t.includes('Libre')) throw new Error(t);
-    if (!(await page.locator('.wk-bar .wk-busy').count())) throw new Error('la barra no marca lo ocupado');
-    if (shots) await page.locator('#cuando').screenshot({ path: `${shots}/cal-${width}-semana.png` });
+    await goDay(ref); // lunes
+    const r = await ranges(), t = await page.locator('#cuando').innerText();
+    if (!r.length) throw new Error('sin horas libres');
+    for (const x of r) { const [a, b] = x.split(' – '); if (a < '12:30' && b > '08:30') throw new Error(`ofrece una hora ocupada: ${x}`); }
+    if (/Ocupado|otra casa/i.test(t)) throw new Error('enseña lo que ocupa su agenda');
+    if (shots) await page.locator('#cuando').screenshot({ path: `${shots}/cal-${width}-franjas.png` });
     if (await overflow() > 0) throw new Error(`desborda ${await overflow()} px`);
-    await page.goto(base + '/p/sara'); await w(1500);
-    if (!(await page.getByText('¿Cuándo puede venir Sara?').count())) throw new Error('falta el subtítulo');
-    if ((await page.locator('#avBox .avw-list > li').count()) !== 7) throw new Error('la semana no tiene 7 días');
-    return t;
+    return r.join(' · ');
   });
   await step(`[${width}] 132 · Por meses: mes siguiente y volver a hoy`, async () => {
-    await page.click('[data-av=view][data-v=month]'); await w(700);
+    await page.goto(base + '/p/sara'); await w(1500);
     const days = await page.locator('.avd').count(); if (days < 28) throw new Error(`${days} días`);
     const m1 = await page.locator('.avcal-h b').innerText();
     await page.click('[data-av=month][data-v="1"]'); await w(700);
@@ -55,42 +53,36 @@ for (const width of [320, 390]) {
     await page.click('[data-av=today]'); await w(500);
     return `${m1} → ${m2}`;
   });
-  await step(`[${width}] 133 · Un día completo se ve tachado y explica por qué`, async () => {
-    let d = page.locator(`.avd[data-v="${busyTue}"]`);
-    if (!(await d.count())) { await page.click('[data-av=month][data-v="1"]'); await w(700); d = page.locator(`.avd[data-v="${busyTue}"]`); }
+  await step(`[${width}] 133 · Un día completo se ve tachado y se dice al tocarlo`, async () => {
+    const d = await goDay(busyTue);
     if (!(await d.getAttribute('class')).includes('full')) throw new Error(await d.getAttribute('class'));
-    await d.evaluate((el) => el.click()); await w(300); // aria-disabled: no se reserva, pero explica por qué
-    if (!(await page.getByText('ya tiene todo ocupado').count())) throw new Error('sin explicación: ' + (await page.locator('#avBox').innerText()).replace(/\n+/g, ' | ').slice(-300));
+    if (!/line-through/.test(await d.locator('span').evaluate((x) => getComputedStyle(x).textDecorationLine + getComputedStyle(x.parentElement).textDecorationLine))) throw new Error('no está tachado');
+    if (!(await page.getByText('Completo. Prueba con otro día.').count())) throw new Error('sin explicación: ' + (await page.locator('#avBox').innerText()).replace(/\n+/g, ' | ').slice(-300));
     if (await page.locator('[data-av=today]').count()) { await page.click('[data-av=today]'); await w(500); }
   });
-  await step(`[${width}] 135-137 · Desplegables «Llegada» y «Salida», precio real y «Reservar la primera visita»`, async () => {
-    const tue = addDays(ref, 8);
-    let d = page.locator(`.avd[data-v="${tue}"]`);
-    if (!(await d.count())) { await page.click('[data-av=month][data-v="1"]'); await w(700); d = page.locator(`.avd[data-v="${tue}"]`); }
-    await d.click(); await w(900);
-    const starts = await page.locator('#avStart option').allInnerTexts();
-    if (!starts.includes('08:00') || !starts.includes('12:00')) throw new Error(`llegadas: ${starts}`);
-    if (starts.includes('12:30') || starts.includes('13:00')) throw new Error(`ofrece llegadas sin el mínimo de 2 h: ${starts}`);
-    await page.selectOption('#avStart', '540'); await w(400);
-    const ends = await page.locator('#avEnd option').allInnerTexts();
-    if (ends[0] !== '11:00' || ends.at(-1) !== '14:00') throw new Error(`salidas: ${ends}`);
-    await page.selectOption('#avEnd', '720'); await w(600);
-    const sum = await page.locator('.av-sum').innerText();
-    if (!sum.includes('Sara puede venir de 09:00 a 12:00') || !/53,55\s€/.test(sum)) throw new Error(sum.replace(/\n+/g, ' | ').slice(0, 260));
-    if (!(await page.getByText('Primero, una visita para conoceros').count())) throw new Error('falta la explicación de la primera visita');
-    if (await page.locator('[data-av=repeatOpen], [data-av=dur]').count()) throw new Error('quedan chips de duración o repetir');
+  await step(`[${width}] 135-137 · Empieza y termina con − y +, precio real y «Solicitar visita»`, async () => {
+    const tue = addDays(ref, 8), B = (k) => page.locator(`[data-av=step][data-v="${k}"]`), at = async () => (await page.locator('.hs-c b').allInnerTexts()).join('–');
+    await goDay(tue);
+    if ((await ranges()).join() !== '08:00 – 14:00') throw new Error(`horas: ${await ranges()}`);
+    const tap = async (k, n) => { for (let i = 0; i < n && !(await B(k).isDisabled()); i++) { await B(k).click(); await w(120); } };
+    await tap('e-', 20); await tap('s-', 20); await tap('e-', 20);
+    if ((await at()) !== '08:00–10:00' || !(await B('e-').isDisabled())) throw new Error(`deja menos del mínimo de 2 h: ${await at()}`);
+    await tap('e+', 20); if (!(await at()).endsWith('14:00')) throw new Error(`pasa de su horario: ${await at()}`);
+    await tap('s+', 20); const last = await at(); if (!last.startsWith('12:00')) throw new Error(`última hora de llegada: ${last}`);
+    await tap('s-', 6); while ((await at()).split('–')[0] < '09:00') await tap('s+', 1); while ((await at()).split('–')[0] > '09:00') await tap('s-', 1);
+    while ((await at()).split('–')[1] > '12:00') await tap('e-', 1); while ((await at()).split('–')[1] < '12:00') await tap('e+', 1);
+    await w(700);
+    const sum = await page.locator('.av-line').innerText(), bar = page.locator('.action-bar');
+    if (!sum.includes('De 09:00 a 12:00') || !/3 horas · 51\s€/.test(sum) || !/2,55\s€ de gestión/.test(sum) || !/53,55\s€/.test(await bar.innerText())) throw new Error(sum + (await bar.innerText()));
     if (shots) await page.locator('#cuando').screenshot({ path: `${shots}/cal-${width}-horas.png` });
     if (await overflow() > 0) throw new Error(`desborda ${await overflow()} px`);
-    const bar = page.locator('.action-bar');
-    if ((await bar.getByText('Reservar la primera visita').count()) !== 1) throw new Error('el botón de reservar no aparece una sola vez');
+    if ((await bar.getByText('Solicitar visita', { exact: true }).count()) !== 1) throw new Error('el botón no aparece una sola vez');
     if (await page.locator('#avBox .btn').count()) throw new Error('botones repetidos dentro del calendario');
-    await page.selectOption('#avEnd', '720'); await w(700); // otra vez: no debe duplicar botones
-    if ((await page.getByText('Reservar la primera visita', { exact: true }).count()) !== 1) throw new Error('botón duplicado tras cambiar la hora');
     await bar.locator('[data-avbook]').click(); await w(1200);
     if (!page.url().includes('/reservar/hogar')) throw new Error(page.url());
     const b = await page.evaluate(() => JSON.parse(sessionStorage.getItem('ch.booking') || 'null'));
     if (!b || b.spec.type !== 'once' || b.spec.date !== tue || b.spec.start !== 540 || b.spec.dur !== 180) throw new Error(JSON.stringify(b?.spec));
-    return `${starts.length} llegadas · 09:00–12:00 · 53,55 € · una sola visita`;
+    return '09:00–12:00 · 51 € + 2,55 € · una sola visita';
   });
   if (errs.length) { results.push(['✗', `[${width}] errores de JavaScript`]); console.log('✗', errs); }
   await ctx.close();
@@ -134,12 +126,13 @@ for (const width of [320, 390]) {
       if (await page.locator('.panel').count()) await page.locator('.panel [data-close]').first().click().catch(() => {});
       await w(300);
     });
-    await step(`[${width}] Organizar visitas habituales: días, desplegables, pago semanal y envío`, async () => {
-      await page.locator('[data-act=relOrganize]').click(); await w(1500);
+    await step(`[${width}] Organizar visitas habituales: días, horas, pago semanal y envío`, async () => {
+      await page.locator('.rel-cta [data-act=fixedOpen]').click(); await w(1500);
       const P = page.locator('.panel');
       await P.locator('[data-k=day][data-v="4"]').click(); await w(1200);
-      await P.locator('select[data-s=weeks]').selectOption('4'); await w(1200);
-      await P.locator('input[value=semana]').check(); await w(300);
+      await P.locator('[data-k=weeks][data-v="4"]').click(); await w(1200);
+      await P.locator('[data-k=pay][data-v=semana]').click(); await w(300);
+      if (await P.locator('select').count()) throw new Error('vuelven los desplegables');
       const t = await P.innerText();
       if (!/Sara puede \d+ de \d+ fechas/.test(t)) throw new Error(t.replace(/\n+/g, ' | ').slice(0, 300));
       if (!t.includes('cada viernes')) throw new Error('no explica cuándo se cobra');
@@ -147,7 +140,7 @@ for (const width of [320, 390]) {
       if (await overflow() > 0) throw new Error(`desborda ${await overflow()} px`);
       if (width === 390) {
         const send = P.locator('[data-k=send]');
-        if (await send.isDisabled()) { for (const b of await P.locator('[data-k=skip]').all()) await b.click(); await w(200); }
+        if (await send.isDisabled()) { while (await P.locator('[data-k=skip]').count()) await P.locator('[data-k=skip]').first().click(); await w(200); }
         await send.click(); await w(1500);
         if (!(await page.getByText('Pendiente').count())) throw new Error('no aparece la propuesta pendiente');
         return 'enviada; queda pendiente de Sara';

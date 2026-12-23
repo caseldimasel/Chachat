@@ -25,8 +25,13 @@ const r1 = (await call(marina, 'POST', '/api/requests', { profileId: 'ana', spec
 await call(ana, 'POST', `/api/requests/${r1.id}/accept`, {});
 await call(marina, 'POST', '/api/requests', { profileId: 'ana', spec: { type: 'once', date: addDays(fri, 7), start: 18 * 60, dur: 60 }, tasks: ['habitual'], homeId: 'home_marina', payMethodId: 'pm_marina' });
 await call(null, 'POST', '/api/demo/clock', { to: { date: fri, min: 16 * 60 + 30 } });
+const conv = (await call(marina, 'GET', '/api/conversations')).conversations[0].id, rel = encodeURIComponent('u_marina~ana');
+// Las mismas pantallas de la relación, vistas por cada parte.
+const shared = [`/mensajes/${conv}`, `/relacion/${rel}`, `/relacion/${rel}/calendario`, `/relacion/${rel}/tareas`, `/relacion/${rel}/pagos`, `/relacion/${rel}/contratacion`, `/relacion/${rel}/acuerdo`];
+ROUTES.u_ana.push('/profesional/agenda?vista=dia&dia=FRI', `/profesional/organizar?semana=${addDays(ref, 7)}`, ...shared);
+ROUTES.u_marina.push('/p/ana', ...shared);
 const b = await chromium.launch();
-for (const [who, routes] of Object.entries(ROUTES)) {
+await Promise.all(Object.entries(ROUTES).map(async ([who, routes]) => {
   const p = await (await b.newContext({ viewport: { width, height: 700 }, locale: 'es-ES', timezoneId: 'Europe/Madrid' })).newPage();
   const errs = []; p.on('pageerror', (e) => errs.push(e.message));
   await p.goto(base + '/cuenta'); await p.waitForTimeout(600);
@@ -35,7 +40,7 @@ for (const [who, routes] of Object.entries(ROUTES)) {
   for (let r of routes) {
     r = r.replace('FRI', fri);
     await p.goto(base + r); await p.waitForTimeout(900);
-    await p.screenshot({ path: `${out}/320${r.replace(/[/?=&]/g, '_')}.png`, fullPage: true });
+    await p.screenshot({ path: `${out}/320_${who}${r.replace(/[/?=&]/g, '_')}.png`, fullPage: true });
     const chk = await p.evaluate(() => {
       const W = innerWidth;
       const over = [...document.querySelectorAll('main *')].filter((e) => { const x = e.getBoundingClientRect(); return x.width > 0 && (x.right > W + 1 || x.left < -1) && getComputedStyle(e).position !== 'fixed' && !e.closest('.hscroll,.suggest,[style*=overflow]'); }).map((e) => `${e.tagName}: ${(e.textContent || '').trim().slice(0, 30)}`);
@@ -48,7 +53,7 @@ for (const [who, routes] of Object.entries(ROUTES)) {
     console.log(`${bad ? '✗' : '✓'} ${who} ${r}${bad ? ` ${JSON.stringify(chk)}` : ''}`);
   }
   if (errs.length) { failures++; console.log('✗ errores de página', errs); }
-}
+}));
 await b.close(); server.close();
 console.log(failures ? `\n${failures} pantallas con problemas` : '\nTodas las pantallas caben en 320 px');
 process.exit(failures ? 1 : 0);

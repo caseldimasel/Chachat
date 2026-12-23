@@ -52,10 +52,10 @@ for (const width of [320, 390]) {
     await page.click(`.plan-tab[data-k="${wd}"]`); await w(300);
     for (const n of ['Cocina', 'Baños', 'Plancha']) await page.locator('#planForm .chip-opt', { hasText: new RegExp(`^\\s*${n}\\s*$`) }).first().click();
     await w(200);
-    const opts = await page.locator('#planForm select[name=first] option').allInnerTexts();
+    const opts = (await page.locator('#planForm .chip-opt:has(input[name=first])').allInnerTexts()).map((x) => x.trim());
     if (!opts.includes('Plancha') || opts.includes('Salón')) throw new Error(opts.join('|'));
-    await page.selectOption('#planForm select[name=first]', 'cocina');
-    await page.click('#planForm .plan-skip summary'); await w(200); await page.locator('#planForm .plan-skip .chip-opt', { hasText: 'Cristales por dentro' }).click();
+    await page.locator('#planForm .chip-opt:has(input[name=first][value=cocina])').click();
+    await page.locator('#planForm summary', { hasText: 'Que no haga' }).click(); await w(200); await page.locator('#planForm .chip-opt:has(input[name=skip])', { hasText: 'Cristales por dentro' }).click();
     await page.fill('#planForm textarea[name=note]', 'Los productos están bajo el fregadero');
     await shot('141-plan');
     // Pasar a «Siempre» y volver no pierde lo marcado
@@ -77,7 +77,7 @@ for (const width of [320, 390]) {
     if (!card.includes('Empieza por: Cocina') || !card.includes('No hace falta: Cristales')) throw new Error(card);
     await page.click('[data-act=prepVisit]'); await w(600);
     await page.locator('#prepForm .chip-opt', { hasText: 'Nevera por dentro' }).first().click(); await w(200);
-    await page.selectOption('#prepForm select[name=first]', 'nevera');
+    await page.locator('#prepForm .chip-opt:has(input[name=first][value=nevera])').click();
     await shot('144-preparar');
     await page.click('#prepForm button.btn.primary'); await w(1000);
     const c2 = (await page.locator('.plan-card').innerText()).replace(/\s+/g, ' ');
@@ -127,7 +127,9 @@ for (const width of [320, 390]) {
     const r = (await api('POST', '/api/requests', { profileId: 'sara', spec: { type: 'weekly', startDate: addDays(ref, 14), days: [2], start: 9 * 60, dur: 180, weeks: 4 }, tasks: ['habitual'], homeId: home.id, payMethodId: pm.id }, jorge)).request;
     await api('POST', `/api/requests/${r.id}/accept`, {}, sara);
     await page.goto(base + `/relacion/${encodeURIComponent(rel)}`); await w(1200);
-    await page.click(`a[href="/relacion/${encodeURIComponent(rel)}/alta"]`); await w(1000);
+    await page.click(`a[href="/relacion/${encodeURIComponent(rel)}/contratacion"]`); await w(1000);
+    if (!(await page.locator('main').innerText()).includes('En Chachat todavía no se puede') && !(await page.locator('details', { hasText: 'Una empresa' }).count())) throw new Error('falta la opción de empresa');
+    await page.locator('summary', { hasText: 'Yo, directamente' }).click(); await page.click(`a[href="/relacion/${encodeURIComponent(rel)}/alta"]`); await w(1000);
     const t = await page.locator('main').innerText();
     if (!t.includes('no hace el alta ni la marca como hecha') || !t.includes('pendiente de revisión jurídica')) throw new Error('faltan los avisos');
     if ((await page.locator('a[href="https://www.seg-social.es"]').count()) !== 1) throw new Error('falta el enlace oficial');

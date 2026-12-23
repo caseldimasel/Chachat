@@ -38,8 +38,7 @@ export const uidLocal = () => Math.random().toString(36).slice(2) + Date.now().t
 export class ApiError extends Error { constructor(status, data) { super(data?.error || 'Error'); this.status = status; this.data = data || {}; } }
 export const LOCAL = !!window.CHACHAT_LOCAL;
 const localMod = () => import('./local.js');
-export async function api(path, { method = 'GET', body } = {}) {
-  const token = store.get('ch.token');
+export async function api(path, { method = 'GET', body, token = store.get('ch.token') } = {}) {
   if (LOCAL) {
     const { localFetch } = await localMod();
     const out = await localFetch(method, `/api${path}`, { 'user-agent': navigator.userAgent, ...(token ? { authorization: `Bearer ${token}` } : {}) }, body);
@@ -150,12 +149,14 @@ export async function render({ scroll = null, silent = false, keep = false } = {
   const m = match(url.pathname) || match('/404');
   current = { ...m, query: Object.fromEntries(url.searchParams), path: url.pathname };
   const app = document.getElementById('app');
+  let own = false; // la pantalla decide dónde se queda (el chat, abajo del todo)
   if (!silent) {
     const t = setTimeout(() => { if (seq === renderSeq) app.querySelector('main')?.setAttribute('aria-busy', 'true'); }, 120);
     try {
       const out = await m.r.view({ params: m.params, query: current.query, path: url.pathname });
       clearTimeout(t);
       if (seq !== renderSeq) return;
+      own = !!out.ownScroll;
       paint(out, m.r);
       painted = url.pathname;
     } catch (e) {
@@ -168,7 +169,7 @@ export async function render({ scroll = null, silent = false, keep = false } = {
       paint({ title: 'Algo no ha ido bien', body: errorBlock(e) }, m.r);
     }
   }
-  if (scroll != null) requestAnimationFrame(() => window.scrollTo(0, scroll));
+  if (scroll != null && !own) requestAnimationFrame(() => window.scrollTo(0, scroll));
 }
 export const rerender = () => render({ scroll: window.scrollY, keep: true });
 

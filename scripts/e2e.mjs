@@ -255,7 +255,7 @@ try {
     await click('main a[href^="/profesional/solicitudes/req"]'); await wait(900);
     await click('[data-act=proAccept]'); await wait(1000);
     await page.goto(base + '/profesional/agenda?vista=lista'); await wait(900);
-    await expectText('11:00–13:00');
+    await expectText('11:00\n13:00');
     await page.goto(base + `/profesional/agenda?vista=semana&dia=${addDays(ref, 7)}`); await wait(900);
     await shot('09-agenda-profesional');
   });

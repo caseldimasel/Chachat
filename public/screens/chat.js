@@ -142,7 +142,7 @@ route('/mensajes/:id', async ({ params, query }) => {
   if (query.semana) { store.sset('ch.openWeek', { conv: params.id, from: query.semana === '1' ? null : query.semana }); navigate(`/mensajes/${params.id}`, { replace: true }); return { body: '' }; }
   const r = await api(`/conversations/${params.id}`);
   const c = r.conversation, N = r.now, name = other(r);
-  LAST[c.id] = r;
+  LAST[c.id] = r; lookAt(c.id);
   const list = r.messages;
   const near = (a, b) => a && b && NEAR.has(a.kind) && NEAR.has(b.kind) && a.mine === b.mine && Math.abs(b.at - a.at) < 5 * 60000;
   const lastMine = [...list].reverse().find((m) => m.mine && NEAR.has(m.kind))?.id;
@@ -162,7 +162,7 @@ route('/mensajes/:id', async ({ params, query }) => {
   const face = c.isClient ? portrait(r.profile, 40) : avatar(c, 40);
   const inner = `${face}<span><b>${esc(name)}</b><span class="small">${c.isClient ? 'Ver perfil' : N.relationId ? 'Ver su casa' : 'Hogar'}</span></span>`;
   const head = `<div class="chat-top"><header class="appbar"><button class="icon-btn" data-act="back" data-fallback="/mensajes" aria-label="Volver">${icon('back')}</button>${profileHref ? `<a class="chat-head" href="${profileHref}">${inner}</a>` : `<span class="chat-head">${inner}</span>`}<button class="icon-btn" data-act="chatMenu" data-conv="${c.id}" aria-label="Más opciones">${icon('more')}</button></header>${subHead(r)}</div>`;
-  return { title: name, header: head, body, tabs: false, footer: c.blocked ? '' : composer(`c.${c.id}`, c.id, null, { pro: !c.isClient, cta: cta(r), suggest: !list.length }), mainClass: 'with-action', noFocus: true, mount: () => mountChat(c.id, r.rev) };
+  return { title: name, header: head, body, tabs: false, footer: c.blocked ? '' : composer(`c.${c.id}`, c.id, null, { pro: !c.isClient, cta: cta(r), suggest: !list.length }), mainClass: 'with-action', noFocus: true, ownScroll: true, mount: () => mountChat(c.id, r.rev) };
 });
 const dayName = (d) => { const t = localParts(nowMs()).date; return d === t ? 'Hoy' : d === addDays(t, -1) ? 'Ayer' : fmtDayNum(d); };
 // Debajo del nombre: qué toca ahora y los tres sitios a los que se va desde aquí.
@@ -191,11 +191,15 @@ function cta(r) {
   if (!N.nextWeek.visits && !N.nextWeek.waiting && N.arrangement.mode !== 'marcha') return one(`<button type="button" class="btn secondary" data-act="weekOpen" ${d} data-from="${N.nextWeek.from}">Organizar la próxima semana</button>`);
   return '';
 }
-let keepY = null;
+// Se abre por el último mensaje. Al repintar, si se estaba leyendo más arriba, no se mueve, salvo que se acabe de enviar algo.
+let VIEW = { id: null, last: null, y: null };
+const lookAt = (id) => { const same = VIEW.id === id && document.getElementById('chatList'); VIEW.y = same && window.scrollY + window.innerHeight < document.body.scrollHeight - 160 ? window.scrollY : null; };
 function mountChat(id, rev) {
   const o = store.sget('ch.openWeek');
-  if (keepY != null) window.scrollTo(0, keepY); else window.scrollTo(0, document.body.scrollHeight);
-  keepY = null;
+  const m = LAST[id]?.messages.at(-1), sentNow = m && m.id !== VIEW.last && m.mine;
+  const y = VIEW.id === id && !sentNow ? VIEW.y : null, go = () => window.scrollTo(0, y ?? document.body.scrollHeight);
+  VIEW = { id, last: m?.id || null, y: null };
+  go(); requestAnimationFrame(go);
   if (o && o.conv === id) { store.sdel('ch.openWeek'); openWeek({ conv: id, from: o.from || undefined }); }
   const iv = setInterval(async () => {
     if (!document.getElementById('chatList') || loc().pathname !== `/mensajes/${id}`) return clearInterval(iv);
@@ -204,7 +208,6 @@ function mountChat(id, rev) {
       const n = await api(`/conversations/${id}/rev`);
       if (n.rev === rev || !document.getElementById('chatList') || document.querySelector('.backdrop, .rec')) return;
       clearInterval(iv);
-      if (window.scrollY + window.innerHeight < document.body.scrollHeight - 160) keepY = window.scrollY;
       const had = document.activeElement?.id === 'msg';
       await rerender();
       if (had) document.getElementById('msg')?.focus({ preventScroll: true });
@@ -301,6 +304,7 @@ const CARDS = { change: changeCard, extension: extCard, tasks: taskCard, term: t
 function msgHtml(m, r, { cont = false, meta = true, sent = false, old = false } = {}) {
   if (m.kind === 'proposal') return proposalCard(m, r, old);
   if (CARDS[m.kind]) return CARDS[m.kind](m, r);
+  if (m.kind === 'system' && m.requestId && r.messages.some((x) => x.kind === 'proposal' && x.requestId === m.requestId)) return ''; // la tarjeta ya lo dice
   if (m.kind === 'system') return `<p class="sys">${esc(m.text)}</p>`;
   const t = meta ? `<div class="meta">${fmtTime(localParts(m.at).min)}${sent ? ' · Enviado' : ''}</div>` : '';
   const cls = `${m.mine ? 'mine' : 'theirs'} ${cont ? 'cont' : ''} ${meta ? '' : 'mid'}`;

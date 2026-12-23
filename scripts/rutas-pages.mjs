@@ -22,14 +22,14 @@ const LIMIT = Number(process.env.RUTAS_MAX || 140);
 const b = await chromium.launch();
 let bad = 0, total = 0;
 const norm = (r) => r.replace(/\/(req|vis|conv|rc|inc|tk|home|ph|po|wd|pay|cont)_[a-z0-9]+/g, '/:id').replace(/\d{4}-\d{2}-\d{2}/g, 'FECHA');
-for (const [user, mode] of ACCOUNTS) {
+await Promise.all(ACCOUNTS.map(async ([user, mode]) => { // cada cuenta en su propio navegador, a la vez
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, locale: 'es-ES', timezoneId: 'Europe/Madrid' });
   const p = await ctx.newPage();
   let errs = []; p.on('pageerror', (e) => errs.push(e.message));
   await p.goto(BASE + '#/cuenta'); await p.waitForTimeout(1200);
   await p.click('[data-act=openDemo]'); await p.waitForTimeout(300);
   const sel = mode === 'pro' ? `[data-login=${user}][data-mode=pro]` : `[data-login=${user}]`;
-  if (!(await p.$(sel))) { console.log('✗ no encuentro la cuenta', user); bad++; continue; }
+  if (!(await p.$(sel))) { console.log('✗ no encuentro la cuenta', user); bad++; return; }
   await p.click(sel); await p.waitForTimeout(900);
   const queue = ['/'], seen = new Set(), seenShape = new Set();
   let n = 0;
@@ -77,7 +77,7 @@ for (const [user, mode] of ACCOUNTS) {
     }
   }
   await ctx.close();
-}
+}));
 await b.close(); srv.close();
 console.log(bad ? `${bad} rutas con problemas de ${total}` : `Todas las rutas funcionan (${total} pantallas)`);
 process.exit(bad ? 1 : 0);

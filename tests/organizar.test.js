@@ -323,3 +323,47 @@ test('Avisos para organizarse: jueves al hogar, domingo a ella, uno por semana y
   await clock({ to: { date: addDays(mon, 6), min: H(19) } });
   assert.deepEqual(await texts(sara), ['Te falta organizar la semana con Jorge.']);
 });
+
+test('El pago elegido en el chat no se pierde al completar la dirección y la tarjeta', async () => {
+  const { sara, jorge, home, pm, conv } = await pair();
+  const mon = addDays(ref, 7), spec = list([mon, H(9), 180], [addDays(mon, 2), H(9), 180]);
+  const q = await ok(jorge, 'POST', '/api/quote', { profileId: 'sara', spec, tasks: ['habitual'], payPlan: 'semana' });
+  assert.match(q.captureText, /cada semana/); assert.equal(q.recurringText, null);
+  const r = (await ok(jorge, 'POST', '/api/requests', { profileId: 'sara', spec, tasks: ['habitual'], homeId: home.id, payMethodId: pm.id, payPlan: 'semana' })).request;
+  assert.equal(r.payPlan, 'semana');
+  await ok(sara, 'POST', `/api/requests/${r.id}/accept`, {});
+  const P = await ok(jorge, 'GET', `/api/relations/${encodeURIComponent('u_jorge~sara')}/payments`);
+  assert.equal(P.payPlan, 'semana'); assert.equal(P.periods.length, 1); assert.equal(P.periods[0].count, 2);
+  // Un pago desconocido no se guarda: queda el de cada visita.
+  const r2 = (await ok(jorge, 'POST', '/api/requests', { profileId: 'sara', spec: list([addDays(mon, 3), H(9), 120]), tasks: ['habitual'], homeId: home.id, payMethodId: pm.id, payPlan: 'nunca' })).request;
+  assert.equal(r2.payPlan, 'visita');
+});
+
+test('Cambiar el horario de un solo día no toca los demás ni las visitas confirmadas', async () => {
+  const { sara, jorge, conv } = await pair();
+  const mon = addDays(ref, 7), tue = addDays(mon, 1);
+  const r = (await propose(jorge, conv, list([mon, H(9), 180]))).request;
+  await ok(sara, 'POST', `/api/requests/${r.id}/accept`, {});
+  const out = await ok(sara, 'POST', '/api/pro/day-hours', { dates: [mon], windows: [[H(14), H(18)]] });
+  assert.equal(out.outside.length, 1, 'avisa de la visita que queda fuera');
+  assert.equal((await visitsOf(jorge, r.id))[0].status, 'confirmada');
+  const day = async (d) => (await ok(sara, 'GET', `/api/pro/agenda?from=${d}&days=1&free=1`)).days[0];
+  assert.deepEqual((await day(mon)).windows, [[H(14), H(18)]]); assert.deepEqual((await day(tue)).windows, [[H(8), H(20)]]);
+  await ok(sara, 'POST', '/api/pro/day-hours', { dates: [mon], usual: true });
+  assert.deepEqual((await day(mon)).windows, [[H(8), H(20)]]);
+  await no(400, sara, 'POST', '/api/pro/day-hours', { dates: [tue], windows: [[H(14), H(12)]] });
+  await no(403, jorge, 'POST', '/api/pro/day-hours', { dates: [tue], windows: [] });
+});
+
+test('Las tareas de la visita salen en la agenda y al terminar cada una sabe cuál viene después', async () => {
+  const { sara, jorge, conv } = await pair();
+  const mon = addDays(ref, 7);
+  const r = (await propose(jorge, conv, list([mon, H(9), 120], [mon, H(15), 120]))).request;
+  await ok(sara, 'POST', `/api/requests/${r.id}/accept`, {});
+  await ok(jorge, 'PUT', `/api/relations/${encodeURIComponent('u_jorge~sara')}/plan`, { days: { 0: { tasks: ['cocina', 'banos'], note: '' } } });
+  const items = (await ok(sara, 'GET', `/api/pro/agenda?from=${mon}&days=1`)).days[0].items;
+  assert.deepEqual(items[0].todo, ['Cocina', 'Baños']);
+  const v = await ok(sara, 'GET', `/api/visits/${items[0].id}`);
+  assert.equal(v.after.start, H(15));
+  assert.ok(!(await ok(jorge, 'GET', `/api/visits/${items[0].id}`)).after, 'el hogar no ve a dónde va después');
+});

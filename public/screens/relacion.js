@@ -29,7 +29,7 @@ route('/relacion/:id', async ({ params }) => {
   const { relation: R } = await api(`/relations/${encodeURIComponent(params.id)}`);
   const isClient = R.role === 'client', other = isClient ? R.profile.firstName : R.clientName;
   const base = `/relacion/${encodeURIComponent(R.id)}`;
-  const chat = R.conversationId ? `<a class="btn primary grow" href="/mensajes/${R.conversationId}">${icon('chat', 'sm')} Escribir</a>` : '';
+  const chat = R.conversationId ? `<a class="btn primary grow" href="/mensajes/${R.conversationId}">Escribir</a>` : '';
   const next = R.next, H = R.nextHome;
   const hero = next ? `<div class="card rel-next"><p class="xs bold muted">PRÓXIMA VISITA</p><p class="h3" style="margin-top:2px">${esc(cap(fmtDateLong(next.date)))}</p><p>${fmtTime(next.start)}–${fmtTime(next.start + next.dur)}${next.home ? ` · ${esc(next.home)}` : ''}</p>
       ${H?.addressVisible ? `<p class="small" style="margin-top:4px">${esc(fullAddress(H))} · <a href="${mapsHref(H)}" target="_blank" rel="noopener" data-native="1">Cómo llegar</a></p>` : ''}

@@ -38,11 +38,11 @@ const run = async (width) => {
   page = await open(jorge);
   let second;
   await step('159 · Organizar visitas en otra casa: se elige la casa y la solicitud va a esa', async () => {
-    await go(`/relacion/${rel}`, 'text=Organizar visitas en otra casa'); await page.click('text=Organizar visitas en otra casa'); await page.waitForSelector('[data-s=home]');
-    if (!(await page.locator('[data-s=home] option[value=home_jorge]').evaluate((o) => o.disabled))) throw new Error('deja elegir una casa donde Sara no trabaja');
-    await page.selectOption('[data-s=home]', piso.id); await page.waitForTimeout(500);
+    await go(`/relacion/${rel}`, 'text=Días fijos en otra casa'); await page.click('text=Días fijos en otra casa'); await page.waitForSelector('[data-k=home]');
+    if (!(await page.locator('[data-k=home][data-v=home_jorge]').isDisabled())) throw new Error('deja elegir una casa donde Sara no trabaja');
+    await page.click(`[data-k=home][data-v="${piso.id}"]`); await page.waitForTimeout(700); if (!(await page.locator(`[data-k=home][data-v="${piso.id}"].on`).count())) throw new Error('no queda elegida la casa');
     for (const b of await page.locator('[data-k=day].on').all()) await b.click();
-    await page.locator('[data-k=day][data-v="4"]').click(); await page.waitForTimeout(700); await fits(); await shot('159-otra-casa');
+    await page.locator('[data-k=day][data-v="4"]').click(); await page.waitForTimeout(900); while (await page.locator('[data-k=skip]').count()) await page.locator('[data-k=skip]').first().click(); await fits(); await shot('159-otra-casa');
     await page.click('[data-k=send]'); await page.waitForSelector('text=Enviado a Sara');
     second = (await api('GET', '/api/bookings', null, jorge)).bookings.find((b) => b.id !== r.id);
     if (second?.homeId !== piso.id) throw new Error(`fue a ${second?.homeId}`);

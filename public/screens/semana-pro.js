@@ -21,6 +21,8 @@ export function weekGrid(days, today) {
   const all = show.flatMap((d) => [...d.windows, ...d.items.map((i) => [i.start, i.end]), ...d.pending.map((x) => [x.start, x.start + x.dur])]);
   const lo = Math.floor(Math.min(9 * 60, ...all.map((x) => x[0])) / 60) * 60, hi = Math.ceil(Math.max(15 * 60, ...all.map((x) => x[1])) / 60) * 60;
   const y = (m) => Math.round((m - lo) * PX), box = (a, b) => `top:${y(a)}px;height:${Math.max(22, y(b) - y(a) - 2)}px`;
+  // Una visita de media hora se dibuja a su tamaño, pero se puede tocar en 32 px.
+  const tap = (a, b) => { const h = Math.max(20, y(b) - y(a) - 2), x = Math.max(0, 32 - h) / 2; return x ? `top:${y(a) - x}px;height:32px;--x:${x}px` : box(a, b); };
   const marks = []; for (let m = lo; m <= hi; m += 120) marks.push(m);
   const now = localParts(nowMs());
   const col = (d) => {
@@ -28,7 +30,7 @@ export function weekGrid(days, today) {
     const free = freeOf(d).map((f) => `<button type="button" class="wg-free" style="${box(f.start, f.end)}" data-act="gapOpen" data-date="${d.date}" data-a="${f.start}" data-b="${f.end}" aria-label="${esc(`${cap(fmtDayNum(d.date))}, libre de ${rangeText(f)}`)}">${icon('plus', 'sm')}</button>`).join('');
     const its = d.items.map((it, i) => {
       const own = it.kind === 'bloqueo' || it.kind === 'personal', name = own ? '' : it.kind === 'chachat' ? it.name : it.name.replace(/^Casa de /, '');
-      return `<button type="button" class="wg-v ${it.kind === 'chachat' ? '' : own ? 'own' : 'ext'} ${it.state === 'hecha' ? 'done' : ''}" style="${box(it.start, it.end)}" data-act="itemOpen" data-date="${d.date}" data-i="${i}" aria-label="${esc(`${cap(fmtDayNum(d.date))}, ${span({ start: it.start, dur: it.dur })}, ${own ? it.name : `casa de ${name}`}`)}">${own ? icon('lock', 'sm') : `<b>${esc(name)}</b><span>${fmtTime(it.start)}</span>`}</button>`;
+      return `<button type="button" class="wg-v ${it.kind === 'chachat' ? '' : own ? 'own' : 'ext'} ${it.state === 'hecha' ? 'done' : ''} ${y(it.end) - y(it.start) < 34 ? 'mini' : ''}" style="${tap(it.start, it.end)}" data-act="itemOpen" data-date="${d.date}" data-i="${i}" aria-label="${esc(`${cap(fmtDayNum(d.date))}, ${span({ start: it.start, dur: it.dur })}, ${own ? it.name : `casa de ${name}`}`)}">${own ? icon('lock', 'sm') : `<b>${esc(name)}</b><span>${fmtTime(it.start)}</span>`}</button>`;
     }).join('');
     const wait = d.pending.map((x) => `<a class="wg-v wait" style="${box(x.start, x.start + x.dur)}" href="${x.conversationId ? `/mensajes/${x.conversationId}` : `/profesional/solicitudes/${x.requestId}`}" aria-label="${esc(`${cap(fmtDayNum(d.date))}, ${span(x)}, ${x.clientName}, ${x.pendingWith === 'pro' ? 'te toca responder' : 'esperando respuesta'}`)}"><b>${esc(x.clientName)}</b><span>${x.pendingWith === 'pro' ? 'Responde' : 'Espera'}</span></a>`).join('');
     return `<div class="wg-c" style="height:${y(hi)}px">${work}${free}${its}${wait}${d.date === now.date && now.min > lo && now.min < hi ? `<i class="wg-now" style="top:${y(now.min)}px"></i>` : ''}</div>`;
@@ -46,14 +48,14 @@ export function openItem(it, date) {
   const mine = `/profesional/casas/${it.id}?fecha=${date}`;
   add(it.conversationId, 'chat', 'Mensaje', () => navigate(`/mensajes/${it.conversationId}`));
   add(!own, 'map', 'Cómo llegar', null, mapsHref(it));
-  add(chachat, 'list', 'Tareas', () => navigate(`/visitas/${it.id}`));
   add(chachat && it.state === 'pendiente' && it.status === 'confirmada', 'edit', 'Cambiar', () => openMove({ requestId: it.requestId, visitId: it.id }));
   add(chachat, 'agenda', 'Notas y casa', () => navigate(`/relacion/${it.relationId}`));
   add(!chachat && it.kind !== 'bloqueo', 'edit', 'Ver o cambiar', () => navigate(mine));
   add(it.kind === 'bloqueo', 'close', 'Quitar', async () => { await api(`/pro/blocks/${it.id}`, { method: 'DELETE' }); toast('Hueco libre otra vez'); rerender(); });
   const p = panel(`<h2>${esc(chachat ? `Casa de ${it.name}` : it.name)}</h2><p class="bold">${esc(cap(fmtDayNum(date)))}, ${span(it)}</p>
     ${own ? '' : `<p class="small muted">${esc([it.address ? fullAddress(it) : it.zone, chachat ? money(it.proCents) : it.priceCents != null ? `${money(it.priceCents)} fuera de Chachat` : 'Fuera de Chachat'].filter(Boolean).join(' · '))}</p>`}
-    <div class="plus-g" style="margin-top:14px">${L.map((x, i) => (x.href ? `<a class="plus-i" href="${x.href}" target="_blank" rel="noopener" data-native="1"><span>${icon(x.ic)}</span>${x.label}</a>` : `<button type="button" class="plus-i" data-g="${i}"><span>${icon(x.ic)}</span>${x.label}</button>`)).join('')}</div>
+    ${it.todo?.length ? `<p class="small" style="margin-top:6px">${icon('list', 'sm')} ${esc(it.todo.slice(0, 5).join(', '))}${it.todo.length > 5 ? ` y ${it.todo.length - 5} más` : ''}</p>` : ''}
+    <div class="plus-g ${L.length === 4 ? 'four' : ''}" style="margin-top:14px">${L.map((x, i) => (x.href ? `<a class="plus-i" href="${x.href}" target="_blank" rel="noopener" data-native="1"><span>${icon(x.ic)}</span>${x.label}</a>` : `<button type="button" class="plus-i" data-g="${i}"><span>${icon(x.ic)}</span>${x.label}</button>`)).join('')}</div>
     ${chachat ? `<a class="btn primary block" style="margin-top:14px" data-close href="/visitas/${it.id}">${it.state === 'pendiente' && it.status === 'confirmada' ? 'Ver visita' : 'Abrir visita'}</a>` : ''}`, { label: 'Visita' });
   go(p.el, (i) => { p.close(); L[Number(i)].run(); });
 }

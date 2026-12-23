@@ -173,13 +173,17 @@ await run('20 · La clienta recibe una propuesta personalizada y la revisa', asy
   await clara.page.reload(); await clara.wait(900);
   await clara.clean();
   const t = await clara.text();
-  if (!/propuesta de maría de los dolores/i.test(t)) throw new Error('no aparece la tarjeta «Propuesta de María de los Dolores»');
-  if (!/Total/.test(t)) throw new Error('la tarjeta no muestra el total');
-  await clara.click('.prop-btns a.btn.primary');
-  await clara.wait(800);
+  if (!/maría de los dolores propone/i.test(t)) throw new Error('no aparece la tarjeta «María de los Dolores propone»');
+  S.req = (await clara.api('GET', `/conversations/${S.conv}`)).messages.findLast((m) => m.kind === 'proposal').requestId;
+  const euros = `${((await clara.api('GET', `/requests/${S.req}`)).request.version.totalCents / 100).toFixed(2).replace('.', ',')} €`;
+  if (!t.replace(/\u00a0/g, ' ').includes(`Aceptar · ${euros}`) || !/de gestión/.test(t)) throw new Error(`el botón no dice el total (${euros})`);
+  // Aceptar sin haber dado dirección ni tarjeta no confirma nada: lleva a completarlo.
+  await clara.click('[data-act=propYes]');
+  await clara.wait(900);
+  const st = (await clara.api('GET', `/requests/${S.req}`)).request.status;
+  if (!clara.page.url().includes(`/solicitudes/${S.req}`) && st !== 'aceptada') throw new Error(`aceptar no lleva a ningún sitio: ${clara.page.url()} (${st})`);
   await clara.expect('María de los Dolores');
-  S.req = clara.page.url().split('/solicitudes/')[1]?.split('?')[0];
-  return `tarjeta con total y «Revisar y reservar» → ${clara.page.url().replace(base, '')}`;
+  return `tarjeta con el total (${euros}) → ${clara.page.url().replace(base, '')} · ${st}`;
 });
 
 await run('32 · Chat con la conexión interrumpida: se conserva, se reintenta y no se duplica', async () => {

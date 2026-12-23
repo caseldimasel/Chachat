@@ -2144,6 +2144,7 @@ route('POST', '/api/quote', (c) => {
   const S2 = t.params.schedule;
   const firstMs = localToMs(slots[0].date, slots[0].start);
   const authorizeNow = firstMs - c.now <= S2.maxAuthorizationDays * 86400000;
+  const together = { semana: 'Un solo cobro cada semana, el viernes, con las visitas hechas.', quincena: 'Un solo cobro cada dos semanas, en viernes, con las visitas hechas.', mes: 'Un solo cobro al mes, el último día, con las visitas hechas.' }[c.body.payPlan];
   const mon0 = mondayOf(slots[0].date);
   const weekly = slots.length > 1 ? sumQuotes(v.slots.filter((s) => s.date < addDays(mon0, 7)).map((s) => s.breakdown)) : null;
   const week2 = slots.length > 1 ? sumQuotes(v.slots.filter((s) => s.date >= addDays(mon0, 7) && s.date < addDays(mon0, 14)).map((s) => s.breakdown)) : null;
@@ -2151,9 +2152,9 @@ route('POST', '/api/quote', (c) => {
   return {
     slots: v.slots.map((s) => ({ date: s.date, start: s.start, dur: s.dur, breakdown: clientView(s.breakdown) })), totals: clientView(sumQuotes(v.slots.map((s) => s.breakdown))),
     perVisit: clientView(v.slots[0].breakdown), nextVisit: nextSlot ? clientView(nextSlot.breakdown) : null, weekly: weekly ? { total: weekly.total, service: weekly.service, count: weekly.count } : null, laterWeek: week2 && week2.count ? { total: week2.total, service: week2.service, count: week2.count } : null, fourWeeks: slots.length > 1 ? (() => { const q4 = sumQuotes(v.slots.filter((s) => s.date < addDays(mondayOf(slots[0].date), 28)).map((s) => s.breakdown)); return { total: q4.total, service: q4.service, count: q4.count }; })() : null,
-    authorize: authorizeNow ? { cents: v.slots[0].breakdown.total, when: 'ahora', text: `Al enviar la solicitud se preautorizan ${fmtMoney(v.slots[0].breakdown.total)}. No es un cobro: se anula si no te aceptan.` } : { cents: 0, when: 'despues', text: `Hoy no se retiene nada. Guardamos tu tarjeta y retendremos el importe ${S2.recurringAuthorizeBeforeHours} h antes de la visita.` },
-    captureText: S2.captureMode === 'on_accept' ? 'El cobro se confirma cuando quien presta el servicio acepta.' : `El cobro definitivo de cada visita se hace ${S2.captureAfterEndHours} h después de terminar, salvo que abras una incidencia.`,
-    recurringText: slots.length > 1 ? `Cada visita tiene su propio pago: se retiene ${S2.recurringAuthorizeBeforeHours} h antes y se cobra al terminar. Nunca cobramos varias semanas por adelantado.` : null,
+    authorize: authorizeNow ? { cents: v.slots[0].breakdown.total, when: 'ahora', text: together ? `Al enviar la solicitud se retienen ${fmtMoney(v.slots[0].breakdown.total)} para comprobar la tarjeta. Se anula en cuanto te responden.` : `Al enviar la solicitud se preautorizan ${fmtMoney(v.slots[0].breakdown.total)}. No es un cobro: se anula si no te aceptan.` } : { cents: 0, when: 'despues', text: `Hoy no se retiene nada. Guardamos tu tarjeta y retendremos el importe ${S2.recurringAuthorizeBeforeHours} h antes de la visita.` },
+    captureText: together ? together : S2.captureMode === 'on_accept' ? 'El cobro se confirma cuando quien presta el servicio acepta.' : `El cobro definitivo de cada visita se hace ${S2.captureAfterEndHours} h después de terminar, salvo que abras una incidencia.`,
+    recurringText: slots.length > 1 && !together ? `Cada visita tiene su propio pago: se retiene ${S2.recurringAuthorizeBeforeHours} h antes y se cobra al terminar. Nunca cobramos varias semanas por adelantado.` : null,
     cancellation: t.params.cancellation.tiers.map((x, i, arr) => ({ fromHours: x.fromHours, pct: x.pct, label: cancellationQuote(t.params, v.slots[0].breakdown, { hoursBefore: x.fromHours, by: 'client' }).rule })),
     answer: (() => { const at = answerBy(c.now, slots, S2.requestExpiryHours); return { at, hours: Math.round(((at - c.now) / 3600000) * 10) / 10, shortened: at < c.now + S2.requestExpiryHours * 3600000, text: answerText(c.now, at, p.firstName) + (at < c.now + S2.requestExpiryHours * 3600000 ? ' Como la visita es pronto, el plazo es más corto de lo habitual.' : '') }; })(),
     tariff: { version: t.version, name: t.name, scenario: t.scenario }, promo: fake.promoDiscount ? { code: fake.promoDiscount.code, cents: fake.promoDiscount.cents } : null,
@@ -2186,6 +2187,7 @@ route('POST', '/api/requests', (c) => {
   const details = { ...(b.details || {}) };
   if (details.otras != null) details.otras = String(details.otras).slice(0, 200);
   const r = createRequestRecord(c, { client: u, profile: p, slots, tasks, spec: b.spec, priorities: b.priorities || [], homeId: home.id, zoneId: home.zoneId, payMethodId: pm.id, by: 'client', conv, details, note: b.note || '', promoDiscount });
+  if (PAY_PLANS[b.payPlan]) r.payPlan = b.payPlan; // lo elegido en el chat no se pierde al completar dirección y tarjeta
   if (b.expectedTotal != null && Number(b.expectedTotal) !== versionOf(r).totalCents) {
     c.db.requests = c.db.requests.filter((x) => x.id !== r.id);
     fail(409, `El importe ha cambiado a ${fmtMoney(versionOf(r).totalCents)}. Revísalo antes de continuar.`, { code: 'price_changed', totalCents: versionOf(r).totalCents });
@@ -2302,7 +2304,7 @@ route('POST', '/api/requests/:id/accept', (c) => {
     }
   }
   const what = created.length === 1 ? fmtSlot(created[0]) : `${created.length} visitas`, txt = `${what} · ${fmtMoney(v.totalCents)}`;
-  sysMessage(c.db, c.now, r.conversationId, declined.length ? `Confirmado: ${created.map((x) => fmtSlot(x)).join('; ')}. Sin reservar: ${declined.map((x) => fmtSlot(x)).join('; ')}.` : `Reserva confirmada: ${what}`);
+  sysMessage(c.db, c.now, r.conversationId, declined.length ? `Confirmado: ${created.map((x) => fmtSlot(x)).join('; ')}. Sin reservar: ${declined.map((x) => fmtSlot(x)).join('; ')}.` : `Reserva confirmada: ${what}`, { requestId: r.id });
   notify(c.db, c.now, r.clientId, declined.length ? `${role === 'pro' ? `${p.firstName} puede` : 'Has aceptado'} ${created.length} de ${created.length + declined.length} visitas · ${fmtMoney(v.totalCents)}` : `${p.firstName} ha aceptado: tu limpieza está confirmada · ${txt}`, `/reservas/${r.id}`, { group: r.id });
   notify(c.db, c.now, r.proUserId, `Reserva confirmada con ${firstName(c.db, r.clientId)}: ${what} · ${fmtMoney(created.reduce((a, x) => a + x.breakdown.proReceives, 0))}`, `/profesional/solicitudes/${r.id}`, { group: r.id });
   return { request: requestSummary(c.db, c.user, r) };
@@ -3524,7 +3526,7 @@ function dayPlan(db, p, date, now) {
   for (const v of db.visits.filter((x) => x.profileId === p.id && x.date === date && !x.historical && !['cancelada', 'pausada'].includes(x.status))) {
     const r = db.requests.find((x) => x.id === v.requestId);
     const hm0 = db.homes.find((h) => h.id === v.homeId), where = hm0 && homeVisibleToPro(db, { id: v.proUserId }, hm0, now) ? { address: hm0.address, floor: hm0.floor || '', cp: hm0.cp || '' } : {};
-    items.push({ kind: 'chachat', ...where, id: v.id, start: v.start, end: v.start + v.dur, dur: v.dur, status: v.status, zoneId: r?.zoneId || null, zone: zoneById(r?.zoneId)?.name, name: firstName(db, v.clientId), requestId: v.requestId, relationId: relId(v.clientId, v.profileId), conversationId: r?.conversationId, proCents: v.breakdown.proReceives, tasks: r?.tasks || [], firstTask: (() => { const pl = planForVisit(db, v); return pl.first ? planItem(pl.first)?.name : null; })() });
+    items.push({ kind: 'chachat', ...where, id: v.id, start: v.start, end: v.start + v.dur, dur: v.dur, status: v.status, zoneId: r?.zoneId || null, zone: zoneById(r?.zoneId)?.name, name: firstName(db, v.clientId), requestId: v.requestId, relationId: relId(v.clientId, v.profileId), conversationId: r?.conversationId, proCents: v.breakdown.proReceives, tasks: r?.tasks || [], ...(() => { const pl = planForVisit(db, v); return { firstTask: pl.first ? planItem(pl.first)?.name : null, todo: pl.tasks.map((t) => planItem(t)?.name).filter(Boolean) }; })() });
   }
   for (const h of (db.proHomes || []).filter((x) => x.profileId === p.id)) {
     const o = occursOn(h, date);

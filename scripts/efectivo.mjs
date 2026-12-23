@@ -44,7 +44,7 @@ const run = async (width) => {
   });
   await step('167 · Todos los desplegables llevan la misma flecha, sin tocar el borde', async () => {
     const seen = [];
-    for (const p of ['/mi-hogar?nueva=1', '/avisos/preferencias', `/relacion/${rel}/tareas`, '/contacto']) {
+    for (const p of ['/mi-hogar?nueva=1', '/avisos/preferencias', '/contacto']) {
       await go(p, 'select').catch(() => { throw new Error(`${p}: sin desplegables a la vista`); });
       const bad = await page.evaluate(() => [...document.querySelectorAll('select')].filter((x) => { const c = getComputedStyle(x); return c.appearance !== 'none' || !c.backgroundImage.includes('svg') || parseFloat(c.paddingRight) < 32; }).length);
       if (bad) throw new Error(`${p}: ${bad} con otra flecha`); seen.push(await page.locator('select').count());
