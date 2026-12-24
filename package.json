@@ -1,0 +1,31 @@
+{
+  "name": "chachat",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Chachat · limpieza del hogar con personas de confianza",
+  "scripts": {
+    "start": "node server/index.js",
+    "reset": "node server/index.js --reset-only",
+    "test": "node --test tests/*.test.js",
+    "capturas": "node scripts/e2e.mjs --capturas",
+    "e2e": "node scripts/e2e.mjs",
+    "e2e:web": "node scripts/e2e.mjs --web",
+    "recorridos": "node scripts/recorridos.mjs",
+    "rentabilidad": "node scripts/rentabilidad.mjs",
+    "movil-320": "node scripts/movil-320.mjs",
+    "rutas": "node scripts/build-web.mjs && node scripts/rutas-pages.mjs",
+    "calendario": "node scripts/calendario.mjs",
+    "tareas": "node scripts/tareas.mjs",
+    "acuerdo": "node scripts/acuerdo.mjs",
+    "ausencias": "node scripts/ausencias.mjs",
+    "casas": "node scripts/casas.mjs",
+    "efectivo": "node scripts/efectivo.mjs",
+    "organizar": "node scripts/organizar.mjs",
+    "compartir": "node scripts/compartir.mjs",
+    "portada": "node scripts/portada.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

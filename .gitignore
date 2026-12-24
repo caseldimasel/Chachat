@@ -1,0 +1,9 @@
+node_modules/
+data/*.json
+data/media/
+data/backups/
+!data/.gitkeep
+.DS_Store
+dist/
+.wrangler/
+.dev.vars

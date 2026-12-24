@@ -1,0 +1,34 @@
+✔ P1 · registro de cliente con código: caduca, limita intentos y no duplica cuentas (75.81828ms)
+✔ P2 · otra persona se registra por teléfono como profesional, completa su perfil y lo publica (65.097449ms)
+✔ P3 · la clienta encuentra a la profesional recién publicada desde otro dispositivo (14.77267ms)
+✔ P4–P5 · chat: la clienta escribe, la profesional lo recibe, responde y envía una propuesta (47.583053ms)
+✔ P6–P7 · solicitud de 1 h a 18 €/h, la profesional acepta y ambas agendas se actualizan (53.807548ms)
+✔ P10 · dos clientas piden el mismo hueco a la vez: solo una lo consigue (75.11955ms)
+✔ P19 · la profesional pausa su perfil y deja de aparecer; al reactivarlo vuelve (29.401603ms)
+✔ P20 · recuperar el acceso desde otro dispositivo y cerrar la sesión antigua (21.11935ms)
+✔ P21 · nadie ve datos privados de otra cuenta (46.021124ms)
+✔ P22 · incidencia abierta por la clienta y gestionada por soporte; roles separados (206.362143ms)
+✔ P24 · tras reiniciar el servidor todo sigue ahí (y la sesión sigue valiendo) (66.114656ms)
+✔ Eliminación de cuenta: con visitas en curso no; sin nada pendiente sí, y deja de poder entrar (32.193732ms)
+✔ producción: base vacía, sin demo y sin enviar códigos si no hay proveedor (51.901516ms)
+✔ A · una hora el viernes 17–18 en Chamberí con Ana, de la búsqueda al recibo y una sola opinión (245.372855ms)
+✔ B · martes y jueves 10–12 durante 4 semanas: Elena 8/8 y Lucía 7/8 con alternativa (95.164117ms)
+✔ C · Elena L–V 9–10 durante 4 semanas: 20 visitas, quitar un miércoles, cambio rechazado (80.400392ms)
+✔ D · ampliación de 30 min: 32 → 40 € si se acepta y cabe; 32 € si se rechaza; no se ofrece si choca (279.973656ms)
+✔ E · concurrencia, reintentos, pagos y permisos (197.35851ms)
+✔ E2 · pago que requiere acción, rechazado y en comprobación (190.792139ms)
+✔ F · perfil nuevo: sin fotos, 17 €/h, mínimo 2 h, martes por la mañana salvo el segundo (85.988425ms)
+✔ G · relación estable en Retiro L–V 9–13 con Sara: 20 h → 19 h, acuerdo pendiente de formalización (66.781928ms)
+✔ Horario de verano: misma hora de reloj antes y después del cambio (20.251306ms)
+✔ H · cambiar una sola visita de una serie (aceptado), cancelar con la política y volver a contratar (86.678009ms)
+✔ codifica parámetros anidados como Stripe (1.002519ms)
+✔ verifica la firma del webhook y rechaza firmas falsas o antiguas (0.981096ms)
+✔ envía la clave idempotente y nunca acepta claves reales fuera de producción (0.684727ms)
+ℹ tests 26
+ℹ suites 0
+ℹ pass 26
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1514.823236

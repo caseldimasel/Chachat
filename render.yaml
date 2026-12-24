@@ -1,0 +1,35 @@
+# Plantilla de despliegue en Render (NO desplegada). Requiere autorización y cuenta de la empresa.
+# Las claves se añaden en el panel de Render, nunca en este archivo.
+services:
+  - type: web
+    name: chachat
+    runtime: docker
+    plan: starter
+    healthCheckPath: /healthz
+    disk:
+      name: chachat-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DB_FILE
+        value: /data/db.json
+      - key: TRUST_PROXY
+        value: "1"
+      - key: CHACHAT_RECUPERAR
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_FROM
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
