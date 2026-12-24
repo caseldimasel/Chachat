@@ -2,6 +2,8 @@
 
 **Respuesta corta: todavía no.** El producto funciona de principio a fin en desarrollo con cuentas reales e independientes. Para usarlo con personas reales faltan tres dependencias externas y varias decisiones de la empresa.
 
+> **Un grupo privado (dueña y quien limpia, con invitación) no necesita ni correo, ni SMS, ni Stripe**: se entra con clave y el dinero se paga fuera. Solo falta activar el servidor: CONFIGURACION.md → «Compartir entre teléfonos». Lo de abajo es para abrirlo al público.
+
 ## 1. Bloqueantes técnicos (dependen de cuentas y claves de la empresa)
 | # | Qué | Quién | Qué hay hecho |
 |---|---|---|---|

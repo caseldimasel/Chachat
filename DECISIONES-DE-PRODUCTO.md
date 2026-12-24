@@ -39,4 +39,10 @@ Cada decisión indica el porqué y si es reversible. Las que dependen de negocio
 | D-34 | Aceptar parte de una propuesta mantiene el precio de cada visita aceptada | Nadie paga más por decir «estos dos sí» | Sí |
 | D-35 | Compartir horas guarda el periodo, no las horas: se calculan al mirarlas. Un hueco concreto se comprueba otra vez al reservar | Un mensaje antiguo no puede ofrecer un hueco ocupado | Sí |
 | D-36 | Sin conexión solo se guardan los pasos de la visita. Propuestas, cambios y pagos necesitan conexión | Son decisiones de dos: hay que comprobarlas en el momento | Sí |
+| D-37 | Quien ya se conoce se conecta con un enlace de un solo uso y entra con móvil o correo y una clave. Sin SMS | No depende de ningún proveedor ni cuesta dinero | Sí |
+| D-38 | Entre conectadas no hay gastos de gestión, tarjeta, saldo ni recibos de Chachat. Se paga fuera y solo cuenta cuando lo confirma quien cobra | «No conviertas un pago externo en un saldo disponible». Si algún día se cobra por esto, es otra decisión | Sí |
+| D-39 | El servidor compartido es un grupo cerrado: sin búsqueda, ni perfiles públicos, ni cuentas de ejemplo | Son personas reales; abrirlo al público pide lo de LANZAMIENTO.md | Sí |
+| D-40 | Un local, una oficina o un piso turístico no llevan la guía de alta de empleada de hogar; se avisa y se remite a una gestoría | Ese régimen es del hogar familiar (RD 1620/2011) | Sí |
+| D-41 | El nombre con el que alguien apunta una casa en su agenda no se enseña al invitar | Es una nota suya | Sí |
+| D-42 | Para dejar de organizarse antes hay que cerrar o cancelar las visitas. Mensajes y pagos se conservan | Nada desaparece sin que lo sepan las dos | Sí |
 | D-10 | «Visto» solo cuando la profesional abre la visita con las tareas; nunca se infiere de «guardado» | Sección 15: no afirmar lecturas que no se han producido | — (por construir) |

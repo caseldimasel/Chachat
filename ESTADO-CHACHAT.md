@@ -1,5 +1,14 @@
 # Estado de Chachat
 
+## Compartir entre teléfonos (24/12/2026)
+| Área | Estado | Dónde |
+|---|---|---|
+| Entrar con clave, invitar con enlace y organizarse entre dueña y empleada | 5 | `server/invitar.js`, `server/clave.js`, `public/screens/invitar.js` |
+| Casas, locales, oficinas y pisos turísticos | 5 | `public/screens/casa.js`, `public/shared/catalog.js` |
+| Pagos por fuera, confirmados por quien cobra | 5 | `public/screens/pagar.js` |
+| Servidor en Cloudflare | 7 | Probado en local. Falta la cuenta y el permiso del titular |
+| Avisos con la app cerrada | 1 | B-05 |
+
 ## Rediseño de experiencia (21/12/2026, segunda parte)
 Base: «PROMPT DEFINITIVO DE CHACHAT — REDISEÑO DE LA EXPERIENCIA DE USUARIO, BUSCADOR, SERVICIOS DEL HOGAR, CHAT…».
 

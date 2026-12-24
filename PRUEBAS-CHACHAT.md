@@ -3,18 +3,22 @@
 Solo figuran pruebas que existen y se ejecutan. Las de la sección 55 del encargo que aún no existen están en la tabla final como **pendientes**.
 
 ## Cómo ejecutarlas
-| Orden | Qué comprueba | Resultado (22-12-2026) |
+| Orden | Qué comprueba | Resultado (24-12-2026) |
 |---|---|---|
-| `npm test` | 124 pruebas de API, economía y reglas | 124/124 |
+| `npm test` | 209 pruebas de API, economía y reglas | 209/209 |
+| `npm run compartir` | Dos teléfonos aislados contra un servidor real, en 390 y 320 px: invitar, semana, tareas, fotos, visita, pago, reinicio y todas las pantallas enlazadas | Todo correcto |
+| `node scripts/organizar.mjs` | Los 15 recorridos de chat y calendario | 40/40 |
 | `node scripts/e2e.mjs` | 21 pasos en el navegador: búsqueda, reserva, aceptación, agenda, saldo y calculadora | 21/21 |
 | `node scripts/recorridos.mjs` | 11 recorridos: altas profesionales, tareas, chat sin conexión, teclado abierto, nombre largo | 11/11 |
 | `node scripts/movil-320.mjs` | Que las pantallas principales caben en 320 px | Sin desbordes |
-| `npm run calendario` | Calendario del perfil en 320 y 390 px: mes siguiente, día completo, 3 h, precio, martes y jueves con una fecha ocupada y llegada a la reserva | 10/10 |
-| `npm run rutas` | Rastrea la web de GitHub Pages (con `#`) con cuatro cuentas y repite clics y recargas en agenda y Mis casas | 299 pantallas sin errores |
+| `npm run calendario` | Calendario del perfil en 320 y 390 px: mes siguiente, día completo, 3 h, precio, martes y jueves con una fecha ocupada y llegada a la reserva | 14/14 |
+| `npm run rutas` | Rastrea la web de GitHub Pages (con `#`) con cuatro cuentas y repite clics y recargas en agenda y Mis casas | 566 pantallas sin errores |
 
 ## Pruebas por fichero
 | Fichero | Pruebas | Qué cubre |
 |---|---|---|
+| tests/compartir.test.js | 17 | Primera cuenta, invitaciones, quién ve qué, semana, horas, pagos confirmados por quien cobra, claves y personas sin acceso |
+| tests/nube.test.js | 7 | Guardado por filas de Cloudflare: solo lo que cambia, vuelta atrás si falla, textos enormes, fotos aparte y la aplicación entera encima |
 | tests/disponibilidad.test.js | 7 | Pruebas 131–145: estados del día, mes siguiente, 3 h seguidas, reserva directa, doble reserva, 7 de 8 con fecha resuelta, primer hueco, día libre y festivos, privacidad |
 | tests/relacion.test.js | 6 | Semana pública con libre y ocupado sin revelar casas; Desplegables de horas sin saltar huecos ocupados; espacio de la relación igual para las dos personas y cerrado a terceros; aplazar y cancelar desde él; visitas habituales con pago semanal cobradas juntas el viernes una sola vez; pago semanal rechazado sin cargo y cobrado al cambiar la tarjeta |
 | tests/precios-unicos.test.js | 5 | Caso obligatorio 17 €/h × 3 h × 8; misma cifra en resultados, perfil y presupuesto; tarifa pública; plazo de respuesta (error 08) |

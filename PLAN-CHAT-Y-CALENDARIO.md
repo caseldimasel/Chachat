@@ -100,20 +100,20 @@ Resultado del 23-12-2026: **40 de 40** (15 casos y 5 imprevistos, en los dos anc
 
 Capturas: diez en `docs/capturas/chat-y-calendario/`; todas, con `node scripts/organizar.mjs carpeta`.
 
-## 6. Qué falta para dos móviles de verdad
+## 6. Dos móviles de verdad (24-12-2026)
 
-En la web de prueba (GitHub Pages y el artifact) **todo se guarda en el navegador de cada persona**. Dos cuentas se ven entre sí solo en el mismo navegador. El programa del servidor ya existe y es el mismo; falta ponerlo en marcha.
+Hecho y probado en local; **no está activado**. Pasos: CONFIGURACION.md → «Compartir entre teléfonos».
 
-| Qué | Dónde está hoy | Qué hay que hacer |
-|---|---|---|
-| Usuarios, casas, conversaciones, solicitudes, visitas, cambios, pagos, avisos | Un solo bloque en `localStorage` (`public/local.js`) | Desplegar `server/` (`Dockerfile`, `render.yaml`) con disco y copias. La interfaz no cambia: usa las mismas rutas `/api` |
-| Base de datos del servidor | Un archivo JSON | Vale para una prueba pequeña. Para crecer, PostgreSQL con una restricción que impida dos visitas en la misma franja |
-| Novedades del chat y la agenda | La pantalla pregunta cada pocos segundos | Sirve con servidor. Más adelante, conexión en vivo |
-| Fotos y notas de voz | Dentro de la base de datos | Almacén de archivos aparte |
-| Avisos con la app cerrada | No llegan | Correo, SMS o push (B-04, B-05) |
-| Se quedan en el teléfono a propósito | Sesión, borradores, búsqueda, favoritos, pasos sin conexión | Nada. Los favoritos podrían pasar a la cuenta |
+| Qué | Cómo queda |
+|---|---|
+| Entrar | Móvil o correo y una clave. Quien se conoce se une con un enlace de un solo uso |
+| Datos | Los mismos en los dos teléfonos: semana, tareas, horas, fotos y pagos. Cloudflare (SQLite) o un servidor con disco |
+| Fotos y audios | Aparte de la base de datos; se cargan al verlos |
+| Novedades | La pantalla pregunta cada pocos segundos si hay algo nuevo |
+| Avisos con la app cerrada | No llegan todavía (B-04, B-05) |
+| La web de prueba | Sigue igual: todo en el navegador de cada persona, con datos inventados que no se migran |
 
-Los datos de prueba de cada navegador no se migran: son inventados.
+Comprobado con `npm run compartir`: dos teléfonos aislados en 390 y 320 px, empezando la dueña y empezando quien limpia. También contra el motor de Cloudflare en local, incluido un reinicio. **Sin probar**: en teléfonos físicos y en Cloudflare real.
 
 ## 7. Qué es simulado
 

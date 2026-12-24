@@ -4,7 +4,7 @@ Lo que impide lanzar Chachat con usuarios y dinero reales. Ninguno se puede reso
 
 | # | Bloqueo | Qué hace falta | Mientras tanto |
 |---|---|---|---|
-| B-01 | **Datos compartidos entre personas** | La web de GitHub Pages guarda los datos en el navegador de cada persona. Hace falta desplegar el servidor (`render.yaml` o `Dockerfile`) con almacenamiento persistente, copias de seguridad y dominio. Para crecer, conviene una base de datos gestionada (el almacén JSON sirve para la demostración y pocos usuarios) | Demostración con cuentas de ejemplo en un mismo navegador |
+| B-01 | **Datos compartidos entre personas** | Una cuenta de Cloudflare del titular y su permiso. Todo lo demás está hecho y probado en local con el motor de Cloudflare (CONFIGURACION.md → «Compartir entre teléfonos») | La web de prueba sigue guardando los datos en cada navegador |
 | B-02 | **Pagos reales** | Cuenta de Stripe de Chachat (Connect para pagar a profesionales), una clave `sk_test_` propia para las pruebas de integración y el contrato con las tarifas de transferencias | Proveedor simulado, señalado en pantalla |
 | B-03 | **Verificación de identidad y cuenta bancaria** | Proveedor de pagos (KYC de Connect) | Marcadas como simuladas |
 | B-04 | **Correos y SMS** | Proveedor (por ejemplo SES o Twilio) y remitente verificado | Buzón de pruebas: el código aparece en pantalla |

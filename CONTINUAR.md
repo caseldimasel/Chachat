@@ -1,8 +1,12 @@
 # Continuar desde aquí
 
-> **Al empezar una sesión nueva**: lee este archivo, después ESTADO-CHACHAT.md, LANZAMIENTO.md y TAREAS-PENDIENTES.md. Ejecuta `npm test` (debe dar 86/86) antes de tocar nada.
+> **Al empezar una sesión nueva**: lee este archivo, después ESTADO-CHACHAT.md, LANZAMIENTO.md y TAREAS-PENDIENTES.md. Ejecuta `npm test` (209/209) y `npm run compartir` antes de tocar nada.
 
-## Última etapa (21/12/2026, buscador, servicios del hogar y chat)
+## Última etapa (24/12/2026): compartir entre teléfonos
+- Hecho y probado en local, sin activar: PLAN-CHAT-Y-CALENDARIO.md §6 y CONFIGURACION.md.
+- **Siguiente:** permiso del titular para activarlo, probarlo en dos móviles físicos y decidir D-29.
+
+## Etapa anterior (21/12/2026, buscador, servicios del hogar y chat)
 - **Portada:** una barra compacta que abre el buscador a pantalla completa (`public/screens/home.js`, `.hso` en `styles.css`).
 - **Servicios del hogar:** varias tareas por búsqueda; detalle en SERVICIOS-HOGAR.md.
 - **Chat:** rediseñado, con un generador local del primer mensaje (`public/shared/mensajes.js`) y una tarjeta de propuesta (`booking.js`).

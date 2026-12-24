@@ -44,6 +44,14 @@ Campos que añade la organización desde el chat (sin colecciones nuevas):
 - `visits.joinedTo`: visita en la que se ha unido. `visits.needsYes`: cerrada sin marcar el inicio; solo se cobra si el hogar lo confirma.
 - «Cómo os organizáis» es un acuerdo aceptado con `topic: 'organizacion'`.
 
+## Compartir entre teléfonos (esquema 5)
+- `links[]`: `clientId, profileId, homeId, rateCents, proHomeId?, endedAt?`. Pareja conectada: visitas directas, sin comisión.
+- `invites[]`: `userId, side, homeId?, proHomeId?, rateCents, hash, expiresAt, usedAt?`. Solo se guarda la huella del enlace.
+- `users[].clave`: huella con sal (scrypt), nunca la clave. `users[].owner`: quien puso en marcha el grupo.
+- `requests.direct`, `visits.direct`, `visits.billing = 'directo'`: se paga fuera; `visits.cash` lleva quién lo dijo y quién lo confirmó.
+- Fotos y audios: `blob:<id>` en el mensaje y el archivo aparte (`data/media/` o la tabla `media`).
+- En Cloudflare (`server/filas.js`): tablas `col`, `item` y `media`; cada petición escribe solo las filas que cambian.
+
 ## Reglas de disponibilidad (`server/availability.js`)
 
 Una fecha es válida si: la duración cumple el mínimo general y el del servicio; respeta la antelación mínima; cae dentro de una ventana semanal o de la excepción de ese día (las excepciones sustituyen al horario semanal); no choca con visitas activas ni bloqueos, contando el margen de desplazamiento; y la zona está cubierta (barrio propio o dentro del radio desde su punto público). Para cada fecha no válida se guarda el motivo y se busca la alternativa más cercana ese mismo día (máximo ±2 h).
