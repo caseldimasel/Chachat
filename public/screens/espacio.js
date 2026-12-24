@@ -5,6 +5,8 @@ import { fmtTime, fmtDayNum, fmtDateLong, fmtDateShort, durShort, durLabel, addD
 import { openWeek, weekTitle } from './semana.js';
 import { openFixed } from './fijas.js';
 import { chip } from './horas.js';
+import { howText } from './casa.js';
+import { payFoot, payDays } from './pagar.js';
 
 const enc = encodeURIComponent;
 const plural = (n, a = 'visita', b = 'visitas') => `${n} ${n === 1 ? a : b}`;
@@ -42,7 +44,7 @@ route('/relacion/:id/calendario', async ({ params, query }) => {
     ${list ? `<ul class="rc-l">${list}</ul>` : `<p class="small muted" style="margin-top:4px">${away(sel) ? (client ? `${esc(other)} no está.` : 'Estás de vacaciones.') : 'Sin visitas.'}</p>`}
     ${sel >= M.today && !away(sel) ? `<button type="button" class="btn secondary block" style="margin-top:12px" data-act="weekOpen" data-conv="${M.conversationId}" data-from="${sel}">${icon('plus', 'sm')} Añadir visita</button>` : ''}
     <button type="button" class="list-item wk-pick" style="margin-top:14px" data-act="fixedOpen" data-conv="${M.conversationId}">${icon('repeat')}<span class="grow">Días fijos</span>${icon('chev', 'sm')}</button></div>`;
-  return { title: client ? `Con ${M.firstName}` : `Casa de ${M.clientName}`, body, backTo: `/mensajes/${M.conversationId}` };
+  return { title: client ? `Con ${M.firstName}` : M.place, body, backTo: `/mensajes/${M.conversationId}` };
 });
 
 // ───────── Pagos ─────────
@@ -51,19 +53,22 @@ const PLAN = { visita: 'Después de cada visita', semana: 'Cada semana, el viern
 route('/relacion/:id/pagos', async ({ params }) => {
   if (!S.me) { navigate('/acceso'); return { body: '' }; }
   const [P, { relation: R }] = await Promise.all([api(`/relations/${enc(params.id)}/payments`), api(`/relations/${enc(params.id)}`)]);
-  const client = P.role === 'client', mon = mondayOf(P.today);
+  const D = P.direct ? await api(`/relations/${enc(params.id)}/due`) : null;
+  const client = P.role === 'client', mon = mondayOf(P.today), other = client ? P.firstName : P.clientName;
+  const stOf = (v) => (!v.direct ? PAY[v.state] || v.state : v.state === 'efectivo' ? `Pagada ${howText(v.how)}` : v.state === 'efectivo_por_confirmar' ? 'Pago por confirmar' : v.state === 'pendiente' ? 'Falta pagarla' : PAY[v.state] || v.state);
   const name = (g) => { if (g.plan === 'mes') return cap(monthName(Number(g.from.slice(5, 7)))); if (g.plan === 'quincena') return `${fmtDateShort(g.from)} – ${fmtDateShort(g.to)}`; const w = mondayOf(g.from); return w === mon ? 'Esta semana' : w === addDays(mon, 7) ? 'La próxima semana' : w === addDays(mon, -7) ? 'La semana pasada' : weekTitle(w); };
-  const state = (g) => (g.state === 'fallido' ? 'No se ha podido cobrar' : g.state === 'pagado' ? (g.cashCents === g.cents && g.cents ? 'En efectivo' : 'Pagado') : g.state === 'previsto' ? 'Previsto' : g.chargeOn ? `Se cobra el ${fmtDateShort(g.chargeOn)}` : 'Por confirmar');
+  const state = (g) => (g.state === 'fallido' ? 'No se ha podido cobrar' : g.state === 'pagado' ? (P.direct ? 'Pagado' : g.cashCents === g.cents && g.cents ? 'En efectivo' : 'Pagado') : g.state === 'previsto' ? 'Previsto' : P.direct ? (g.visits.some((v) => v.state === 'pendiente') ? 'Falta pagar' : g.visits.some((v) => v.state === 'efectivo_por_confirmar') ? 'Por confirmar' : 'Previsto') : g.chargeOn ? `Se cobra el ${fmtDateShort(g.chargeOn)}` : 'Por confirmar');
   const card = (g, open) => `<details class="pay-c" ${open ? 'open' : ''}><summary><span class="grow"><b>${esc(name(g))}</b><br><span class="small muted">${plural(g.count)} · ${durShort(g.minutes)}</span></span><span class="pay-r"><b class="num">${money(g.cents)}</b><br><span class="small ${g.state === 'fallido' ? 'bold' : 'muted'}">${esc(state(g))}</span></span></summary>
-      <ul class="rel-list">${g.visits.map((v) => `<li class="rel-v"><a class="hist-a row between" style="gap:8px" href="/visitas/${v.id}"><span class="small">${esc(cap(fmtDayNum(v.date)))} · ${durShort(v.dur)}<br><span class="muted">${PAY[v.state] || v.state}</span></span><span class="num">${money(v.cents)}</span></a></li>`).join('')}</ul>${client && g.feeCents ? `<p class="small muted" style="padding:8px 0">Servicio ${money(g.serviceCents)} · Gestión ${money(g.feeCents)}</p>` : ''}
+      <ul class="rel-list">${g.visits.map((v) => `<li class="rel-v"><a class="hist-a row between" style="gap:8px" href="/visitas/${v.id}"><span class="small">${esc(cap(fmtDayNum(v.date)))} · ${durShort(v.dur)}<br><span class="muted">${stOf(v)}</span></span><span class="num">${money(v.cents)}</span></a></li>`).join('')}</ul>${client && g.feeCents ? `<p class="small muted" style="padding:8px 0">Servicio ${money(g.serviceCents)} · Gestión ${money(g.feeCents)}</p>` : ''}
       ${client && g.failed ? '<a class="btn primary block" href="/cuenta/pagos">Pagar ahora</a>' : ''}</details>`;
   const later = P.periods.filter((g) => !g.current && g.from > P.today), now = P.periods.filter((g) => g.current), old = P.periods.filter((g) => !g.current && g.from <= P.today);
   const sec = (t, l, open) => (l.length ? `<h2 class="h3 gap">${t}</h2>${l.map((g) => card(g, open)).join('')}` : '');
   const body = `${relNav(P.id, 'pagos', R.conversationId)}<div class="pad section">
-    <p>${icon('euroCircle', 'sm')} ${PLAN[P.payPlan]}</p>
+    ${!D ? `<p>${icon('euroCircle', 'sm')} ${PLAN[P.payPlan]}</p>` : `${D.waiting.map((w) => `<div class="card pay-w" style="margin-bottom:12px"><p><b class="num">${money(w.cents)}</b> ${howText(w.how)}</p><p class="small muted">${esc(payDays(w.visits))}</p>${payFoot({ ...w, status: 'declarado' }, P.id, P.role, other)}</div>`).join('')}
+    ${D.totalCents ? `<div class="card" style="margin-bottom:12px"><p class="xs muted bold">${client ? 'FALTA PAGAR' : 'TE DEBE'}</p><p class="h2 num">${money(D.totalCents)}</p><p class="small muted">${plural(D.visits.length)}</p><button type="button" class="btn primary block" style="margin-top:10px" data-act="payOpen" data-rel="${esc(P.id)}">${client ? 'Pagar' : 'Me ha pagado'}</button></div>` : ''}`}
     ${P.periods.length ? `${now.map((g) => card(g, true)).join('')}${sec('Más adelante', later.reverse())}${sec('Anteriores', old)}` : '<div class="empty"><p class="big">Todavía no hay pagos</p></div>'}
-    <div class="gap"><a class="list-item" href="${client ? '/cuenta/pagos' : '/profesional/ingresos'}">${icon('euro')}<span class="grow">${client ? 'Recibos y método de pago' : 'Todos mis ingresos'}</span>${icon('chev', 'sm')}</a><a class="list-item" href="/resumen?como=${client ? 'hogar' : 'pro'}">${icon('file')}<span class="grow">Resumen del mes</span>${icon('chev', 'sm')}</a></div></div>`;
-  return { title: client ? `Con ${P.firstName}` : `Casa de ${P.clientName}`, body, backTo: R.conversationId ? `/mensajes/${R.conversationId}` : `/relacion/${enc(P.id)}` };
+    <div class="gap">${client && P.direct ? '' : `<a class="list-item" href="${client ? '/cuenta/pagos' : '/profesional/ingresos'}">${icon('euro')}<span class="grow">${client ? 'Recibos y método de pago' : 'Todos mis ingresos'}</span>${icon('chev', 'sm')}</a>`}<a class="list-item" href="/resumen?como=${client ? 'hogar' : 'pro'}">${icon('file')}<span class="grow">Resumen del mes</span>${icon('chev', 'sm')}</a></div></div>`;
+  return { title: client ? `Con ${P.firstName}` : P.place, body, backTo: R.conversationId ? `/mensajes/${R.conversationId}` : `/relacion/${enc(P.id)}` };
 });
 
 // ───────── Cómo os organizáis ─────────
@@ -96,7 +101,8 @@ route('/relacion/:id/contratacion', async ({ params }) => {
   const { relation: R } = await api(`/relations/${enc(params.id)}`);
   const client = R.role === 'client', other = client ? R.profile.firstName : R.clientName;
   const one = (t, txt, extra = '') => `<details class="pay-c"><summary><b class="grow">${t}</b></summary><div class="small" style="padding-bottom:12px"><p>${txt}</p>${extra}</div></details>`;
-  const guide = `<a class="btn secondary block" style="margin-top:10px" href="/relacion/${enc(R.id)}/alta">Ver los pasos del alta</a>`;
+  const only = R.places.other ? `<p style="margin-top:6px"><b>${R.places.home ? 'Para el local, la oficina o el piso turístico' : 'Aquí'} no vale el alta de empleada de hogar</b>: es solo para la casa donde se vive. Pregunta a una asesoría.</p>` : '';
+  const guide = only + (!R.places.home ? '' : `<a class="btn secondary block" style="margin-top:10px" href="/relacion/${enc(R.id)}/alta">Ver los pasos del alta</a>`);
   const hist = `<a class="btn secondary block" style="margin-top:10px" href="/relacion/${enc(R.id)}/horas">Ver las horas de cada mes</a>`;
   const body = `<div class="pad section"><p class="h3">¿Quién contrata a ${client ? esc(other) : 'quién'}?</p>
     <div class="section">${one(client ? 'Yo, directamente' : `${esc(other)}, directamente`, client ? `Normalmente tienes que dar de alta a ${esc(other)} antes de que empiece.` : `Normalmente es ${esc(other)} quien tiene que darte de alta antes de empezar.`, guide)}

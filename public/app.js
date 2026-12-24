@@ -6,6 +6,7 @@ import './screens/search.js';
 import './screens/home.js';
 import './screens/booking.js';
 import './screens/chat.js';
+import './screens/invitar.js';
 import './screens/semana.js';
 import './screens/semana-pro.js';
 import './screens/espacio.js';
@@ -23,14 +24,14 @@ import './screens/formalizar.js';
 async function boot() {
   try {
     const cfg = await api('/config');
-    S.config = cfg;
+    S.config = cfg; store.set('ch.caps', cfg.caps || null);
     // Los ajustes de negocio editables viven en el servidor: la app usa siempre los vigentes.
     for (const k of ['money', 'booking', 'cancellation', 'payments']) if (cfg.config?.[k]) Object.assign(CONFIG[k], cfg.config[k]);
     if (cfg.config?.tariff) CONFIG.tariff = cfg.config.tariff;
     S.demo = cfg.demo;
     S.offsetMs = cfg.demo?.offsetMs || 0;
   } catch {
-    S.config = null;
+    S.config = store.get('ch.caps') ? { caps: store.get('ch.caps') } : null; // sin conexión, la app sigue siendo la misma
   }
   if (store.get('ch.token')) { await loadMe(); flushSteps(); }
   if (window.history.state?.depth == null) history.replaceState({ depth: 0, scroll: 0 }, '', location.href);

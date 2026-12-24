@@ -162,9 +162,12 @@ export const act = (name, fn) => { actions[name] = fn; };
 
 let current = null;
 let painted = null;
+// En un servidor propio (dos o más personas que ya se conocen) no hay buscador ni tarjetas: esas pantallas llevan al inicio.
+const MARKET = /^\/(buscar|resultados|guardados|reservar|p|precios|zonas|limpieza|gestion|como-funciona|sobre-nosotros|cuenta\/pagos|ayuda\/nueva|profesional\/(tarifas|zonas|saldo|cobros|opiniones|calculadora|nivel))(\/|$)/;
 export async function render({ scroll = null, silent = false, keep = false } = {}) {
   const seq = ++renderSeq;
   const url = new URL(loc().pathname + loc().search, 'http://x');
+  if (S.config?.caps?.group && (url.pathname === '/' || MARKET.test(url.pathname)) && !(url.pathname.startsWith('/p/') && S.me)) return navigate(defaultHome(), { replace: true });
   const m = match(url.pathname) || match('/404');
   current = { ...m, query: Object.fromEntries(url.searchParams), path: url.pathname };
   const app = document.getElementById('app');
@@ -184,7 +187,7 @@ export async function render({ scroll = null, silent = false, keep = false } = {
       // Repintar la misma pantalla sin conexión no debe borrar lo que ya se ve (una conversación, un formulario):
       // se mantiene y se avisa. Solo una navegación nueva muestra el aviso de «Sin conexión».
       if (keep && e?.data?.offline && current.path === painted) { app.querySelector('main')?.removeAttribute('aria-busy'); toast('Sin conexión. Lo que ves puede no estar actualizado.'); return; }
-      if (e instanceof ApiError && e.status === 401) { store.sset('ch.after', loc().pathname + loc().search); return navigate(`/acceso?motivo=${encodeURIComponent('Entra para continuar')}`, { replace: true }); }
+      if (e instanceof ApiError && e.status === 401) { S.me = null; store.del('ch.token'); store.sset('ch.after', loc().pathname + loc().search); return navigate(`/acceso?motivo=${encodeURIComponent('Entra para continuar')}`, { replace: true }); }
       paint({ title: 'Algo no ha ido bien', body: errorBlock(e) }, m.r);
     }
   }
@@ -377,7 +380,7 @@ export function appbar({ title = '', backTo = null, light = false, actions: acts
   return `<header class="appbar ${light ? 'light' : ''}">${bk}<h1>${esc(title)}</h1>${acts}${modeLbl}</header>`;
 }
 act('back', (el) => goBack(el.dataset.fallback));
-export const defaultHome = () => (S.me?.activeMode === 'pro' ? '/profesional/hoy' : S.me?.activeMode === 'support' ? '/gestion' : '/buscar');
+export const defaultHome = () => (S.me?.activeMode === 'pro' ? '/profesional/hoy' : S.me?.activeMode === 'support' ? '/gestion' : S.config?.caps?.group ? (S.me ? '/mi-hogar' : '/acceso') : '/buscar');
 
 export function tabbar(which) {
   const mode = which || (S.me?.activeMode === 'pro' ? 'pro' : S.me?.activeMode === 'support' ? 'support' : 'client');
@@ -388,6 +391,7 @@ export function tabbar(which) {
     ? [['/profesional/hoy', 'sun', 'Hoy', pend], ['/profesional/agenda', 'agenda', 'Agenda'], ['/profesional/ingresos', 'euroCircle', 'Ingresos'], ['/mensajes', 'chat', 'Mensajes', msgs], ['/cuenta', 'user', 'Cuenta']]
     : mode === 'support'
       ? [['/gestion', 'shield', 'Gestión'], ['/gestion?q=', 'search', 'Buscar'], ['/avisos', 'bell', 'Avisos'], ['/mensajes', 'chat', 'Mensajes'], ['/cuenta', 'user', 'Cuenta']]
+      : S.config?.caps?.group ? (S.me ? [['/mi-hogar', 'home', 'Inicio'], ['/reservas', 'bookings', 'Visitas'], ['/mensajes', 'chat', 'Mensajes', msgs], ['/cuenta', 'user', 'Cuenta']] : [['/acceso', 'user', 'Entrar']])
       : [['/buscar', 'search', 'Buscar'], ['/reservas', 'bookings', 'Mis visitas'], ['/mi-hogar', 'home', 'Mi hogar'], ['/mensajes', 'chat', 'Mensajes', msgs], ['/cuenta', 'user', 'Cuenta']];
   const isCur = (href) => {
     const h = href.split('?')[0];

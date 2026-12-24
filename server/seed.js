@@ -39,6 +39,7 @@ export function emptyDb(nowMs = Date.now()) {
     reviews: [], incidents: [], notifications: [], continuity: [], blocks: [], reports: [], audit: [],
     processedEvents: [], idempotency: {}, blockedUsers: [], tickets: [],
     ledger: [], ledgerKeys: {}, tariffs: [], withdrawals: [], payoutAccounts: [], relationships: {}, proHomes: [], proNotes: [], promotions: [], simEvents: [], providerLedger: [], metrics: { searchesByDay: {} },
+    links: [], invites: [], resets: [], secrets: {}, guard: {},
   };
 }
 

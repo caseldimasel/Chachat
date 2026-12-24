@@ -809,7 +809,8 @@ export function profileSpec(d, query) {
 route('/p/:id', async ({ params, query }) => {
   const d = draft();
   const spec = profileSpec(d, query);
-  const [{ profile: p, reviews, next }, m] = await Promise.all([api(`/profiles/${params.id}`), api(`/profiles/${params.id}/match`, { method: 'POST', body: { spec, tasks: d.tasks, zoneId: d.zoneId, radiusKm: d.radiusKm, flexMin: d.flexMin } })]);
+  const [{ profile: p, reviews, next, pair }, m] = await Promise.all([api(`/profiles/${params.id}`), api(`/profiles/${params.id}/match`, { method: 'POST', body: { spec, tasks: d.tasks, zoneId: d.zoneId, radiusKm: d.radiusKm, flexMin: d.flexMin } })]);
+  if (pair) { navigate(`/relacion/${encodeURIComponent(pair.relationId)}`, { replace: true }); return { body: '' }; } // ya se organizan juntos
   const eff = m.spec && m.spec.type ? m.spec : spec; // variante concreta que encaja a este perfil
   const slots = expandSpec(eff);
   const n = slots.length;

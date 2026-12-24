@@ -1,0 +1,7 @@
+/*
+  x-content-type-options: nosniff
+  referrer-policy: no-referrer
+  x-frame-options: DENY
+  x-robots-tag: noindex
+  permissions-policy: camera=(self), microphone=(self), geolocation=(self), payment=()
+  content-security-policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'

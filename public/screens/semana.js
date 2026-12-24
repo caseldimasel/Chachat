@@ -52,6 +52,12 @@ export async function openWeek(o) {
     }
     st.note = say.join(' '); st.at = null;
   }
+  // Las visitas que ya tenía apuntadas de esa casa, para seguirlas aquí.
+  function usual() {
+    st.sels = W.usual.map(slotOf); st.at = null; st.from = mondayOf(st.sels[0].date);
+    const weeks4 = new Set(st.sels.map((s) => mondayOf(s.date))).size;
+    st.note = weeks4 > 1 ? `Las próximas ${weeks4} semanas.` : '';
+  }
   function splitNow() {
     const s = st.sels[0], half = Math.max(minDur, Math.ceil(s.dur / 2 / 30) * 30);
     st.total = s.dur; st.split = true; st.sels = [{ ...s, dur: half }]; st.at = null; st.note = `Quedan ${durLabel(st.total - half)}. Toca otro día.`;
@@ -83,9 +89,9 @@ export async function openWeek(o) {
   const moreHtml = () => {
     const tasks = TASKS.filter((t) => W.offers.includes(t.id));
     return `<div class="wk-more">
-      ${W.homes.length > 1 ? `<p class="lbl bold">Casa</p><div class="hr-list">${W.homes.map((h) => chip(h.name, h.id === st.home, `data-w="home" data-v="${h.id}" ${h.covered ? '' : 'disabled'}`)).join('')}</div>` : ''}
+      ${W.homes.length > 1 ? `<p class="lbl bold">Dónde</p><div class="hr-list">${W.homes.map((h) => chip(h.name, h.id === st.home, `data-w="home" data-v="${h.id}" ${h.covered ? '' : 'disabled'}`)).join('')}</div>` : ''}
       <p class="lbl bold">Tareas</p><div class="hr-list">${tasks.map((t) => chip(t.short, st.tasks.includes(t.id), `data-w="task" data-v="${t.id}"`)).join('')}</div>
-      <p class="lbl bold">Pago</p><div class="hr-list">${Object.entries(W.payPlans).map(([k, l]) => chip(l, k === st.pay, `data-w="pay" data-v="${k}"`)).join('')}</div>
+      ${W.direct ? '' : `<p class="lbl bold">Pago</p><div class="hr-list">${Object.entries(W.payPlans).map(([k, l]) => chip(l, k === st.pay, `data-w="pay" data-v="${k}"`)).join('')}</div>`}
       ${client ? '' : priceFields(st, W)}</div>`;
   };
   const totalHtml = () => {
@@ -96,7 +102,7 @@ export async function openWeek(o) {
       return `<p class="small">Ahora: <s>${esc(dayTime(o.visit))}</s>${o.join ? ` y <s>${esc(dayTime(o.join))}</s>` : ''}</p><p class="bold">${st.sels.map((s) => esc(dayTime(s))).join('<br>')}</p>${same || !q ? '' : `<p class="small muted">${q.after === q.before ? 'El precio se mantiene.' : `Antes ${money(q.before)} · Ahora <b>${money(q.after)}</b>`}</p>`}`;
     }
     const q = st.quote;
-    return `<div class="wk-sum"><span>${n === 1 ? '1 visita' : `${n} visitas`} · ${durLabel(sum())}</span><b class="num">${q ? money(q.total) : '…'}</b></div>${q ? `<p class="xs muted">${client ? `${money(q.service)} + ${money(q.fee)} de gestión` : 'Lo que recibirás'}</p>` : ''}`;
+    return `<div class="wk-sum"><span>${n === 1 ? '1 visita' : `${n} visitas`} · ${durLabel(sum())}</span><b class="num">${q ? money(q.total) : '…'}</b></div>${q ? `<p class="xs muted">${W.direct ? `${money(W.rateCents)} la hora` : client ? `${money(q.service)} + ${money(q.fee)} de gestión` : 'Lo que recibirás'}</p>` : ''}`;
   };
   const label = () => {
     if (mode === 'move') return 'Proponer cambio';
@@ -112,13 +118,13 @@ export async function openWeek(o) {
     const days = w ? w.days.map(dayRow).join('') : '';
     return `<div class="wk-head"><h2>${esc(title)}</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar">${icon('close')}</button></div>
     <div class="avcal-h"><button type="button" class="icon-btn" data-w="week" data-v="-7" ${st.from > first ? '' : 'disabled'} aria-label="Semana anterior">${icon('back')}</button><b aria-live="polite">${esc(weekTitle(st.from))}</b><button type="button" class="icon-btn" data-w="week" data-v="7" ${st.from < addDays(first, 84) ? '' : 'disabled'} aria-label="Semana siguiente" style="transform:scaleX(-1)">${icon('back')}</button></div>
-    ${!w ? '<p class="small muted">Cargando…</p>' : `${targetHtml(w)}${canRepeat ? `<button type="button" class="btn soft block" data-w="repeat">${icon('swap', 'sm')} Repetir la semana pasada</button>` : ''}${st.note ? `<p class="small wk-note" role="status">${esc(st.note)}</p>` : ''}
+    ${!w ? '<p class="small muted">Cargando…</p>' : `${targetHtml(w)}${mode === 'propose' && W.usual && !st.sels.length ? `<button type="button" class="btn soft block" data-w="usual">${icon('calendar', 'sm')} Poner las visitas de siempre</button>` : canRepeat ? `<button type="button" class="btn soft block" data-w="repeat">${icon('swap', 'sm')} Repetir la semana pasada</button>` : ''}${st.note ? `<p class="small wk-note" role="status">${esc(st.note)}</p>` : ''}
     <ul class="wk-days">${days || '<li class="small muted" style="padding:12px 0">Esta semana ya ha pasado.</li>'}</ul>`}
     ${mode === 'move' && !o.join && !st.split && o.visit.dur >= 2 * minDur ? `<button type="button" class="link-btn" data-w="split">Dividir en dos visitas</button>` : ''}
-    ${mode === 'propose' ? `<button type="button" class="wk-opt" data-w="more" aria-expanded="${st.more}"><span>${esc(cap(tasksPhrase(st.tasks)))}${W.homes.length > 1 ? ` · ${esc(W.homes.find((h) => h.id === st.home)?.name || '')}` : ''}<br><span class="xs muted">Pago: ${esc(W.payPlans[st.pay].toLowerCase())}</span></span><b class="small">${st.more ? 'Listo' : 'Cambiar'}</b></button>${st.more ? moreHtml() : ''}<button type="button" class="link-btn" data-w="fixed">Siempre los mismos días</button>${w && !w.skip && !st.sels.length && !w.weekVisits && !w.days.some((d) => d.waiting.length) && W.known ? '<br><button type="button" class="link-btn" data-w="skip">Esta semana no</button>' : ''}` : ''}
+    ${mode === 'propose' ? `<button type="button" class="wk-opt" data-w="more" aria-expanded="${st.more}"><span>${esc(cap(tasksPhrase(st.tasks)))}${W.homes.length > 1 ? ` · ${esc(W.homes.find((h) => h.id === st.home)?.name || '')}` : ''}${W.direct ? '' : `<br><span class="xs muted">Pago: ${esc(W.payPlans[st.pay].toLowerCase())}</span>`}</span><b class="small">${st.more ? 'Listo' : 'Cambiar'}</b></button>${st.more ? moreHtml() : ''}<button type="button" class="link-btn" data-w="fixed">Siempre los mismos días</button>${w && !w.skip && !st.sels.length && !w.weekVisits && !w.days.some((d) => d.waiting.length) && W.known ? '<br><button type="button" class="link-btn" data-w="skip">Esta semana no</button>' : ''}` : ''}
     <div class="wk-foot">${st.err ? `<div class="note bad" role="alert">${icon('alert')}<div>${esc(st.err)}</div></div>` : ''}<div aria-live="polite">${totalHtml()}</div>
       <button type="button" class="btn primary block" data-w="send" ${st.sels.length && !st.busy && !st.err && st.quote && (!st.split || st.sels.length === 2) ? '' : 'disabled'}>${label()}</button>
-      <p class="xs muted center">${mode === 'move' ? `Sigue como estaba hasta que ${esc(other)} acepte.` : client ? `${esc(other)} tiene que aceptar. Hasta entonces no se cobra nada.` : `${esc(other)} tiene que aceptar.`}</p></div>`;
+      <p class="xs muted center">${mode === 'move' ? `Sigue como estaba hasta que ${esc(other)} acepte.` : client && !W.direct ? `${esc(other)} tiene que aceptar. Hasta entonces no se cobra nada.` : `${esc(other)} tiene que aceptar.`}</p></div>`;
   };
   const p = panel(html(), { label: 'Elegir días y horas' });
   const pn = p.el.querySelector('.panel');
@@ -221,6 +227,7 @@ export async function openWeek(o) {
     if (k === 'step') { const s = st.sels[st.at]; st.sels[st.at] = { ...s, ...move(dayOf(s.date).free, s, minDur, v) }; return changed(`[data-w=step][data-v="${v}"]`); }
     if (k === 'del') { st.sels.splice(st.at, 1); st.at = null; return changed(); }
     if (k === 'repeat') { repeat(); return changed(); }
+    if (k === 'usual') { usual(); return changed(); }
     if (k === 'split') { splitNow(); return changed(); }
     if (k === 'skip') { try { await api(`/conversations/${o.conv}/skip`, { method: 'POST', body: { from: st.from } }); p.close(); toast(`Avisado. Esa semana no hay visita.`); rerender(); } catch (err) { toast(err.message); } return; }
     if (k === 'fixed') { p.close(); return openFixed({ conv: o.conv, homeId: client ? st.home : null }); }
@@ -231,6 +238,7 @@ export async function openWeek(o) {
     if (k === 'send') return mode === 'move' ? scope() : send();
   });
   if (o.repeat) repeat();
+  if (o.usual && W.usual) usual();
   if (o.pick) { const d = dayOf(o.pick.date), f = d && (d.free.find((x) => x.start <= o.pick.start && o.pick.start < x.end) || bestRange(d.free, W.usualDur)); if (f) { const s0 = o.pick.start ?? f.start; st.sels = [{ date: d.date, ...(s0 >= f.start && s0 + minDur <= f.end ? { start: s0, dur: Math.max(minDur, Math.min(W.usualDur, f.end - s0)) } : startIn(f, W.usualDur, minDur)) }]; st.at = 0; } }
   if (st.sels.length) { const need = [...new Set(st.sels.map((s) => mondayOf(s.date)))]; await Promise.all(need.map((m) => load(m).catch(() => null))); changed(); }
   else paint();
@@ -249,6 +257,7 @@ export async function openMove({ requestId, visitId, split = false, join = null,
   return openWeek({ conv: r.conversationId, mode: 'move', visit: { ...v, requestId }, split, replaces, done });
 }
 act('weekMove', (el) => openMove({ requestId: el.dataset.req, visitId: el.dataset.v, split: !!el.dataset.split }));
+act('weekUsual', (el) => openWeek({ conv: el.dataset.conv, usual: true }));
 act('weekOpen', (el) => openWeek({ conv: el.dataset.conv, from: el.dataset.from || undefined, repeat: !!el.dataset.repeat }));
 
 // Enlaces de fuera del chat (avisos, agenda, relación): abren la conversación con el panel ya puesto.

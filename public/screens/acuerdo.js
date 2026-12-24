@@ -16,7 +16,7 @@ export function seriesCard(s, role, rel, { link = true } = {}) {
   const detail = role === 'client' ? `/reservas/${s.requestId}` : `/profesional/solicitudes/${s.requestId}`;
   return `<div class="card flat" style="margin-top:8px">${s.homeName ? `<p class="xs muted bold">${icon('home', 'sm')} ${esc(s.homeName)}</p>` : ''}${seriesLines(s).map((l) => `<p class="bold">${esc(l)}</p>`).join('')}
     ${s.interval === 2 ? '<p class="small">Cada dos semanas</p>' : ''}
-    <p class="small"><span class="num">${money(s.visitCents)}</span> cada visita · se paga ${esc(s.payPlanText.toLowerCase())}</p>
+    <p class="small"><span class="num">${money(s.visitCents)}</span> cada visita${s.direct ? '' : ` · se paga ${esc(s.payPlanText.toLowerCase())}`}</p>
     ${s.otherPrices ? `<p class="small muted">Alguna fecha tiene otro importe.</p>` : ''}
     <p class="small muted">${s.left === 1 ? 'Queda 1 visita' : `Quedan ${s.left} visitas`}, hasta el ${esc(fmtDateLong(s.lastDate).toLowerCase())}${s.paused ? ` · ${s.paused} en pausa` : ''}</p>
     ${s.otherDates ? `<p class="small muted">${s.otherDates === 1 ? 'Una fecha tiene' : `${s.otherDates} fechas tienen`} otro horario.</p>` : ''}
@@ -29,7 +29,7 @@ act('relRenew', async (el) => {
   const p = panel(`<h2>Seguir cuatro semanas más</h2>${seriesLines(P).map((l) => `<p class="bold">${esc(l)}</p>`).join('')}
     <p class="small">${P.dates.length} visitas, del ${esc(fmtDateLong(P.dates[0].date).toLowerCase())} al ${esc(fmtDateLong(P.dates.at(-1).date).toLowerCase())}.</p>
     ${P.busy.length ? `<div class="note section">${icon('info')}<div><b>${P.busy.length === 1 ? 'Una fecha no puede' : `${P.busy.length} fechas no puede`}</b>${P.busy.map((x) => `<p class="small">${esc(cap(fmtDateLong(x.date)))}. ${esc(x.reason)}</p>`).join('')}<p class="small">No se incluye${P.busy.length === 1 ? '' : 'n'}.</p></div></div>` : ''}
-    <p class="section"><span class="num bold">${money(P.visitCents)}</span> cada visita · pago: ${esc(P.payPlanText.toLowerCase())}</p>${P.visitCents !== P.beforeCents ? `<p class="small"><b>El precio cambia:</b> hasta ahora eran ${money(P.beforeCents)}.</p>` : '<p class="small muted">El mismo precio que ahora.</p>'}
+    <p class="section"><span class="num bold">${money(P.visitCents)}</span> cada visita${P.direct ? '' : ` · pago: ${esc(P.payPlanText.toLowerCase())}`}</p>${P.visitCents !== P.beforeCents ? `<p class="small"><b>El precio cambia:</b> hasta ahora eran ${money(P.beforeCents)}.</p>` : '<p class="small muted">El mismo precio que ahora.</p>'}
     <p class="small muted">Tiene que aceptarlo.</p><div data-err></div>
     <div class="stack" style="margin-top:12px"><button type="button" class="btn primary block" data-x="ok">Enviar</button><button type="button" class="btn ghost block" data-close>Ahora no</button></div>`, { label: 'Seguir con las visitas' });
   p.el.querySelector('[data-x="ok"]').onclick = async (e) => {
@@ -105,7 +105,7 @@ route('/relacion/:id/horas', async ({ params, query }) => {
       <span class="small">Acordado: ${fmtTime(r.start)}–${fmtTime(r.start + r.agreedMin)}${r.extraMin ? ` y ${r.extraMin} min más aceptados` : ''}</span>
       ${r.startedAt ? `<br><span class="small">Empezó a las ${at(r.startedAt)}${r.finishedAt ? ` y terminó a las ${at(r.finishedAt)}` : ''}</span>` : ''}
       <br><span class="xs muted">${KIND[r.kind]}${R.homes.length > 1 && R.role === 'client' ? ` · ${esc(r.home)}` : ''}${r.closedBy === 'client' ? ` · confirmada por ${R.role === 'client' ? 'ti' : esc(R.clientName)}` : ''}</span></a></li>`).join('');
-  const body = `<div class="pad section"><h1>Horas de ${esc(monthLabel(R.month))}</h1><p class="small muted">${esc(R.role === 'client' ? `Con ${other}` : `Casa de ${other}`)}. ${esc(other)} ve las mismas horas.</p>
+  const body = `<div class="pad section"><h1>Horas de ${esc(monthLabel(R.month))}</h1><p class="small muted">${esc(R.role === 'client' ? `Con ${other}` : R.place || `Casa de ${other}`)}. ${esc(other)} ve las mismas horas.</p>
     <div class="row between res-nav"><a class="btn ghost sm" href="${q(shift(R.month, -1))}" aria-label="Mes anterior">${icon('back', 'sm')} ${mName(shift(R.month, -1))}</a><a class="btn ghost sm" href="${q(shift(R.month, 1))}" aria-label="Mes siguiente">${mName(shift(R.month, 1))} ${icon('chev', 'sm')}</a></div>
     <div class="card section"><div class="res-grid"><div><p class="xs muted bold">HECHO</p><p class="h3 num">${R.total.minutes ? durLabel(R.total.minutes) : '0 h'}</p></div><div><p class="xs muted bold">ACORDADO EN EL MES</p><p class="h3 num">${R.total.agreedMinutes ? durLabel(R.total.agreedMinutes) : '0 h'}</p></div></div>
       <p class="small muted" style="margin-top:8px">${R.total.cancelled || R.total.paused ? `${[R.total.cancelled ? `${R.total.cancelled} ${R.total.cancelled === 1 ? 'cancelada' : 'canceladas'}` : '', R.total.paused ? `${R.total.paused} en pausa` : ''].filter(Boolean).join(' y ')}, sin contar en las horas.` : 'Lo acordado incluye las visitas que aún quedan este mes.'}</p></div>

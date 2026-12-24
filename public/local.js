@@ -16,7 +16,8 @@ const store = {
   },
   save() { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch { /* sin almacenamiento: queda en memoria */ } },
 };
-const handle = createHandler(store);
+// Todo vive en este navegador: un enlace de invitación solo se puede abrir aquí mismo.
+const handle = createHandler(store, { shared: false });
 // Serializa las peticiones, como hace Node con un único hilo.
 let queue = Promise.resolve();
 export function localFetch(method, url, headers, body) {

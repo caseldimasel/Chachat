@@ -1,5 +1,6 @@
 // Acceso, mensajes, reserva, visitas, pagos, ayuda, cuenta y avisos.
-import { homeFields, homeBody, fullAddress, mapsHref, addressCard, cashBlock } from './casa.js';
+import { homeFields, homeBody, fullAddress, mapsHref, addressCard, cashBlock, howText } from './casa.js';
+import { accessView, afterLogin, caps } from './invitar.js';
 import { route, act, actions, api, navigate, rerender, render, S, store, esc, icon, logo, avatar, portrait, stars, money, toast, panel, announce, nowMs, goBack, setToken, loadMe, busy, ApiError, errorBlock, statusText, fileUrl, defaultHome, uidLocal, confirmDlg, askText, loc, shrinkImage, visitStep } from '../core.js';
 import { CONFIG } from '../shared/config.js';
 import { zoneById, ZONES, TASKS, taskById, tasksPhrase, tasksText, PRIORITIES } from '../shared/catalog.js';
@@ -17,6 +18,8 @@ import { PAY_WHEN } from './fijas.js';
 // Un solo camino para registrarse y entrar: correo o teléfono + código de un solo uso.
 // Lo que la persona estaba haciendo se guarda (ch.after) y se vuelve allí al terminar.
 route('/acceso', ({ query }) => {
+  if (S.me && !query.paso) { navigate(store.sget('ch.after') || defaultHome(), { replace: true }); return { body: '' }; }
+  if (caps().clave) return accessView(query);
   const step = query.paso === 'codigo' ? 'code' : query.paso === 'nombre' ? 'name' : 'contact';
   const contact = store.sget('ch.contact') || '';
   if (query.next) store.sset('ch.after', query.next);
@@ -62,12 +65,6 @@ act('authStart', async (f, data) => {
     navigate(`/acceso?${q}`, { replace: true });
   } catch (e) { fieldErr('contact', e.message); }
 });
-const afterLogin = () => {
-  const intent = store.sget('ch.intent');
-  const after = store.sget('ch.after') || (intent === 'pro' ? '/profesional' : defaultHome());
-  store.sdel('ch.after'); store.sdel('ch.intent'); store.sdel('ch.testCode');
-  navigate(after, { replace: true });
-};
 act('authVerify', async (f, data) => {
   try {
     const r = await busy(f.querySelector('button'), () => api('/auth/verify', { method: 'POST', body: { contact: store.sget('ch.contact'), code: data.code, marketing: store.sget('ch.marketing') } }));
@@ -416,10 +413,10 @@ route('/reservas', async ({ query }) => {
     const href = b.status === 'aceptada' ? `/reservas/${b.id}` : `/solicitudes/${b.id}`;
     return `<article class="card" style="margin-top:12px"><a href="${href}" class="row" style="color:inherit;text-decoration:none">${avatar(b.profile, 48)}<div class="grow"><p class="bold">${esc(b.profile.displayName)}</p><p class="small">${b.next ? 'Próxima: ' : ''}${esc(fmtSlot(v))}</p><p class="small muted">${esc(homes.find((h) => h.id === b.homeId)?.alias || b.zone || '')} · <span class="num">${money(b.version.totalCents)}</span></p></div>${icon('chev')}</a>
       ${seriesLine(b)}<div class="row wrap" style="margin-top:8px">${word(b)}</div>
-      ${b.tab === 'historial' ? `<div class="row wrap" style="margin-top:8px">` : ''}${b.tab === 'historial' ? `<button class="btn soft sm" data-act="repeatBooking" data-id="${b.profile.id}" data-dur="${v.dur}" data-tasks="${b.tasks.join(',')}">Repetir</button>` : ''}${b.receipts.length ? `<a class="btn soft sm" href="/cuenta/pagos/${b.receipts[b.receipts.length - 1]}">Recibo</a>` : ''}${b.tab === 'historial' ? '</div>' : ''}</article>`;
+      ${b.tab === 'historial' ? `<div class="row wrap" style="margin-top:8px">` : ''}${b.tab === 'historial' && !b.direct ? `<button class="btn soft sm" data-act="repeatBooking" data-id="${b.profile.id}" data-dur="${v.dur}" data-tasks="${b.tasks.join(',')}">Repetir</button>` : ''}${b.receipts.length ? `<a class="btn soft sm" href="/cuenta/pagos/${b.receipts[b.receipts.length - 1]}">Recibo</a>` : ''}${b.tab === 'historial' ? '</div>' : ''}</article>`;
   }).join('');
   const body = `<div class="pad" style="padding-top:12px"><div class="seg" role="tablist" aria-label="Reservas">${[['proximas', 'Próximas'], ['pendientes', 'Pendientes'], ['historial', 'Historial']].map(([k, l]) => `<a role="tab" href="/reservas?tab=${k}${keep}" aria-selected="${tab === k}" ${tab === k ? 'aria-current="page"' : ''}>${l}${((n) => (n ? ` (${n})` : ''))(bookings.filter((b) => b.tab === k).length)}</a>`).join('')}</div>
-    ${homes.length ? `<nav class="plan-tabs" style="margin-top:12px" aria-label="Vivienda">${[{ id: null, alias: 'Todas' }, ...homes].map((h) => `<a class="plan-tab ${h.id === (casa?.id || null) ? 'on' : ''}" ${h.id === (casa?.id || null) ? 'aria-current="page"' : ''} href="/reservas?tab=${tab}${h.id ? `&casa=${h.id}` : ''}">${esc(h.alias)}</a>`).join('')}</nav>` : ''}${tab === 'historial' ? '' : uncoveredCards(casa ? uncovered.filter((v) => v.homeId === casa.id) : uncovered)}${hero}${cards || (hero ? ' ' : '') || `<div class="empty"><p class="big">${tab === 'proximas' ? 'No tienes visitas próximas' : tab === 'pendientes' ? 'Nada pendiente' : 'Sin historial todavía'}</p><a class="btn secondary" href="/buscar" style="margin-top:12px">Buscar profesionales</a></div>`}
+    ${homes.length ? `<nav class="plan-tabs" style="margin-top:12px" aria-label="Vivienda">${[{ id: null, alias: 'Todas' }, ...homes].map((h) => `<a class="plan-tab ${h.id === (casa?.id || null) ? 'on' : ''}" ${h.id === (casa?.id || null) ? 'aria-current="page"' : ''} href="/reservas?tab=${tab}${h.id ? `&casa=${h.id}` : ''}">${esc(h.alias)}</a>`).join('')}</nav>` : ''}${tab === 'historial' ? '' : uncoveredCards(casa ? uncovered.filter((v) => v.homeId === casa.id) : uncovered)}${hero}${cards || (hero ? ' ' : '') || `<div class="empty"><p class="big">${tab === 'proximas' ? 'No tienes visitas próximas' : tab === 'pendientes' ? 'Nada pendiente' : 'Sin historial todavía'}</p>${caps().group ? '' : '<a class="btn secondary" href="/buscar" style="margin-top:12px">Buscar profesionales</a>'}</div>`}
     ${conts.length ? `<div class="section"><h2 class="h3">Relaciones estables</h2>${conts.map((c) => `<a class="card link row" style="margin-top:8px" href="/continuidad/${c.id}">${avatar(c.profile, 40)}<span class="grow"><b>${esc(c.profile.displayName)}</b><br><span class="small muted">v${c.current} · ${c.status === 'pendiente_formalizacion' ? 'Pendiente de formalización' : 'En revisión'}</span></span>${icon('chev')}</a>`).join('')}</div>` : ''}</div>`;
   return { title: 'Mis visitas', header: `<header class="appbar"><h1 style="margin-left:12px">Mis visitas</h1><a class="icon-btn" href="/avisos" aria-label="Avisos">${icon('bell')}${S.me.unreadNotifs ? `<span class="dot">${S.me.unreadNotifs}</span>` : ''}</a></header>`, body };
 });
@@ -448,16 +445,16 @@ export async function bookingDetail(id, roleHint) {
   const payBlock = !isPro && payIssue ? `<div class="note ${payIssue.status === 'fallido' ? 'bad' : 'warn'} section" role="alert">${icon('alert')}<div>${payIssue.checking ? `<b>Estamos comprobando el pago.</b> No lo repitas: te avisaremos con el resultado. <button class="link-btn" data-act="reload">Consultar ahora</button>` : payIssue.status === 'fallido' ? `<b>El pago ha fallado. No se ha cobrado nada.</b> Cambia de método para reservar el importe.` : `<b>Necesitamos que revises el pago.</b> Falta una comprobación adicional.`}
     ${!payIssue.checking ? `<div class="row wrap" style="margin-top:8px">${payIssue.status === 'requiere_accion' && payIssue.methodMasked ? `<button class="btn primary sm" data-act="completeCheck" data-id="${payIssue.id}">Pagar ${money(payIssue.amountCents)}</button>` : ''}<button class="btn secondary sm" data-act="changePm" data-id="${payIssue.id}">Cambiar método</button></div>` : ''}</div></div>` : '';
   const series = q.kind === 'series';
-  const visitList = q.visits.map((v) => `<li class="row between" style="padding:8px 0;border-bottom:1px solid var(--linea)"><a href="/visitas/${v.id}" class="grow" style="color:inherit;text-decoration:none"><span class="small ${['cancelada', 'pausada'].includes(v.status) ? 'muted' : ''}" style="${v.status === 'cancelada' ? 'text-decoration:line-through' : ''}">${esc(fmtSlot(v))}</span><br><span class="xs">${esc(statusText.visit[v.status])}${v.status === 'confirmada' && ['autorizado', 'pendiente'].includes(v.payment?.status) ? '' : v.cash ? ` · ${v.cash.status === 'confirmado' ? 'en efectivo' : 'efectivo por confirmar'}` : v.payment ? ` · ${esc(statusText.payment[v.payment.status])}` : ''}${v.pendingChange ? ' · cambio pendiente' : ''}</span></a><span class="small bold num">${money(amount(v))}</span>${!isPro && v.status === 'confirmada' ? `<input type="checkbox" class="sel-visit" value="${v.id}" aria-label="Seleccionar ${esc(fmtDayNum(v.date))}" style="width:24px;height:24px;margin-left:8px;accent-color:var(--frambuesa)"/>` : ''}</li>`).join('');
+  const visitList = q.visits.map((v) => `<li class="row between" style="padding:8px 0;border-bottom:1px solid var(--linea)"><a href="/visitas/${v.id}" class="grow" style="color:inherit;text-decoration:none"><span class="small ${['cancelada', 'pausada'].includes(v.status) ? 'muted' : ''}" style="${v.status === 'cancelada' ? 'text-decoration:line-through' : ''}">${esc(fmtSlot(v))}</span><br><span class="xs">${esc(statusText.visit[v.status])}${v.status === 'confirmada' && ['autorizado', 'pendiente'].includes(v.payment?.status) ? '' : v.cash ? ` · ${v.cash.status === 'confirmado' ? `${q.direct ? 'pagada ' : ''}${howText(v.cash.how)}` : `${q.direct ? 'pago' : 'efectivo'} por confirmar`}` : v.payment ? ` · ${esc(statusText.payment[v.payment.status])}` : ''}${v.pendingChange ? ' · cambio pendiente' : ''}</span></a><span class="small bold num">${money(amount(v))}</span>${!isPro && v.status === 'confirmada' ? `<input type="checkbox" class="sel-visit" value="${v.id}" aria-label="Seleccionar ${esc(fmtDayNum(v.date))}" style="width:24px;height:24px;margin-left:8px;accent-color:var(--frambuesa)"/>` : ''}</li>`).join('');
   const confirmedCount = q.visits.filter((v) => !['cancelada', 'pausada'].includes(v.status)).length;
   const pausedAhead = q.visits.filter((v) => v.status === 'pausada' && localToMs(v.date, v.start) > nowMs());
-  const pausedBlock = series && pausedAhead.length && q.status === 'aceptada' ? `<div class="card section" style="border:2px solid var(--ambar)"><p class="bold">${icon('pause')} ${pausedAhead.length === 1 ? 'Hay 1 visita en pausa' : `Hay ${pausedAhead.length} visitas en pausa`}</p><p class="small">${pausedAhead.length === 1 ? esc(fmtDayNum(pausedAhead[0].date)) : `Del ${esc(fmtDayNum(pausedAhead[0].date).toLowerCase())} al ${esc(fmtDayNum(pausedAhead.at(-1).date).toLowerCase())}`}. No se cobra nada por ellas${isPro ? ' y ese tiempo está libre en tu agenda' : ''}.</p>${upcoming.length ? '<p class="xs muted">Las demás fechas siguen como estaban.</p>' : ''}<button class="btn primary block" style="margin-top:8px" data-act="resumeSeries" data-req="${q.id}">Reanudar visitas</button></div>` : '';
+  const pausedBlock = series && pausedAhead.length && q.status === 'aceptada' ? `<div class="card section" style="border:2px solid var(--ambar)"><p class="bold">${icon('pause')} ${pausedAhead.length === 1 ? 'Hay 1 visita en pausa' : `Hay ${pausedAhead.length} visitas en pausa`}</p><p class="small">${pausedAhead.length === 1 ? esc(fmtDayNum(pausedAhead[0].date)) : `Del ${esc(fmtDayNum(pausedAhead[0].date).toLowerCase())} al ${esc(fmtDayNum(pausedAhead.at(-1).date).toLowerCase())}`}. ${q.direct ? 'No se pagan' : 'No se cobra nada por ellas'}${isPro ? ' y ese tiempo está libre en tu agenda' : ''}.</p>${upcoming.length ? '<p class="xs muted">Las demás fechas siguen como estaban.</p>' : ''}<button class="btn primary block" style="margin-top:8px" data-act="resumeSeries" data-req="${q.id}">Reanudar visitas</button></div>` : '';
   const totalActive = q.visits.filter((v) => !['cancelada', 'pausada'].includes(v.status)).reduce((a, v) => a + amount(v), 0);
   const body = `<div class="pad section">
-    <a class="list-item" href="/relacion/${encodeURIComponent(q.relationId)}" style="margin-bottom:8px">${icon(isPro ? 'home' : 'user')}<span class="grow"><b>${esc(isPro ? `Casa de ${who.split(' ')[0]}` : `Con ${q.profile.firstName}`)}</b></span>${icon('chev', 'sm')}</a>
+    <a class="list-item" href="/relacion/${encodeURIComponent(q.relationId)}" style="margin-bottom:8px">${icon(isPro ? 'home' : 'user')}<span class="grow"><b>${esc(isPro ? q.place : `Con ${q.profile.firstName}`)}</b></span>${icon('chev', 'sm')}</a>
     <div class="card"><div class="row">${isPro ? avatar({ displayName: who, hue: 200 }, 52) : avatar(q.profile, 52)}<div class="grow"><p class="h3">${esc(who)}</p></div><a class="btn soft sm" href="/mensajes/${q.conversationId}">Escribir</a></div>
       <hr><p class="bold">${next ? esc(fmtSlot(next)) : q.visits.length ? 'Sin visitas próximas' : esc(fmtSlot(q.version.slots[0]))}</p>${series ? `<p class="small muted">${q.version.slots.length} visitas${confirmedCount !== q.version.slots.length ? ` · ${confirmedCount} en pie` : ''}</p>` : ''}
-      <hr><p class="small">${esc(q.tasks.map((t) => taskById(t)?.name).join(', '))} · ${esc(q.zone || '')}</p><p class="num"><b style="font-size:18px">${money(totalActive)}</b> <span class="small muted">${isPro ? 'que recibirás' : `en total${q.payPlan !== 'visita' ? ` · ${esc(q.payPlanText.toLowerCase())}` : ''}`}</span></p></div>
+      <hr><p class="small">${esc(q.tasks.map((t) => taskById(t)?.name).join(', '))} · ${esc(q.zone || '')}</p><p class="num"><b style="font-size:18px">${money(totalActive)}</b> <span class="small muted">${isPro ? 'que recibirás' : `en total${q.payPlan !== 'visita' && !q.direct ? ` · ${esc(q.payPlanText.toLowerCase())}` : ''}`}</span></p></div>
     ${payBlock}${changeCards}
     ${q.priorities?.length ? `<div class="section"><h2 class="h3">Prioridades</h2><ol class="small" style="padding-left:20px;margin:6px 0 0">${q.priorities.map((p) => `<li>${esc(p)}</li>`).join('')}</ol></div>` : ''}
     ${r.home ? `<div class="section"><h2 class="h3">Dónde</h2><p class="small">${esc([r.home.address ? fullAddress(r.home) : '', r.home.zone, r.home.pets].filter(Boolean).join(' · '))}${r.home.address && isPro ? ` · <a href="${mapsHref(r.home)}" target="_blank" rel="noopener" data-native="1">Cómo llegar</a>` : ''}</p>${r.home.addressVisible === false ? `<p class="xs muted">${esc(r.home.addressHint)}</p>` : ''}${r.home.access && isPro ? `<p class="small"><b>Acceso:</b> ${esc(r.home.access)}</p>` : ''}</div>` : ''}
@@ -468,9 +465,9 @@ export async function bookingDetail(id, roleHint) {
     </div>
     ${!isPro && r.review.eligible ? `<a class="btn primary block section" href="/visitas/${q.visits.find((v) => v.status === 'completada').id}/cierre">Valorar a ${esc(q.profile.firstName)}</a>` : ''}
     ${!isPro && r.review.done ? `<p class="small muted section">Ya has opinado.${r.review.updatable ? ` <a href="/visitas/${q.visits.filter((v) => v.status === 'completada').at(-1).id}/cierre?actualizar=1">Actualizar mi opinión</a>` : ''}</p>` : ''}
-    <details class="fold section"><summary>Pagos</summary>${r.payments.length ? r.payments.map((p) => `<p class="small">${esc(fmtDayNum(q.visits.find((v) => v.id === p.visitId)?.date || ''))}: <b>${esc(statusText.payment[p.status])}</b> · reservado ${money(p.authorizedCents)} · cobrado ${money(p.capturedCents)}${p.refundedCents ? ` · reembolsado ${money(p.refundedCents)}` : ''}${p.receiptId && !isPro ? ` · <a href="/cuenta/pagos/${p.receiptId}">Recibo</a>` : ''}</p>`).join('') : '<p class="small muted">Ninguno todavía.</p>'}</details>
+    ${q.direct ? `<a class="list-item section" href="/relacion/${encodeURIComponent(q.relationId)}/pagos">${icon('euroCircle')}<span class="grow"><b>Pagos</b></span>${icon('chev', 'sm')}</a>` : `<details class="fold section"><summary>Pagos</summary>${r.payments.length ? r.payments.map((p) => `<p class="small">${esc(fmtDayNum(q.visits.find((v) => v.id === p.visitId)?.date || ''))}: <b>${esc(statusText.payment[p.status])}</b> · reservado ${money(p.authorizedCents)} · cobrado ${money(p.capturedCents)}${p.refundedCents ? ` · reembolsado ${money(p.refundedCents)}` : ''}${p.receiptId && !isPro ? ` · <a href="/cuenta/pagos/${p.receiptId}">Recibo</a>` : ''}</p>`).join('') : '<p class="small muted">Ninguno todavía.</p>'}</details>`}
     <details class="fold"><summary>Qué ha pasado</summary><ul class="timeline" style="margin-top:8px">${q.history.map((h) => `<li class="done"><span class="dotc">${icon('check', 'sm')}</span><div><b class="small">${esc(statusText.request[h.status] || h.status)}</b><p class="xs muted">${esc(fmtStamp(h.at))} · ${esc(h.by === 'client' ? q.clientName : h.by === 'pro' ? q.profile.firstName : h.by)}${h.note ? ` · ${esc(h.note)}` : ''}</p></div></li>`).join('')}</ul></details>
-    <a class="btn ghost block" href="/ayuda/nueva?solicitud=${q.id}">${icon('help')} Necesito ayuda</a>
+    ${q.direct ? '' : `<a class="btn ghost block" href="/ayuda/nueva?solicitud=${q.id}">${icon('help')} Necesito ayuda</a>`}
   </div>`;
   return { r, q, body };
 }
@@ -504,7 +501,7 @@ export async function cancelPanel(reqId, role, mode, preselect = null) {
   const p = panel(`<h2>${mode === 'end' ? (opts.length > 1 ? 'Terminar la serie' : 'Cancelar visita') : role === 'pro' ? 'No puedo ir' : 'Pausar próximas fechas'}</h2>
     <form data-x><fieldset class="field" style="border:0;padding:0"><legend class="lbl" style="font-weight:700">Fechas afectadas</legend>${opts.map((v) => `<label class="check" style="min-height:40px;padding:4px 0"><input type="checkbox" name="v" value="${v.id}" ${sel.includes(v.id) ? 'checked' : ''}/> ${esc(fmtSlot(v))}</label>`).join('')}</fieldset>
     <div id="cxPrev" aria-live="polite"></div>
-    ${role === 'client' ? `<label class="check" style="margin-top:8px"><input type="checkbox" name="justified"/> <span class="small">Tengo una causa justificada (enfermedad grave, urgencia familiar…) y quiero que el equipo lo revise. Se cancela igual; si se acepta, te devolvemos el coste.</span></label>` : ''}
+    ${role === 'client' && !r.request.direct ? `<label class="check" style="margin-top:8px"><input type="checkbox" name="justified"/> <span class="small">Tengo una causa justificada (enfermedad grave, urgencia familiar…) y quiero que el equipo lo revise. Se cancela igual; si se acepta, te devolvemos el coste.</span></label>` : ''}
     <div class="stack" style="margin-top:12px"><button class="btn danger block" data-x="confirm" disabled>Confirmar cancelación</button>
       <button type="button" class="btn secondary block" data-x="keep">Mantener reserva</button>
       ${role === 'client' ? `<button type="button" class="btn ghost block" data-x="change">Cambiar fecha en su lugar</button>` : ''}</div></form>`, { label: 'Cancelar fechas' });
@@ -520,6 +517,10 @@ export async function cancelPanel(reqId, role, mode, preselect = null) {
     if (!ids.length) { document.getElementById('cxPrev').innerHTML = '<p class="small muted">Elige al menos una fecha.</p>'; btn.disabled = true; return; }
     const res = await api(`/requests/${reqId}/cancel-dates`, { method: 'POST', body: { visitIds: ids, preview: true, justifiedReview: !!fd.get('justified') } });
     const pv = last = res.preview;
+    if (r.request.direct) {
+      document.getElementById('cxPrev').innerHTML = `<p class="small" style="margin-top:8px">${ids.length === 1 ? 'No se paga esta visita.' : 'No se pagan estas visitas.'} ${pv.remainingCount ? `${pv.remainingCount === 1 ? 'Queda 1 visita' : `Quedan ${pv.remainingCount} visitas`}.` : ''}</p>`;
+      btn.disabled = false; btn.textContent = ids.length === 1 ? 'Cancelar la visita' : `Cancelar ${ids.length} visitas`; return;
+    }
     document.getElementById('cxPrev').innerHTML = `<div class="card flat">${pv.lines.map((l) => `<p class="bold small">${esc(fmtSlot(l))} · faltan ${String(l.hoursBefore).replace('.', ',')} h</p><table class="table"><tbody>
         ${row('Importe de la visita', money(l.totalCents))}
         ${l.heldCents ? row('Preautorizado ahora', money(l.heldCents)) : ''}${l.chargedCents ? row('Ya cobrado', money(l.chargedCents)) : ''}
@@ -621,11 +622,12 @@ route('/visitas/:id', async ({ params }) => {
   const v = r.visit;
   const isPro = r.role === 'pro';
   const ext = v.extensions?.find((e) => e.status === 'pendiente');
-  const evLabels = { confirmada: 'Visita confirmada', de_camino: 'Va de camino', he_llegado: 'Ha llegado', empezar: 'Visita empezada', terminar: 'Visita terminada', no_consigo_entrar: 'No consigue entrar', no_ha_venido: 'El hogar dice que no ha venido', ha_venido: 'El hogar confirma que se hizo', retraso: 'Aviso de retraso', aviso: 'Aviso', ampliacion_propuesta: 'Propone tiempo adicional', ampliacion_aceptada: 'Tiempo adicional aceptado', ampliacion_rechazada: 'Se mantiene la hora de fin', ampliacion_caducada: 'La propuesta de tiempo caducó: se mantiene lo acordado', completada: 'Confirmada y pagada', reprogramada: 'Horario cambiado', cancelada: 'Cancelada', pausada: 'Visita en pausa (sin coste)', reanudada: 'Visita reanudada', ayuda_solicitada: 'Ayuda solicitada', efectivo: 'Pago en efectivo confirmado', efectivo_dicho: 'Dice que ha pagado en efectivo', efectivo_no: 'Efectivo no recibido', efectivo_deshecho: 'Efectivo deshecho', situacion_insegura: 'Situación insegura notificada' };
+  const evLabels = { confirmada: 'Visita confirmada', de_camino: 'Va de camino', he_llegado: 'Ha llegado', empezar: 'Visita empezada', terminar: 'Visita terminada', no_consigo_entrar: 'No consigue entrar', no_ha_venido: 'El hogar dice que no ha venido', ha_venido: 'El hogar confirma que se hizo', retraso: 'Aviso de retraso', aviso: 'Aviso', ampliacion_propuesta: 'Propone tiempo adicional', ampliacion_aceptada: 'Tiempo adicional aceptado', ampliacion_rechazada: 'Se mantiene la hora de fin', ampliacion_caducada: 'La propuesta de tiempo caducó: se mantiene lo acordado', completada: 'Confirmada y pagada', reprogramada: 'Horario cambiado', cancelada: 'Cancelada', pausada: 'Visita en pausa (sin coste)', reanudada: 'Visita reanudada', ayuda_solicitada: 'Ayuda solicitada', efectivo: 'Pago en efectivo confirmado', efectivo_dicho: 'Dice que ha pagado en efectivo', efectivo_no: 'Pago no recibido', efectivo_deshecho: 'Pago deshecho', situacion_insegura: 'Situación insegura notificada' };
+  if (v.direct) Object.assign(evLabels, { completada: 'Confirmada', efectivo: 'Pago confirmado', efectivo_dicho: 'Dice que ha pagado' });
   const evs = v.events.map((e) => `<li class="done"><span class="dotc">${icon('check', 'sm')}</span><div><b class="small">${esc(evLabels[e.type] || e.type)}</b><p class="xs muted">${esc(fmtStamp(e.at))}${e.note ? ` · ${esc(e.note)}` : ''}</p></div></li>`).join('');
   const now = nowMs();
   const sent = new Set(v.events.map((e) => e.type));
-  const cashed = v.cash?.status === 'confirmado', grouped = r.request?.payPlan && r.request.payPlan !== 'visita';
+  const cashed = v.cash?.status === 'confirmado', grouped = v.direct || (r.request?.payPlan && r.request.payPlan !== 'visita');
   const btn = (attrs, label, cls) => `<button type="button" class="btn ${cls}" data-id="${v.id}" ${attrs}>${label}</button>`;
   const manage = `<button type="button" class="btn secondary block" data-act="visitManage" data-req="${r.request.id}" data-v="${v.id}" data-role="${r.role}" data-dur="${v.dur}" data-label="${esc(fmtSlot(v))}">Cambiar o cancelar</button>`;
   // Más tiempo: lo puede pedir cualquiera de las dos partes y solo vale si la otra acepta.
@@ -637,8 +639,8 @@ route('/visitas/:id', async ({ params }) => {
   const ask = (t, label) => btn(`data-act="notDone" data-t="${t}" data-name="${esc(name)}"`, label, 'secondary block');
   let actionsHtml = '';
   if (r.noShow) {
-    actionsHtml = isPro ? `<div class="card" style="border-color:var(--marca)"><p class="bold">${esc(r.clientName)} dice que no has venido</p><p class="small muted">No se cobra mientras se aclara.</p><div class="stack" style="margin-top:12px"><a class="btn primary block" href="/mensajes/${r.request.conversationId}">Escribir</a>${ask('no_fui', 'No pude ir')}</div></div>`
-      : `<div class="card"><p class="bold">Has dicho que ${esc(name)} no ha venido</p><p class="small muted">No se cobra nada.</p><div class="stack" style="margin-top:12px"><button type="button" class="btn primary block" data-act="weekOpen" data-conv="${r.request.conversationId}">Buscar otro día</button>${btn('data-act="itCame"', 'Al final sí ha venido', 'secondary block')}</div></div>`;
+    actionsHtml = isPro ? `<div class="card" style="border-color:var(--marca)"><p class="bold">${esc(r.clientName)} dice que no has venido</p><p class="small muted">${v.direct ? 'No se paga' : 'No se cobra'} mientras se aclara.</p><div class="stack" style="margin-top:12px"><a class="btn primary block" href="/mensajes/${r.request.conversationId}">Escribir</a>${ask('no_fui', 'No pude ir')}</div></div>`
+      : `<div class="card"><p class="bold">Has dicho que ${esc(name)} no ha venido</p><p class="small muted">${v.direct ? 'No se paga.' : 'No se cobra nada.'}</p><div class="stack" style="margin-top:12px"><button type="button" class="btn primary block" data-act="weekOpen" data-conv="${r.request.conversationId}">Buscar otro día</button>${btn('data-act="itCame"', 'Al final sí ha venido', 'secondary block')}</div></div>`;
   } else if (r.leftOpen) {
     actionsHtml = isPro ? `${extHtml}<div class="stack"><a class="btn primary block" href="/visitas/${v.id}/cierre">He terminado</a>${v.status === 'confirmada' ? ask('no_fui', 'No se hizo') : ''}</div>`
       : `<div class="card"><p class="bold">¿Ha venido ${esc(name)}?</p><div class="stack" style="margin-top:12px">${btn('data-act="itCame"', 'Sí, ya ha terminado', 'primary block')}${v.status === 'confirmada' ? ask('no_ha_venido', 'No ha venido') : ''}</div></div>`;
@@ -659,15 +661,15 @@ route('/visitas/:id', async ({ params }) => {
   }
   const extras = v.extensions?.filter((e) => e.status === 'aceptada') || [];
   const body = `<div class="pad section">
-    <div class="card"><div class="row">${isPro ? avatar({ displayName: r.clientName, hue: 200 }, 48) : avatar(r.profile, 48)}<div class="grow"><p class="h3">${esc(isPro ? `Casa de ${r.clientName}` : r.profile.displayName)}</p><p class="small" style="margin-top:4px"><span class="chip ${v.status === 'completada' ? 'ok' : v.status === 'cancelada' ? 'bad' : 'warn'} xs">${esc(statusText.visit[v.status])}</span></p></div></div>
-      <hr>${v.status === 'en_curso' ? `<p class="h2">Hasta las ${fmtTime(v.start + v.dur)}</p>${r.endMs > now ? `<p class="small">Quedan ${durShort(Math.max(1, Math.ceil((r.endMs - now) / 60000)))}</p>` : ''}` : `<p class="bold">${esc(fmtSlot(v))}</p>`}${r.after ? `<p class="small">Después: <b>${esc(r.after.name)}</b>, ${fmtTime(r.after.start)}${r.after.travelMin ? ` · ${r.after.travelMin} min de camino` : ''}</p>` : ''}<p class="small muted">${esc(r.request.tasks.map((t) => taskById(t)?.name).join(', '))}</p>
+    <div class="card"><div class="row">${isPro ? avatar({ displayName: r.clientName, hue: 200 }, 48) : avatar(r.profile, 48)}<div class="grow"><p class="h3">${esc(isPro ? r.place : r.profile.displayName)}</p><p class="small" style="margin-top:4px"><span class="chip ${v.status === 'completada' ? 'ok' : v.status === 'cancelada' ? 'bad' : 'warn'} xs">${esc(statusText.visit[v.status])}</span></p></div></div>
+      <hr>${v.status === 'en_curso' ? `<p class="h2">Hasta las ${fmtTime(v.start + v.dur)}</p>${r.endMs > now ? `<p class="small">Quedan ${durShort(Math.max(1, Math.ceil((r.endMs - now) / 60000)))}</p>` : ''}` : `<p class="bold">${esc(fmtSlot(v))}</p>`}${r.after ? `<p class="small">Después: <b>${esc(r.after.name)}</b>, ${fmtTime(r.after.start)}${r.after.travelMin ? ` · ${r.after.travelMin} min de camino` : ''}</p>` : ''}<p class="small muted">${esc(r.request.tasks.map((t) => (v.direct && t === 'habitual' ? 'Limpieza' : taskById(t)?.name)).join(', '))}</p>
       <table class="table small" style="margin-top:8px"><tr><td>${durLabel(v.breakdown.durMin)} × ${money(v.breakdown.rateCents)}/h${extras.length ? ` · ${extras.reduce((a, e) => a + e.minutes, 0)} min añadidos` : ''}</td><td class="r">${money(v.breakdown.base)}</td></tr><tr class="total"><td>${isPro ? 'Recibes' : 'Total'}</td><td class="r">${money(isPro ? v.breakdown.proReceives : v.breakdown.total)}</td></tr></table>
       ${r.payment && !isPro && !cashed ? `<p class="xs muted">Pago: ${esc(statusText.payment[r.payment.status])}${r.payment.checking ? ' · comprobando' : ''}</p>` : ''}</div>
     ${actionsHtml ? `<div class="section">${actionsHtml}</div>` : ''}${cashBlock(r)}
     ${isPro ? addressCard(v.status === 'confirmada' ? r.home : { ...r.home, accessLater: false }) : ''}
     ${visitPlanCard(r)}
     ${v.tasksDone?.length || v.tasksPending?.length ? `<div class="section"><h2 class="h3">Tareas</h2>${tasksSum(v)}</div>` : ''}
-    <div class="row section" style="gap:8px"><a class="btn secondary grow" href="/mensajes/${r.request.conversationId}">${icon('chat', 'sm')} Escribir</a><a class="btn secondary grow" href="/ayuda/nueva?visita=${v.id}">${icon('help', 'sm')} Ayuda</a></div>
+    <div class="row section" style="gap:8px"><a class="btn secondary grow" href="/mensajes/${r.request.conversationId}">${icon('chat', 'sm')} Escribir</a>${v.direct ? '' : `<a class="btn secondary grow" href="/ayuda/nueva?visita=${v.id}">${icon('help', 'sm')} Ayuda</a>`}</div>
     ${isPro && r.home ? `<details class="fold section"><summary>Mis notas${r.proNote ? ' · 1' : ''}</summary><form data-submit="saveProNote" data-client="${v.clientId}"><textarea class="input" name="text" rows="3" maxlength="1000" aria-label="Notas privadas sobre esta casa" placeholder="Solo las ves tú. Sin claves.">${esc(r.proNote || '')}</textarea><button class="btn secondary sm" style="margin-top:8px">Guardar</button></form></details>` : ''}
     <details class="fold${isPro && r.home ? '' : ' section'}" ${['en_curso', 'pendiente_cierre'].includes(v.status) ? 'open' : ''}><summary>Qué ha pasado</summary><ul class="timeline" style="margin-top:8px">${evs}</ul></details>
     ${isPro ? '' : `<a class="list-item" href="/reservas/${r.request.id}"><span class="grow">Ver la reserva completa</span>${icon('chev', 'sm')}</a>`}
@@ -717,7 +719,7 @@ route('/visitas/:id/cierre', async ({ params, query }) => {
   if (r.role === 'pro') {
     if (v.status !== 'en_curso' && !r.leftOpen) { navigate(`/visitas/${v.id}`, { replace: true }); return { body: '' }; }
     const names = Object.fromEntries((r.planItems || []).map((x) => [x.id, x.name]));
-    const planned = (r.plan?.tasks || []).map((id) => ({ name: names[id] || id, done: !v.startedAt || !!v.checks?.[id] }));
+    const planned = (r.plan?.tasks || []).map((id) => ({ name: names[id] || id, done: !Object.keys(v.checks || {}).length || !!v.checks[id] }));
     const tasks = planned.length ? planned : (r.request.priorities?.length ? r.request.priorities : r.request.tasks.map((t) => taskById(t)?.name)).map((name) => ({ name, done: true }));
     const body = `<div class="pad section"><h1>Terminar la visita</h1>
       <form data-submit="finishVisit" data-id="${v.id}" class="card section"><p class="bold">Duración: ${durLabel(v.dur)} (${fmtTime(v.start)}–${fmtTime(v.start + v.dur)})</p>${v.extensions?.filter((e) => e.status === 'aceptada').map((e) => `<p class="small">Extra aceptado: ${e.minutes} min · ${money(e.priceDelta)}</p>`).join('') || ''}
@@ -733,12 +735,13 @@ route('/visitas/:id/cierre', async ({ params, query }) => {
   const req = await api(`/requests/${r.request.id}`);
   const body = `<div class="pad section">
     ${!done ? `<h1>${v.needsYes ? `¿Ha venido ${esc(r.profile.firstName)}?` : '¿Todo bien con la visita?'}</h1><div class="card section"><p class="bold">${esc(fmtSlot(v))}</p><p class="small">${esc(r.profile.displayName)} · ${durLabel(v.dur)}</p>${v.bookedDur && v.bookedDur > v.dur ? `<p class="small badge-ok">${icon('check', 'sm')} Terminó antes: pagas ${durLabel(v.dur)} en lugar de ${durLabel(v.bookedDur)}</p>` : ''}${v.extensions?.filter((e) => e.status === 'aceptada').map((e) => `<p class="small">Incluye ${e.minutes} min adicionales aceptados (${money(e.priceDelta)})</p>`).join('') || ''}${tasksSum(v)}<p class="num" style="margin-top:8px;font-size:20px;font-weight:700">${money(v.breakdown.total)}</p></div>
-      ${v.status === 'pendiente_cierre' ? `${v.cash?.status === 'declarado' ? '' : `<div class="stack section"><button class="btn primary block" data-act="confirmPay" data-id="${v.id}" data-total="${v.breakdown.total}">${r.request?.payPlan && r.request.payPlan !== 'visita' ? 'Confirmar la visita' : `Confirmar y pagar ${money(v.breakdown.total)}`}</button></div>`}${cashBlock(r)}${v.needsYes ? `<button type="button" class="btn secondary block" data-act="notDone" data-t="no_ha_venido" data-id="${v.id}" data-name="${esc(r.profile.firstName)}">No ha venido</button>` : ''}<button class="btn ghost block" data-act="needHelp" data-id="${v.id}">Algo no ha ido bien</button>` : `<p class="note info">${icon('info')} La visita aún no ha terminado.</p>`}`
+      ${v.status === 'pendiente_cierre' ? `${v.cash?.status === 'declarado' ? '' : `<div class="stack section"><button class="btn primary block" data-act="confirmPay" data-id="${v.id}" data-total="${v.breakdown.total}">${v.direct ? 'Sí, todo bien' : r.request?.payPlan && r.request.payPlan !== 'visita' ? 'Confirmar la visita' : `Confirmar y pagar ${money(v.breakdown.total)}`}</button></div>`}${cashBlock(r)}${v.needsYes ? `<button type="button" class="btn secondary block" data-act="notDone" data-t="no_ha_venido" data-id="${v.id}" data-name="${esc(r.profile.firstName)}">No ha venido</button>` : ''}${v.direct ? `<a class="btn ghost block" href="/mensajes/${r.request.conversationId}">Algo no ha ido bien</a>` : `<button class="btn ghost block" data-act="needHelp" data-id="${v.id}">Algo no ha ido bien</button>`}` : `<p class="note info">${icon('info')} La visita aún no ha terminado.</p>`}`
+    : v.direct ? `${v.cash ? '' : `<h1>Falta pagarla</h1><p class="num" style="font-size:20px;font-weight:700;margin-top:6px">${money(v.breakdown.total)}</p>`}${cashBlock(r)}<a class="btn secondary block" style="margin-top:12px" href="/mensajes/${r.request.conversationId}">Volver al chat</a>`
     : v.cash?.status === 'confirmado' ? cashBlock(r) : v.billing && v.billing !== 'cobrado' ? `<div class="note ok">${icon('checkCircle')}<div><b>Visita confirmada.</b> Se paga ${esc(r.request.payPlanText.toLowerCase())}.</div></div>${cashBlock(r)}`
     : `<div class="note ok">${icon('checkCircle')}<div><b>Visita confirmada.</b> Cobrado ${money(r.payment?.capturedCents || v.breakdown.total)}. ${r.payment?.receiptId ? `<a href="/cuenta/pagos/${r.payment.receiptId}">Ver recibo</a>` : ''}</div></div>`}
-    ${done && (req.review.eligible || (req.review.updatable && query.actualizar)) ? reviewForm(r, req, !!query.actualizar) : ''}
-    ${done && req.review.done && !query.actualizar ? `<p class="small muted section">Ya has publicado una opinión. ${esc(req.review.rule)}${req.review.updatable ? ` <a href="?actualizar=1">Actualizar mi opinión</a>` : ''}</p>` : ''}
-    ${done ? `<div class="section"><button class="btn secondary block" data-act="repeatBooking" data-id="${r.profile.id}" data-dur="${v.dur}" data-tasks="${r.request.tasks.join(',')}">Volver a reservar con ${esc(r.profile.firstName)}</button><a class="btn ghost block" href="/ayuda/nueva?visita=${v.id}">Algo no ha ido bien</a></div>` : ''}
+    ${done && !v.direct && (req.review.eligible || (req.review.updatable && query.actualizar)) ? reviewForm(r, req, !!query.actualizar) : ''}
+    ${done && !v.direct && req.review.done && !query.actualizar ? `<p class="small muted section">Ya has publicado una opinión. ${esc(req.review.rule)}${req.review.updatable ? ` <a href="?actualizar=1">Actualizar mi opinión</a>` : ''}</p>` : ''}
+    ${done && !v.direct ? `<div class="section"><button class="btn secondary block" data-act="repeatBooking" data-id="${r.profile.id}" data-dur="${v.dur}" data-tasks="${r.request.tasks.join(',')}">Volver a reservar con ${esc(r.profile.firstName)}</button><a class="btn ghost block" href="/ayuda/nueva?visita=${v.id}">Algo no ha ido bien</a></div>` : ''}
   </div>`;
   return { title: 'Cierre de la visita', body, backTo: `/visitas/${v.id}` };
 });
@@ -755,13 +758,13 @@ function reviewForm(r, req, update = false) {
 }
 act('finishVisit', async (f, data) => {
   const fd = new FormData(f);
-  try { const out = await visitStep(f.dataset.id, { type: 'terminar', tasksDone: fd.getAll('done'), tasksPending: [...[...f.querySelectorAll('input[name=done]:not(:checked)')].map((x) => x.value), ...(data.pending ? [data.pending] : [])], workedMin: Number(fd.get('workedMin')) || undefined, note: data.note || '' }); if (out.queued) return toast(SAVED); toast(out.waits ? `Listo. Se cobra cuando lo confirme ${out.waits}.` : 'Visita terminada'); navigate(`/visitas/${f.dataset.id}`, { replace: true }); }
+  try { const out = await visitStep(f.dataset.id, { type: 'terminar', tasksDone: fd.getAll('done'), tasksPending: [...[...f.querySelectorAll('input[name=done]:not(:checked)')].map((x) => x.value), ...(data.pending ? [data.pending] : [])], workedMin: Number(fd.get('workedMin')) || undefined, note: data.note || '' }); if (out.queued) return toast(SAVED); toast(out.waits && !out.direct ? `Listo. Se cobra cuando lo confirme ${out.waits}.` : 'Visita terminada'); navigate(`/visitas/${f.dataset.id}`, { replace: true }); }
   catch (e) { toast(e.message); }
 });
 act('confirmPay', async (el) => {
   await busy(el, async () => {
     el.textContent = 'Confirmando…';
-    try { const r = await api(`/visits/${el.dataset.id}/confirm`, { method: 'POST', body: { expectedTotal: Number(el.dataset.total), idempotencyKey: el.dataset.id } }); toast(r.grouped ? r.message : `Pago de ${money(r.payment.capturedCents)} confirmado`); }
+    try { const r = await api(`/visits/${el.dataset.id}/confirm`, { method: 'POST', body: { expectedTotal: Number(el.dataset.total), idempotencyKey: el.dataset.id } }); toast(r.direct ? 'Visita confirmada' : r.grouped ? r.message : `Pago de ${money(r.payment.capturedCents)} confirmado`); }
     catch (e) { toast(e.message); }
   });
   rerender();
@@ -834,21 +837,26 @@ act('incMsg', async (f, data) => { await api(`/incidents/${f.dataset.id}/message
 
 // ───────── 37 · Cuenta y privacidad ─────────
 route('/cuenta', async () => {
+  if (!S.me && caps().group) { navigate('/acceso', { replace: true }); return { body: '' }; }
   if (!S.me) return { title: 'Cuenta', header: `<header class="appbar"><h1 style="margin-left:12px">Cuenta</h1></header>`, body: `<div class="pad section"><div class="card center"><p class="h3">Explora sin cuenta</p><p class="muted small" style="margin-top:4px">Te pediremos entrar para escribir, sincronizar guardados o enviar una solicitud.</p><a class="btn primary block" style="margin-top:12px" href="/acceso?motivo=${encodeURIComponent('Entra en tu cuenta')}&next=/cuenta">Entrar</a>${S.demo ? '<button class="btn ghost block" data-act="openDemo">Entrar con una cuenta de ejemplo</button>' : ''}</div><a class="card link row section" href="/profesional">${icon('sparkle')}<span class="grow"><b>Ofrecer mis servicios</b></span>${icon('chev')}</a></div>` };
   const me = S.me;
-  const isPro = me.activeMode === 'pro';
-  const [{ homes }, mine, acct] = await Promise.all([api('/homes'), isPro ? api('/pro/me').catch(() => null) : null, isPro ? api('/pro/payout-account').catch(() => null) : null]);
+  const isPro = me.activeMode === 'pro', group = caps().group;
+  const [{ homes }, mine, acct] = await Promise.all([api('/homes'), isPro ? api('/pro/me').catch(() => null) : null, isPro && !group ? api('/pro/payout-account').catch(() => null) : null]);
   const row = (href, ic, t, sub = '') => `<a class="list-item" href="${href}">${icon(ic)}<span class="grow"><b>${t}</b>${sub ? `<br><span class="small muted">${sub}</span>` : ''}</span>${icon('chev')}</a>`;
   const p = mine?.profile;
   // Una sola cuenta para las dos cosas: se elige qué hacer ahora y se conservan reservas, mensajes y datos.
-  const modes = me.activeMode === 'support' ? '' : `<div class="card section"><p class="bold">¿Qué quieres hacer ahora?</p>
+  const modes = me.activeMode === 'support' ? '' : group ? (me.roles.includes('pro') && (homes.length || !isPro) ? `<div class="seg section" role="group" aria-label="Qué quieres ver"><button type="button" ${isPro ? '' : 'aria-current="page"'} data-act="switchMode" data-m="client">Mi casa</button><button type="button" ${isPro ? 'aria-current="page"' : ''} data-act="switchMode" data-m="pro">Mi trabajo</button></div>` : '') : `<div class="card section"><p class="bold">¿Qué quieres hacer ahora?</p>
       <div class="mode-switch" role="radiogroup" aria-label="Modo de uso" style="margin-top:8px">
         <button class="option ${!isPro ? 'on' : ''}" role="radio" aria-checked="${!isPro}" data-act="switchMode" data-m="client"><span class="ic">${icon('home')}</span><span class="stack-t"><b>Buscar ayuda para mi casa</b></span></button>
         ${me.roles.includes('pro') ? `<button class="option ${isPro ? 'on' : ''}" role="radio" aria-checked="${isPro}" data-act="switchMode" data-m="pro"><span class="ic">${icon('broom')}</span><span class="stack-t"><b>Ofrecer mis servicios</b></span></button>` : `<a class="option" href="/profesional"><span class="ic">${icon('broom')}</span><span class="stack-t"><b>Ofrecer mis servicios</b></span></a>`}
       </div>
       ${me.roles.includes('support') ? `<button class="btn secondary block" style="margin-top:8px" data-act="switchMode" data-m="support">Ir a gestión</button>` : ''}</div>`;
-  const proBlock = isPro && p ? `<div class="card section" style="padding-top:4px;padding-bottom:4px">
-      <a class="list-item" href="/p/${p.id}">${avatar(p, 48)}<span class="grow"><b>${esc(p.firstName)} ${esc(p.lastInitial)}.</b><br><span class="small muted">${p.status === 'published' ? 'Perfil publicado' : p.status === 'paused' ? 'Perfil pausado' : 'Perfil sin publicar'} · Ver cómo te ven</span></span>${icon('chev')}</a>
+  const proBlock = isPro && p && group ? `<div class="card section" style="padding-top:4px;padding-bottom:4px">
+      ${row('/profesional/casas', 'home', 'Mis casas')}
+      ${row('/profesional/disponibilidad', 'clock', 'Mi horario')}
+      ${row('/profesional/presentacion', 'edit', 'Mi foto y mi nombre')}
+    </div>` : isPro && p ? `<div class="card section" style="padding-top:4px;padding-bottom:4px">
+      <a class="list-item" href="/p/${p.id}">${avatar(p, 48)}<span class="grow"><b>${esc(p.firstName)} ${esc(p.lastInitial)}.</b><br><span class="small muted">${p.status === 'published' ? 'Perfil publicado' : p.status === 'paused' ? 'Perfil pausado' : p.status === 'privado' ? 'Perfil privado' : 'Perfil sin publicar'} · Ver cómo te ven</span></span>${icon('chev')}</a>
       ${row('/profesional/presentacion', 'edit', 'Tu presentación')}
       ${row('/profesional/tarifas', 'euro', 'Servicios y tarifas', `${money(p.rateCents)}/h`)}
       ${row('/profesional/disponibilidad', 'clock', 'Cambiar mis horarios')}
@@ -858,7 +866,7 @@ route('/cuenta', async () => {
       ${row('/profesional/opiniones', 'star', 'Opiniones')}
       ${row('/profesional/publicar', 'shield', 'Comprobaciones y publicación')}
     </div>` : '';
-  const clientBlock = !isPro && me.activeMode !== 'support' ? `<div class="card section" style="padding-top:4px;padding-bottom:4px">
+  const clientBlock = !isPro && group ? `<div class="card section" style="padding-top:4px;padding-bottom:4px">${row('/invitar?casa=1', 'send', 'Invitar a quien limpia')}</div>` : !isPro && me.activeMode !== 'support' ? `<div class="card section" style="padding-top:4px;padding-bottom:4px">
       ${row('/mi-hogar', 'home', 'Mi hogar', `${homes.length} ${homes.length === 1 ? 'vivienda' : 'viviendas'}`)}
       ${row('/cuenta/pagos', 'euroCircle', 'Pagos y recibos')}
       ${row('/guardados', 'heart', 'Perfiles guardados')}
@@ -867,31 +875,33 @@ route('/cuenta', async () => {
     <div class="card row">${avatar({ displayName: me.name, hue: 330 }, 56)}<div class="grow"><p class="h3">${esc(me.name)}</p><p class="small muted">${esc(me.contact)}</p></div></div>
     ${modes}${proBlock}${clientBlock}
     <div class="card section" style="padding-top:4px;padding-bottom:4px">
-      ${row('/cuenta/datos', 'user', 'Datos personales y acceso')}
+      ${row('/cuenta/datos', 'user', group ? 'Mis datos' : 'Datos personales y acceso')}
+      ${caps().clave ? row('/cuenta/clave', 'lock', 'Cambiar la clave') : ''}
       ${row('/avisos', 'bell', 'Avisos y notificaciones', me.unreadNotifs ? `${me.unreadNotifs} sin leer` : '')}
+      ${me.owner ? row('/cuenta/personas', 'user', 'Personas con cuenta') : ''}
       ${row('/cuenta/dispositivos', 'lock', 'Dispositivos')}
-      ${row('/cuenta/privacidad', 'lock', 'Qué información es pública')}
-      ${row('/cuenta/bloqueados', 'ban', 'Perfiles bloqueados')}
-      ${row('/ayuda/nueva', 'help', 'Ayuda e incidencias')}
+      ${caps().group ? '' : row('/cuenta/privacidad', 'lock', 'Qué información es pública')}
+      ${row('/cuenta/bloqueados', 'ban', group ? 'Personas bloqueadas' : 'Perfiles bloqueados')}
+      ${group ? '' : row('/ayuda/nueva', 'help', 'Ayuda e incidencias')}
     </div>
     <div class="card section" style="padding-top:4px;padding-bottom:4px">
       <button class="list-item" style="width:100%;background:none;border:0;text-align:left;cursor:pointer;font:inherit" data-act="installApp">${icon('download')}<span class="grow"><b>Instalar Chachat</b></span>${icon('chev')}</button>
       ${S.demo ? `<button class="list-item" style="width:100%;background:none;border:0;text-align:left;cursor:pointer;font:inherit" data-act="openDemo">${icon('swap')}<span class="grow"><b>Cambiar a otra cuenta de ejemplo</b></span>${icon('chev')}</button>` : ''}
     </div>
-    <div class="card section"><label class="check"><input type="checkbox" data-change="toggleMarketing" ${me.marketing ? 'checked' : ''}/> <span>Novedades y ofertas de ${esc(CONFIG.brand.name)} </span></label></div>
+    ${group ? '' : `<div class="card section"><label class="check"><input type="checkbox" data-change="toggleMarketing" ${me.marketing ? 'checked' : ''}/> <span>Novedades y ofertas de ${esc(CONFIG.brand.name)} </span></label></div>`}
     <div class="stack section"><button class="btn secondary block" data-act="logout">${icon('logout')} Cerrar sesión</button><a class="btn ghost block" href="/cuenta/eliminar">Eliminar mi cuenta</a></div>
   </div>`;
-  return { title: 'Cuenta', header: `<header class="appbar"><h1 style="margin-left:12px">Cuenta</h1>${me.roles.includes('pro') ? `<span class="mode-pill">${me.activeMode === 'pro' ? 'Modo profesional' : 'Modo cliente'}</span>` : ''}</header>`, body };
+  return { title: 'Cuenta', header: `<header class="appbar"><h1 style="margin-left:12px">Cuenta</h1>${me.roles.includes('pro') && !group ? `<span class="mode-pill">${me.activeMode === 'pro' ? 'Modo profesional' : 'Modo cliente'}</span>` : ''}</header>`, body };
 });
 act('switchMode', async (el) => {
   if (S.me?.activeMode === el.dataset.m) return;
   const r = await api('/me/mode', { method: 'POST', body: { mode: el.dataset.m } });
   S.me = r.user;
-  toast(el.dataset.m === 'pro' ? 'Ahora estás en modo profesional' : el.dataset.m === 'support' ? 'Modo soporte' : 'Ahora estás en modo cliente');
+  if (!caps().group) toast(el.dataset.m === 'pro' ? 'Ahora estás en modo profesional' : el.dataset.m === 'support' ? 'Modo soporte' : 'Ahora estás en modo cliente');
   navigate(defaultHome());
 });
 act('toggleMarketing', async (el) => { const r = await api('/me', { method: 'PUT', body: { marketing: el.checked } }); S.me = r.user; toast('Preferencia guardada'); });
-act('logout', async () => { try { await api('/auth/logout', { method: 'POST' }); } catch {} store.del('ch.token'); S.me = null; navigate('/buscar'); });
+act('logout', async () => { try { await api('/auth/logout', { method: 'POST' }); } catch {} store.del('ch.token'); S.me = null; navigate(defaultHome()); });
 act('closeAccount', () => navigate('/cuenta/eliminar'));
 route('/cuenta/eliminar', async () => {
   if (!requireLogin('Entra para gestionar tu cuenta')) return { body: '' };
@@ -903,7 +913,7 @@ route('/cuenta/eliminar', async () => {
     <p class="small muted section">¿Solo quieres dejar de recibir novedades? Desactívalas en <a href="/cuenta">Cuenta</a>.</p></div>` };
 });
 act('doClose', async (f, data) => {
-  try { await api('/me/close', { method: 'POST', body: { confirm: data.confirm } }); store.del('ch.token'); S.me = null; toast('Cuenta eliminada'); navigate('/buscar', { replace: true }); } catch (e) { toast(e.message); }
+  try { await api('/me/close', { method: 'POST', body: { confirm: data.confirm } }); store.del('ch.token'); S.me = null; toast('Cuenta eliminada'); navigate(defaultHome(), { replace: true }); } catch (e) { toast(e.message); }
 });
 route('/cuenta/datos', () => {
   if (!requireLogin('Entra para ver tus datos')) return { body: '' };
@@ -912,7 +922,7 @@ route('/cuenta/datos', () => {
   return { title: 'Datos personales', body: `<div class="pad section">
     <form data-submit="saveMe"><label class="field"><span class="lbl">Nombre y apellidos</span><input class="input" name="name" autocomplete="name" value="${esc(S.me?.name)}" required minlength="2"/></label><button class="btn primary block" style="margin-top:12px">Guardar nombre</button></form>
     <h2 class="h3 section">Correo o teléfono de acceso</h2><p class="small muted">Ahora: <b>${esc(S.me?.contact)}</b></p>
-    ${pending ? `<form data-submit="contactVerify" style="margin-top:8px"><p class="small">Hemos enviado un código a <b>${esc(pending)}</b>.</p>${test ? `<p class="small note info">Modo de prueba: el código es <b class="num">${esc(test)}</b></p>` : ''}<label class="field"><span class="lbl">Código</span><input class="input num" name="code" inputmode="numeric" maxlength="6" required/></label><button class="btn primary block" style="margin-top:12px">Confirmar cambio</button><button type="button" class="btn ghost block" data-act="contactCancel">Cancelar</button></form>`
+    ${caps().clave && !caps().codes ? '' : pending ? `<form data-submit="contactVerify" style="margin-top:8px"><p class="small">Hemos enviado un código a <b>${esc(pending)}</b>.</p>${test ? `<p class="small note info">Modo de prueba: el código es <b class="num">${esc(test)}</b></p>` : ''}<label class="field"><span class="lbl">Código</span><input class="input num" name="code" inputmode="numeric" maxlength="6" required/></label><button class="btn primary block" style="margin-top:12px">Confirmar cambio</button><button type="button" class="btn ghost block" data-act="contactCancel">Cancelar</button></form>`
     : `<form data-submit="contactStart" style="margin-top:8px"><label class="field"><span class="lbl">Nuevo correo o teléfono</span><input class="input" name="contact" autocomplete="off" required/></label><button class="btn secondary block" style="margin-top:12px">Enviar código</button></form>`}
     <a class="list-item section" href="/cuenta/dispositivos">${icon('lock')}<span class="grow"><b>Dispositivos con sesión abierta</b></span>${icon('chev')}</a></div>` };
 });

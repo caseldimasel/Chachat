@@ -50,6 +50,15 @@ const MIGRATIONS = [
       if (!isProduction() && !(db.tariffs || []).some((t) => t.params?.clientFee?.repeatPct != null)) addHypothesis2026(db, Date.now());
     },
   },
+  {
+    v: 5,
+    name: 'organizarse entre dos: parejas conectadas, invitaciones y claves',
+    up(db) {
+      // Solo añade colecciones vacías. Las reservas y los cobros anteriores siguen con sus condiciones.
+      for (const k of ['links', 'invites', 'resets']) db[k] = db[k] || [];
+      for (const k of ['secrets', 'guard']) db[k] = db[k] || {};
+    },
+  },
 ];
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].v;
 

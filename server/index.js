@@ -7,6 +7,8 @@ import { createStore } from './db.js';
 import { createHandler } from './api.js';
 import { buildSeed } from './seed.js';
 import { createDelivery, providers } from './delivery.js';
+import { hashKey } from './hash.js';
+import { SECURITY } from './http.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pub = path.join(root, 'public');
@@ -16,14 +18,19 @@ export function startServer({ port = 3000, dbFile = path.join(root, 'data', 'db.
   const store = createStore(dbFile, { backups });
   const prod = process.env.NODE_ENV === 'production';
   const seed = !prod && process.env.CHACHAT_SEED !== 'empty';
-  const handle = createHandler(store, { deliver: createDelivery({ outboxFile: path.join(path.dirname(dbFile), 'outbox.log') }), seed });
+  const handle = createHandler(store, { deliver: createDelivery({ outboxFile: path.join(path.dirname(dbFile), 'outbox.log') }), seed, hashKey: prod ? hashKey : null, codes: !prod || Object.values(providers()).some(Boolean), rescue: process.env.CHACHAT_RECUPERAR || '' });
+  // Detrás de un proxy propio (Render, Caddy…), la dirección real viene en la cabecera que él añade.
+  const trust = process.env.TRUST_PROXY === '1';
+  const ipOf = (req) => (trust && String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim()) || req.socket.remoteAddress || '';
   if (!quiet) {
     const pv = providers();
     console.log(`Modo: ${prod ? 'producción' : 'desarrollo'} · base: ${dbFile} · correo: ${pv.email || 'buzón de pruebas'} · SMS: ${pv.phone || 'buzón de pruebas'}`);
-    if (prod && !pv.email && !pv.phone) console.warn('AVISO: no hay proveedor de correo ni de SMS. Nadie podrá registrarse hasta configurarlo (CONFIGURACION.md).');
+    if (prod && !pv.email && !pv.phone) console.log('Sin correo ni SMS: se entra con contacto y clave, y cada persona nueva con una invitación (CONFIGURACION.md).');
   }
   const server = http.createServer(async (req, res) => {
     const url = req.url || '/';
+    for (const [k, v] of Object.entries(SECURITY)) res.setHeader(k, v);
+    if (prod && trust) res.setHeader('strict-transport-security', 'max-age=31536000');
     if (url === '/healthz') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: true, schema: store.db?.meta?.schema })); }
     if (url.startsWith('/api/')) {
       let raw = '';
@@ -31,7 +38,7 @@ export function startServer({ port = 3000, dbFile = path.join(root, 'data', 'db.
       for await (const chunk of req) { raw += chunk; if (raw.length > 8e6) { res.writeHead(413); return res.end(); } }
       let body = {};
       try { body = raw ? JSON.parse(raw) : {}; } catch { res.writeHead(400, { 'content-type': 'application/json' }); return res.end('{"error":"JSON no válido"}'); }
-      const out = await handle(req.method, url, req.headers, body);
+      const out = await handle(req.method, url, req.headers, body, { ip: ipOf(req) });
       if (out.raw) {
         res.writeHead(out.status, { 'content-type': out.type, 'content-disposition': `attachment; filename="${out.filename}"`, 'cache-control': 'no-store' });
         return res.end(out.raw);
@@ -39,10 +46,11 @@ export function startServer({ port = 3000, dbFile = path.join(root, 'data', 'db.
       res.writeHead(out.status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
       return res.end(JSON.stringify(out.json));
     }
-    let p = decodeURIComponent(new URL(url, 'http://x').pathname);
+    let p;
+    try { p = decodeURIComponent(new URL(url, 'http://x').pathname); } catch { res.writeHead(400); return res.end(); }
     let file = path.join(pub, p);
-    if (!file.startsWith(pub)) { res.writeHead(403); return res.end(); }
-    if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(pub, 'index.html');
+    if (p.includes('\0') || (file !== pub && !file.startsWith(pub + path.sep))) { res.writeHead(403); return res.end(); }
+    if (!fs.existsSync(file) || fs.statSync(file).isDirectory() || path.basename(file) === '_headers') file = path.join(pub, 'index.html');
     res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache' });
     fs.createReadStream(file).pipe(res);
   });

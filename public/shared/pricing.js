@@ -62,6 +62,13 @@ export const ZERO_TARIFF = {
   levels: Object.fromEntries(LEVELS.map((l) => [l, { commissionPct: 0, acquisitionPct: 0 }])),
   cancellation: { ...TEST_SCENARIO.cancellation },
 };
+// Pago directo entre dos personas que se organizan juntas: sin gastos, sin tarjeta y sin coste al cancelar.
+export const DIRECT_TARIFF = {
+  ...ZERO_TARIFF,
+  name: 'Pago directo (sin comisiones)',
+  minBookingCents: 0,
+  cancellation: { ...ZERO_TARIFF.cancellation, tiers: [{ fromHours: 0, pct: 0 }], noShowPct: 0 },
+};
 
 // Redondeo único: cada concepto se redondea al céntimo, mitad hacia arriba.
 export const roundCents = (x) => Math.round(x + 1e-9);
@@ -145,6 +152,7 @@ export function cancellationQuote(params, b, { hoursBefore, by, accepted = true,
   const C = (params || ZERO_TARIFF).cancellation;
   let pct = 0, rule;
   if (!accepted) rule = 'Antes de que se acepte la solicitud: sin coste';
+  else if (C.tiers.every((x) => !x.pct) && !C.noShowPct) rule = 'Sin coste';
   else if (by === 'pro') rule = 'Cancela quien presta el servicio: recuperas el importe íntegro';
   else if (justified) rule = 'Cancelación justificada aprobada: sin coste';
   else if (noShow) { pct = C.noShowPct; rule = `Ausencia del cliente: hasta el ${pct} % del precio del servicio, tras revisión`; }

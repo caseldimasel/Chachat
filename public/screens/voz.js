@@ -1,12 +1,13 @@
 // Notas de voz: se graba, se escucha y solo entonces se envía. Máximo un minuto. Si el navegador no puede
 // grabar, el micrófono no aparece; si no hay permiso, se dice y el chat sigue igual.
 import { esc, icon, toast } from '../core.js';
+import { mediaAttr } from './medios.js';
 
 const MAX = 60;
 const TYPES = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm'];
 export const canRecord = () => !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
 const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-export const voiceBubble = (m, cls, meta) => `<div class="bubble voice ${cls}"><audio controls preload="metadata" src="${esc(m.audio?.src || '')}" aria-label="Nota de voz de ${m.audio?.seconds || 0} segundos"></audio>${meta}</div>`;
+export const voiceBubble = (m, cls, meta) => `<div class="bubble voice ${cls}"><audio controls preload="metadata" ${mediaAttr(m, m.audio?.src)} aria-label="Nota de voz de ${m.audio?.seconds || 0} segundos"></audio>${meta}</div>`;
 
 export async function recordVoice(composer, send) {
   if (composer.querySelector('.rec')) return;

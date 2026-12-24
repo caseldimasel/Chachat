@@ -21,7 +21,8 @@
     "ausencias": "node scripts/ausencias.mjs",
     "casas": "node scripts/casas.mjs",
     "efectivo": "node scripts/efectivo.mjs",
-    "organizar": "node scripts/organizar.mjs"
+    "organizar": "node scripts/organizar.mjs",
+    "compartir": "node scripts/compartir.mjs"
   },
   "engines": {
     "node": ">=20"

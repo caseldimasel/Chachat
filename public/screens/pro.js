@@ -7,6 +7,8 @@ import { TRANSPORTS } from '../shared/agenda.js';
 import { fmtTime, fmtSlot, fmtDayNum, durLabel, durShort, daysLabel, addDays, weekday, localParts, fmtDateLong, fmtDateShort, fmtStamp, cap, DAY_INITIALS, dayNameByIdx, dayShortByIdx, mondayOf, localToMs, parseTime } from '../shared/time.js';
 import { bookingDetail } from './booking.js';
 import { draft, saveDraft, todayStr, refMonday, proCard, personCard } from './search.js';
+import { caps, pendingInvites } from './invitar.js';
+import { howText } from './casa.js';
 
 function needLogin(motivo) {
   if (S.me) return true;
@@ -17,7 +19,7 @@ function needLogin(motivo) {
 async function myProfile() {
   try { return await api('/pro/me'); } catch (e) { if (e.status === 403) return null; throw e; }
 }
-const proHeader = (title) => `<header class="appbar"><h1 style="margin-left:12px">${esc(title)}</h1><a class="icon-btn" href="/avisos" aria-label="Avisos">${icon('bell')}${S.me?.unreadNotifs ? `<span class="dot">${S.me.unreadNotifs}</span>` : ''}</a><span class="mode-pill">Modo profesional</span></header>`;
+const proHeader = (title) => `<header class="appbar"><h1 style="margin-left:12px">${esc(title)}</h1><a class="icon-btn" href="/avisos" aria-label="Avisos">${icon('bell')}${S.me?.unreadNotifs ? `<span class="dot">${S.me.unreadNotifs}</span>` : ''}</a>${caps().group ? '' : '<span class="mode-pill">Modo profesional</span>'}</header>`;
 const STEPS = [['/profesional/presentacion', 'Presentación'], ['/profesional/tarifas', 'Servicios y tarifas'], ['/profesional/zonas', 'Área de trabajo'], ['/profesional/disponibilidad', 'Disponibilidad'], ['/profesional/publicar', 'Verificación y publicación']];
 function stepNav(cur) {
   const i = STEPS.findIndex((s) => s[0] === cur);
@@ -41,6 +43,7 @@ async function saveProfile(patch, { next } = {}) {
 
 // ───────── 26 · Entrada profesional ─────────
 route('/profesional', async () => {
+  if (caps().group) { navigate(S.me?.roles?.includes('pro') ? '/profesional/hoy' : defaultHome(), { replace: true }); return { body: '' }; }
   const mine = S.me?.roles?.includes('pro') ? await myProfile() : null;
   const ex = { id: 'mercedes', firstName: 'Mercedes', lastInitial: 'A', photo: 'demo:mercedes', rateCents: 1750, stats: { avg: 4.9, reviewCount: 42 }, areas: [{ name: 'Pozuelo de Alarcón' }, { name: 'Somosaguas' }] };
   const body = `<section class="hero" style="padding-bottom:40px"><div class="top"><a href="/buscar" aria-label="Chachat, inicio">${logo({ width: 130, title: '' })}</a><a class="hero-link" href="/buscar">Busco limpieza</a></div>
@@ -73,6 +76,8 @@ route('/profesional/presentacion', async () => {
   const m = await myProfile();
   if (!m) { navigate('/profesional', { replace: true }); return { body: '' }; }
   const p = m.profile;
+  if (caps().group) return { title: 'Mi foto y mi nombre', backTo: '/cuenta', body: `<form class="pad section" data-submit="saveFace"><div class="row" style="gap:16px">${portrait(p, 120)}<div><label class="btn ${p.photo ? 'secondary' : 'primary'}" style="cursor:pointer">${icon('image', 'sm')} ${p.photo ? 'Cambiar foto' : 'Subir foto'}<input type="file" accept="image/jpeg,image/png" data-change="uploadPhoto" class="sr-only"/></label>${p.photo ? '<br><button type="button" class="link-btn small" data-act="removePhoto">Quitar foto</button>' : ''}</div></div>
+    <label class="field"><span class="lbl">Tu nombre</span><input class="input" name="firstName" value="${esc(p.firstName)}" required maxlength="30"/></label><button class="btn primary block" style="margin-top:14px">Guardar</button><p class="xs muted" style="margin-top:8px">Solo lo ve la gente con la que te organizas.</p></form>` };
   const body = `<form class="pad section" data-submit="savePresentation">${p.status === 'draft' ? stepNav('/profesional/presentacion') : ''}
     <h2 class="h3">Tu foto</h2><p class="small muted" style="margin:4px 0 10px">Es lo primero que ven.</p><div class="row" style="gap:16px">${portrait(p, 120)}<div><label class="btn ${p.photo ? 'soft' : 'primary'}" style="cursor:pointer">${icon('image', 'sm')} ${p.photo ? 'Cambiar foto' : 'Subir mi foto'}<input type="file" accept="image/jpeg,image/png" data-change="uploadPhoto" class="sr-only"/></label>${p.photo ? '<button type="button" class="link-btn small" data-act="removePhoto">Quitar foto</button>' : ''}<p class="xs muted" style="margin-top:4px">Luz natural y mirada a cámara.</p></div></div>
     <div class="row" style="gap:8px"><label class="field grow"><span class="lbl">Nombre público</span><input class="input" name="firstName" value="${esc(p.firstName)}" required maxlength="30"/></label><label class="field" style="width:96px"><span class="lbl">Inicial</span><input class="input" name="lastInitial" value="${esc(p.lastInitial)}" maxlength="1"/></label></div>
@@ -106,6 +111,7 @@ act('savePresentation', async (f) => {
   const fd = new FormData(f);
   await saveProfile({ firstName: fd.get('firstName'), lastInitial: fd.get('lastInitial').toUpperCase(), experienceYears: Number(fd.get('experienceYears')) || 0, languages: fd.getAll('languages'), age: fd.get('age') ? Number(fd.get('age')) : null, bio: fd.get('bio'), howIWork: fd.get('howIWork'), quote: fd.get('quote'), draftStep: 'tarifas' }, { next: nextStepOf('/profesional/presentacion') }).catch(() => {});
 });
+act('saveFace', async (f, data) => { try { await api('/pro/profile', { method: 'PUT', body: { firstName: data.firstName } }); toast('Guardado'); navigate('/cuenta', { replace: true }); } catch (e) { toast(e.message); } });
 act('uploadPhoto', (el) => {
   const file = el.files[0]; if (!file) return;
   shrinkImage(file, 900).then(async (photo) => { await api('/pro/profile', { method: 'PUT', body: { photo } }); toast('Foto guardada sin datos de ubicación'); rerender(); }).catch((e) => toast(e.message || 'No hemos podido leer la imagen'));
@@ -221,9 +227,9 @@ route('/profesional/disponibilidad', async () => {
     <p class="xs muted" style="margin-top:4px">Cuentan también tus otras casas.</p>
     <div class="note info section">${icon('home')}<div><b>¿Vas a otras casas?</b> Añádelas en <a href="/profesional/casas">Mis casas</a> y saldrán como «Ocupado».</div></div>
     ${p.status === 'published' ? `<p class="small" style="margin-top:8px"><a href="/p/${p.id}">Ver mi calendario como lo ven los hogares</a></p>` : ''}
-    <div class="card section"><p class="xs muted bold">Así verán tus franjas las próximas dos semanas</p><ul style="list-style:none;padding:0;margin:6px 0 0">${preview.join('') || '<li class="small muted">Sin franjas publicadas.</li>'}</ul></div>
+    <div class="card section"><p class="xs muted bold">Las próximas dos semanas</p><ul style="list-style:none;padding:0;margin:6px 0 0">${preview.join('') || '<li class="small muted">Sin franjas publicadas.</li>'}</ul></div>
     <div id="formErr"></div></div>`;
-  return { title: 'Disponibilidad', body, actionBar: `<div class="btns"><button class="btn primary" data-act="saveAvail">Guardar y continuar</button></div>` };
+  return { title: 'Disponibilidad', body, actionBar: `<div class="btns"><button class="btn primary" data-act="saveAvail">${p.status === 'draft' ? 'Guardar y continuar' : 'Guardar'}</button></div>` };
 });
 const wkGet = async () => store.sget('ch.weekEdit') || (await api('/pro/me')).profile.weekly;
 const exGet = async () => store.sget('ch.exEdit') || (await api('/pro/me')).profile.exceptions;
@@ -247,12 +253,14 @@ act('saveAvail', async (el) => {
     const mx = (id) => document.getElementById(id).value ? Number(document.getElementById(id).value) : null;
     await saveProfile({ weekly: wk, exceptions: ex, minNoticeHours: Number(document.getElementById('notice').value), worksHolidays: !document.getElementById('holidaysOff')?.checked, maxMinutesDay: mx('maxDay'), maxMinutesWeek: mx('maxWeek'), keepAffected: el.dataset.keep === '1', draftStep: 'publicar' });
     store.sdel('ch.weekEdit'); store.sdel('ch.exEdit');
+    if (caps().group) return navigate('/cuenta', { replace: true });
     navigate(nextStepOf('/profesional/disponibilidad'));
   } catch {}
 });
 
 // ───────── 31 · Verificación y publicación ─────────
 route('/profesional/publicar', async () => {
+  if (caps().group) { navigate('/cuenta', { replace: true }); return { body: '' }; }
   if (!needLogin('Entra para publicar tu perfil')) return { body: '' };
   const m = await myProfile();
   if (!m) { navigate('/profesional', { replace: true }); return { body: '' }; }
@@ -377,12 +385,23 @@ route('/profesional/ingresos', async ({ query }) => {
   const [from, to] = per === 'otro' ? [query.desde, query.hasta || today] : periods[per];
   const [e, b, mo] = await Promise.all([api(`/pro/earnings?${new URLSearchParams({ from, to })}`), api('/pro/balance'), api(`/pro/agenda/month?month=${from.slice(0, 7)}`)]);
   const B = b.balances;
-  const lbl = { previsto: ['Previsto', 'clock'], pendiente_cobro: ['Pendiente de confirmar', 'clock'], pendiente: ['Pendiente', 'clock'], en_revision: ['En revisión', 'alert'], disponible: ['Disponible', 'checkCircle'], transferido: ['Transferido', 'check'], efectivo: ['En efectivo', 'euro'], anulado: ['Anulado', 'close'], fallida: ['Transferencia fallida', 'alert'] };
-  const generated = e.rows.filter((r) => r.state !== 'anulado' && r.state !== 'previsto' && r.state !== 'pendiente_cobro').reduce((a, r) => a + r.amount, 0);
-  const expected = e.rows.filter((r) => r.state === 'previsto' || r.state === 'pendiente_cobro').reduce((a, r) => a + r.amount, 0);
+  const lbl = { por_cobrar: ['Falta cobrarla', 'clock'], previsto: ['Previsto', 'clock'], pendiente_cobro: ['Pendiente de confirmar', 'clock'], pendiente: ['Pendiente', 'clock'], en_revision: ['En revisión', 'alert'], disponible: ['Disponible', 'checkCircle'], transferido: ['Transferido', 'check'], efectivo: ['En efectivo', 'euro'], anulado: ['Anulado', 'close'], fallida: ['Transferencia fallida', 'alert'] };
+  const generated = e.rows.filter((r) => r.state !== 'anulado' && !['previsto', 'pendiente_cobro', 'por_cobrar'].includes(r.state)).reduce((a, r) => a + r.amount, 0);
+  const expected = e.rows.filter((r) => ['previsto', 'pendiente_cobro', 'por_cobrar'].includes(r.state)).reduce((a, r) => a + r.amount, 0);
   const cash = e.rows.filter((r) => r.state === 'efectivo').reduce((a, r) => a + r.amount, 0);
   const verified = b.account?.status === 'verificada';
   const ext = per === 'mes' || per === 'anterior' ? mo.summary.externalCents : null;
+  if (caps().group) {
+    // Entre personas conectadas: lo cobrado, lo que falta por cobrar y cada visita. Sin saldo ni cuenta bancaria.
+    const due = e.rows.filter((r) => r.state === 'por_cobrar').reduce((a, r) => a + r.amount, 0), plan = e.rows.filter((r) => r.state === 'previsto').reduce((a, r) => a + r.amount, 0);
+    const row = (r) => `<a class="list-item" href="/visitas/${r.visitId}"><span class="grow"><b>${esc(r.place)}</b><br><span class="small">${esc(fmtSlot(r))}</span><br><span class="xs muted">${r.state === 'efectivo' ? `Cobrada ${howText(r.how)}` : r.said ? 'Confirma que lo has recibido' : lbl[r.state]?.[0] || ''}</span></span><span class="num bold">${money(r.amount)}</span></a>`;
+    return { title: 'Ingresos', header: proHeader('Ingresos'), tabs: 'pro', mount: () => { window.__earn = e; }, body: `<div class="pad section"><div class="seg" role="group" aria-label="Periodo">${Object.entries(periods).map(([k, [, , l]]) => `<a href="?periodo=${k}" ${per === k ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</div>
+      <div class="card section"><p class="xs muted bold">COBRADO</p><p class="h2 num" style="margin-top:2px">${money(generated)}</p><div class="res-grid" style="margin-top:10px"><div><p class="h3 num">${money(due)}</p><p class="small muted">Falta cobrar</p></div><div><p class="h3 num">${money(plan)}</p><p class="small muted">Previsto</p></div></div></div>
+      ${ext ? `<div class="card flat section"><p class="xs muted bold">FUERA DE CHACHAT</p><p class="num bold">${money(ext)}</p><a class="small" href="/profesional/casas">Mis casas</a></div>` : ''}
+      <a class="list-item section" href="/resumen?como=pro">${icon('file')}<span class="grow">Resumen del mes por casa</span>${icon('chev', 'sm')}</a>
+      <h2 class="h3 gap">Visitas</h2>${e.rows.map(row).join('') || '<p class="small muted" style="margin-top:6px">Ninguna en este periodo.</p>'}
+      ${e.rows.length ? '<button type="button" class="link-btn" data-act="earnCsv">Descargar en CSV</button>' : ''}<p class="xs muted section">Son vuestras anotaciones: no es una nómina ni una factura.</p></div>` };
+  }
   const body = `<div class="pad section">
     <div class="seg" role="group" aria-label="Periodo">${Object.entries(periods).map(([k, [, , l]]) => `<a href="?periodo=${k}" ${per === k ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</div>
     <a class="list-item section" href="/resumen?como=pro">${icon('calendar')}<span class="grow">Resumen del mes por casa</span>${icon('chev', 'sm')}</a>
@@ -397,7 +416,7 @@ route('/profesional/ingresos', async ({ query }) => {
     <p class="xs muted" style="margin-top:4px">No es una factura ni una nómina.</p>
     <details class="fold section"><summary>Otras fechas</summary><form class="row wrap" style="gap:8px" data-submit="earnFilter"><label class="field grow" style="margin-top:0"><span class="lbl small">Desde</span><input class="input" type="date" name="desde" value="${esc(query.desde || '')}" required/></label><label class="field grow" style="margin-top:0"><span class="lbl small">Hasta</span><input class="input" type="date" name="hasta" value="${esc(query.hasta || '')}"/></label><button class="btn soft sm">Ver</button></form></details>
     <h2 class="h3 gap">Movimientos</h2>
-    ${e.rows.map((r) => { const [t, ic] = lbl[r.state] || [r.state, 'info']; return `<div class="list-item"><span class="ic">${icon(ic)}</span><span class="grow"><b>${esc(r.clientName || '')}</b><br><span class="small">${esc(fmtSlot(r))}</span><br><span class="xs muted">${esc(t)}${r.fees ? ` · comisiones ${money(r.fees)}` : ''}${r.availableAt && r.state === 'pendiente' ? ` · disponible el ${esc(fmtStamp(r.availableAt))}` : ''}</span></span><span class="num bold">${money(r.amount)}</span></div>`; }).join('') || `<div class="empty"><p class="big">Sin movimientos en este periodo</p><p class="small muted">Aquí verás cada importe.</p></div>`}
+    ${e.rows.map((r) => { const [t, ic] = lbl[r.state] || [r.state, 'info']; return `<div class="list-item"><span class="ic">${icon(ic)}</span><span class="grow"><b>${esc(r.clientName || '')}</b><br><span class="small">${esc(fmtSlot(r))}</span><br><span class="xs muted">${esc(r.state === 'efectivo' && r.how ? `Cobrada ${howText(r.how)}` : t)}${r.fees ? ` · comisiones ${money(r.fees)}` : ''}${r.availableAt && r.state === 'pendiente' ? ` · disponible el ${esc(fmtStamp(r.availableAt))}` : ''}</span></span><span class="num bold">${money(r.amount)}</span></div>`; }).join('') || `<div class="empty"><p class="big">Sin movimientos en este periodo</p><p class="small muted">Aquí verás cada importe.</p></div>`}
     <a class="btn ghost block section" href="/profesional/saldo">Envíos y todos los movimientos</a>
   </div>`;
   return { title: 'Ingresos', header: proHeader('Ingresos'), body, tabs: 'pro', mount: () => { window.__earn = e; window.__bal = b; } };

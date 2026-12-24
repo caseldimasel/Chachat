@@ -15,6 +15,10 @@ services:
         value: production
       - key: DB_FILE
         value: /data/db.json
+      - key: TRUST_PROXY
+        value: "1"
+      - key: CHACHAT_RECUPERAR
+        sync: false
       - key: MAIL_FROM
         sync: false
       - key: RESEND_API_KEY

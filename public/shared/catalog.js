@@ -110,7 +110,18 @@ export const PLAN_ITEMS = [
   { id: 'horno', name: 'Horno por dentro' },
   { id: 'terraza', name: 'Terraza' },
   { id: 'comida', name: 'Preparar la comida', ask: true },
+  { id: 'mesas', name: 'Mesas y mostrador', work: true },
+  { id: 'papeleras', name: 'Papeleras', work: true },
+  { id: 'almacen', name: 'Almacén', work: true },
 ];
+// En un local u oficina no hay dormitorios ni plancha; en una casa no hay mostrador. Lo ya elegido se sigue viendo.
+const AT_WORK = ['banos', 'suelos', 'polvo', 'mesas', 'papeleras', 'cristales', 'orden', 'almacen', 'cocina'];
+export const isWork = (kind) => kind === 'local' || kind === 'oficina';
+export const planItemsFor = (kinds, keep = []) => {
+  const work = kinds.some(isWork), home = !kinds.length || kinds.some((k) => !isWork(k));
+  const ids = [...new Set([...(home ? PLAN_ITEMS.filter((x) => !x.work).map((x) => x.id) : []), ...(work ? AT_WORK : [])])];
+  return [...ids, ...keep.filter((id) => !ids.includes(id))].map(planItem).filter(Boolean);
+};
 export const planItem = (id) => PLAN_ITEMS.find((x) => x.id === id);
 export const WEEKDAY_NAMES = ['', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 

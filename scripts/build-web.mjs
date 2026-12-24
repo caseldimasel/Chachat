@@ -15,7 +15,7 @@ if (domain && !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) { console.error(`Domi
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 // Interfaz: todo public/ salvo lo que solo sirve a la versión con servidor.
-const skip = new Set(['index.html', 'sw.js', 'manifest.webmanifest']);
+const skip = new Set(['index.html', 'sw.js', 'manifest.webmanifest', '_headers']);
 fs.cpSync(path.join(root, 'public'), path.join(out, 'public'), { recursive: true, filter: (src) => !(path.dirname(src) === path.join(root, 'public') && skip.has(path.basename(src))) });
 // Lógica del servidor que se ejecuta en la página (módulos sin dependencias de Node).
 // Se siguen los import relativos desde server/api.js: así no se olvida ningún módulo nuevo.

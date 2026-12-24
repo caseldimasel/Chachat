@@ -12,12 +12,15 @@ import { openFixed } from './fijas.js';
 import { openTasks } from './tareas.js';
 import { span, chip, rangeText } from './horas.js';
 import { canRecord, recordVoice, voiceBubble } from './voz.js';
+import { mediaAttr, fillMedia } from './medios.js';
+import { openPay, payFoot, payDays, howText } from './pagar.js';
+import { caps } from './invitar.js';
 
 // ───────── Lista de conversaciones ─────────
 route('/mensajes', async () => {
   if (!S.me) return { title: 'Mensajes', header: `<header class="appbar"><h1 style="margin-left:12px">Mensajes</h1></header>`, body: `<div class="pad empty"><p class="big">Tus conversaciones aparecerán aquí</p><p class="muted">Puedes explorar sin cuenta. Para escribir te pediremos entrar.</p><a class="btn primary" style="margin-top:16px" href="/acceso?motivo=${encodeURIComponent('Entra para ver tus mensajes')}&next=/mensajes">Entrar</a></div>` };
   const { conversations } = await api('/conversations');
-  const body = `<div class="pad">${conversations.length ? conversations.map((c) => `<a class="list-item" href="/mensajes/${c.id}">${avatar(c, 52)}<span class="grow"><span class="row between"><b>${esc(c.title)}</b><span class="xs muted">${c.last ? fmtStamp(c.last.at) : ''}</span></span><span class="small ${c.unread ? 'bold' : 'muted'}" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.last ? `${c.last.mine ? 'Tú: ' : ''}${esc(c.last.text)}` : 'Sin mensajes'}</span>${c.blocked ? '<span class="chip bad xs">Bloqueada</span>' : ''}</span>${c.unread ? `<span class="chip" style="background:var(--frambuesa);color:#fff" aria-label="${c.unread} sin leer">${c.unread}</span>` : ''}</a>`).join('') : `<div class="empty"><p class="big">Aún no has escrito a nadie</p><p class="muted">Elige a una persona y escríbele para conoceros. Es gratis y no te compromete.</p>${S.me.activeMode === 'pro' ? '' : '<a class="btn primary" style="margin-top:16px" href="/buscar">Ver quién limpia cerca de ti</a>'}</div>`}</div>`;
+  const body = `<div class="pad">${conversations.length ? conversations.map((c) => `<a class="list-item" href="/mensajes/${c.id}">${avatar(c, 52)}<span class="grow"><span class="row between"><b>${esc(c.title)}</b><span class="xs muted">${c.last ? fmtStamp(c.last.at) : ''}</span></span><span class="small ${c.unread ? 'bold' : 'muted'}" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.last ? `${c.last.mine ? 'Tú: ' : ''}${esc(c.last.text)}` : 'Sin mensajes'}</span>${c.blocked ? '<span class="chip bad xs">Bloqueada</span>' : ''}</span>${c.unread ? `<span class="chip" style="background:var(--frambuesa);color:#fff" aria-label="${c.unread} sin leer">${c.unread}</span>` : ''}</a>`).join('') : `<div class="empty"><p class="big">${caps().group ? 'Todavía no hay nadie' : 'Aún no has escrito a nadie'}</p><p class="muted">${caps().group ? 'Invita a la otra persona con un enlace.' : 'Elige a una persona y escríbele para conoceros. Es gratis y no te compromete.'}</p>${caps().group ? '<a class="btn primary" style="margin-top:16px" href="/invitar">Invitar</a>' : ''}${S.me.activeMode === 'pro' ? '' : '<a class="btn primary" style="margin-top:16px" href="/buscar">Ver quién limpia cerca de ti</a>'}</div>`}</div>`;
   return { title: 'Mensajes', header: `<header class="appbar"><h1 style="margin-left:12px">Mensajes</h1><a class="icon-btn" href="/avisos" aria-label="Avisos${S.me.unreadNotifs ? `, ${S.me.unreadNotifs} sin leer` : ''}">${icon('bell')}${S.me.unreadNotifs ? `<span class="dot">${S.me.unreadNotifs}</span>` : ''}</a></header>`, body };
 });
 const pendingMsgs = {};
@@ -42,7 +45,7 @@ act('sendPhoto', async (el) => {
   } catch (e) { toast(e.message || 'No hemos podido enviar la foto'); }
 });
 act('voice', (el) => recordVoice(el.closest('.composer'), async (audio) => { await api(`/conversations/${el.dataset.conv}/messages`, { method: 'POST', body: { audio, clientMsgId: uidLocal() } }); rerender(); }));
-act('viewPhoto', (el) => { panel(`<img src="${esc(el.querySelector('img').src)}" alt="Foto del chat" style="width:100%;border-radius:14px"/><button class="btn secondary block" data-close style="margin-top:12px">Cerrar</button>`, { label: 'Foto' }); });
+act('viewPhoto', (el) => { if (!el.querySelector('img')?.src) return; panel(`<img src="${esc(el.querySelector('img').src)}" alt="Foto del chat" style="width:100%;border-radius:14px"/><button class="btn secondary block" data-close style="margin-top:12px">Cerrar</button>`, { label: 'Foto' }); });
 act('suggest', (el) => { const t = document.getElementById('msg'); t.value = el.dataset.t; t.focus(); store.set(`ch.draft.${t.dataset.key}`, t.value); t.form?.classList.add('has'); announce('Pregunta copiada. Pulsa Enviar para mandarla.'); });
 const genText = () => document.getElementById('genCard')?.dataset.t || '';
 const fillMsg = (t, { focusSend = false } = {}) => {
@@ -155,14 +158,14 @@ route('/mensajes/:id', async ({ params, query }) => {
   }).join('') + (pendingMsgs[c.id] || []).map((m) => pendingHtml(c.id, m)).join('');
   const recovered = store.get(`ch.draft.c.${c.id}`) && !list.length;
   const saved = query.propuesta && store.sget('ch.booking');
-  const body = `<div data-pname="${esc(name)}"></div><div class="chat" id="chatList" aria-live="polite">${msgs || '<p class="sys">Pregunta lo que necesites.</p>'}${recovered ? '<p class="sys">Tu mensaje sigue en el cuadro. Pulsa «Enviar» para mandarlo.</p>' : ''}
+  const body = `<div data-pname="${esc(name)}"></div><div class="chat" id="chatList" aria-live="polite">${msgs || `<p class="sys">${N.linked ? 'Ya podéis organizaros.' : 'Pregunta lo que necesites.'}</p>`}${N.wasLinked ? '<p class="sys">Ya no os organizáis juntos. Para volver, enviad otra invitación.</p>' : ''}${recovered ? '<p class="sys">Tu mensaje sigue en el cuadro. Pulsa «Enviar» para mandarlo.</p>' : ''}
     ${saved ? `<div class="msg-card mine"><p class="mc-k">Propuesta guardada</p><p class="mc-t">${expandSpec(saved.spec).length} ${expandSpec(saved.spec).length === 1 ? 'visita' : 'visitas'}</p><p class="small muted">No se envía hasta que lo pidas.</p><div class="mc-b"><button class="btn primary block" data-act="sendSavedProposal" data-conv="${c.id}">Enviar como propuesta</button></div></div>` : ''}
     ${c.blocked ? `<p class="sys">Conversación bloqueada${c.blockedByMe ? ` por ti. <button class="link-btn" data-act="unblock" data-conv="${c.id}">Desbloquear</button>` : ''}</p>` : ''}</div>`;
-  const profileHref = c.isClient ? `/p/${c.profileId}` : N.relationId ? rel(N.relationId) : null;
+  const profileHref = N.relationId && (!c.isClient || N.linked || N.wasLinked) ? rel(N.relationId) : c.isClient ? `/p/${c.profileId}` : null;
   const face = c.isClient ? portrait(r.profile, 40) : avatar(c, 40);
-  const inner = `${face}<span><b>${esc(name)}</b><span class="small">${c.isClient ? 'Ver perfil' : N.relationId ? 'Ver su casa' : 'Hogar'}</span></span>`;
+  const inner = `${face}<span><b>${esc(name)}</b><span class="small">${N.linked ? esc(c.isClient ? N.place.replace(` de ${S.me.name.split(' ')[0]}`, '') : N.place) : c.isClient ? 'Ver perfil' : N.relationId ? 'Ver su casa' : 'Hogar'}</span></span>`;
   const head = `<div class="chat-top"><header class="appbar"><button class="icon-btn" data-act="back" data-fallback="/mensajes" aria-label="Volver">${icon('back')}</button>${profileHref ? `<a class="chat-head" href="${profileHref}">${inner}</a>` : `<span class="chat-head">${inner}</span>`}<button class="icon-btn" data-act="chatMenu" data-conv="${c.id}" aria-label="Más opciones">${icon('more')}</button></header>${subHead(r)}</div>`;
-  return { title: name, header: head, body, tabs: false, footer: c.blocked ? '' : composer(`c.${c.id}`, c.id, null, { pro: !c.isClient, cta: cta(r), suggest: !list.length }), mainClass: 'with-action', noFocus: true, ownScroll: true, mount: () => mountChat(c.id, r.rev) };
+  return { title: name, header: head, body, tabs: false, footer: c.blocked ? '' : composer(`c.${c.id}`, c.id, null, { pro: !c.isClient, cta: cta(r), suggest: !list.length && !N.linked }), mainClass: 'with-action', noFocus: true, ownScroll: true, mount: () => mountChat(c.id, r.rev) };
 });
 const dayName = (d) => { const t = localParts(nowMs()).date; return d === t ? 'Hoy' : d === addDays(t, -1) ? 'Ayer' : fmtDayNum(d); };
 // Debajo del nombre: qué toca ahora y los tres sitios a los que se va desde aquí.
@@ -185,9 +188,11 @@ function cta(r) {
   if (c.isClient) {
     if (N.failed) return one(`<a class="btn primary" href="/cuenta/pagos">No se ha podido cobrar · Revisar</a>`);
     if (N.ended && r.requests) return one(`<a class="btn primary" href="/visitas/${N.ended.id}/cierre">Confirmar la visita del ${esc(fmtDayNum(N.ended.date).toLowerCase())}</a>`);
+    if (N.direct && N.owed && !N.live) return one(`<button type="button" class="btn secondary" data-act="payOpen" data-rel="${esc(N.relationId)}">Falta pagar ${money(N.owed.cents)}</button>`);
     if (N.last?.left?.length) return one(`<button type="button" class="btn secondary" data-act="carry" data-id="${N.last.id}">Pasar lo pendiente a la próxima visita</button>`);
   } else if (N.live) return one(`<a class="btn primary" href="/visitas/${N.live.id}">Ver la visita de hoy</a>`);
   if (!N.published || open || N.live) return '';
+  if (N.usual) return one(`<button type="button" class="btn primary" data-act="weekUsual" ${d}>${icon('calendar', 'sm')} Poner las visitas de siempre</button>`);
   if (!N.known) return c.isClient ? one(`<button type="button" class="btn primary" data-act="weekOpen" ${d}>${icon('calendar', 'sm')} Pedir una visita</button>`) : one(`<button type="button" class="btn primary" data-act="shareHours" ${d}>${icon('calendar', 'sm')} Compartir mis horas libres</button>`);
   if (!N.nextWeek.visits && !N.nextWeek.waiting && !N.nextWeek.skip && N.arrangement.mode !== 'marcha') return one(`<button type="button" class="btn secondary" data-act="weekOpen" ${d} data-from="${N.nextWeek.from}">Organizar la próxima semana</button>`);
   return '';
@@ -200,6 +205,7 @@ function mountChat(id, rev) {
   const m = LAST[id]?.messages.at(-1), sentNow = m && m.id !== VIEW.last && m.mine;
   const y = VIEW.id === id && !sentNow ? VIEW.y : null, go = () => window.scrollTo(0, y ?? document.body.scrollHeight);
   VIEW = { id, last: m?.id || null, y: null };
+  fillMedia(document.getElementById('chatList'));
   go(); requestAnimationFrame(go);
   if (o && o.conv === id) { store.sdel('ch.openWeek'); openWeek({ conv: id, from: o.from || undefined }); }
   const iv = setInterval(async () => {
@@ -292,6 +298,12 @@ function periodCard(m, r) {
   if (!x) return '';
   return card(false, `${PERIOD[x.plan]} con ${other(r)}`, `<div class="mc-sum"><span>${x.count === 1 ? '1 visita' : `${x.count} visitas`} · ${durShort(x.minutes)}</span><b class="num">${money(x.cents)}</b></div><p class="mc-st">${x.failed ? 'No se ha podido cobrar' : `${icon('check', 'sm')} ${c.isClient ? 'Pagado' : 'Cobrado'} <span class="chip xs">simulado</span>`}</p>${N.relationId ? `<a class="small mc-a" href="${rel(N.relationId)}/pagos">Ver visitas y pagos</a>` : ''}`, 'center');
 }
+// Un pago anotado: lo dice quien paga y lo confirma quien lo recibe.
+function paidCard(m, r) {
+  const x = r.cards[m.id], c = r.conversation, name = other(r);
+  if (!x) return '';
+  return card(x.mine, x.mine ? 'Tu pago' : `${name} te ha pagado`, `<p class="mc-t"><b class="num">${money(x.cents)}</b> ${howText(x.how)}</p>${x.days.length ? `<p class="small muted">${esc(payDays(x.days))}</p>` : ''}${payFoot(x, x.relationId, c.isClient ? 'client' : 'pro', name)}`);
+}
 function availCard(m, r) {
   const x = r.cards[m.id], c = r.conversation, name = other(r);
   if (!x || x.old || x.over) return `<p class="sys">${m.mine ? 'Compartiste' : `${esc(name)} compartió`} sus horas libres</p>`;
@@ -301,7 +313,7 @@ function availCard(m, r) {
   const rows = short.map((d) => `<li><span class="mc-d">${esc(fmtDayNum(d.date).split(' ').slice(0, 2).join(' ').replace(/^(\S{3})\S*/, '$1'))}</span><span class="hr-list">${d.free.map((f) => (x.canPick ? `<button type="button" class="hr-chip" data-act="weekPick" data-conv="${c.id}" data-d="${d.date}" data-s="${f.start}" aria-label="${esc(`${fmtDateLong(d.date)}, ${rangeText(f)}`)}">${rangeText(f)}</button>` : `<span class="hr-chip flat">${rangeText(f)}</span>`)).join('')}</span></li>`).join('');
   return card(m.mine, k, `<ul class="mc-av">${rows}</ul>${x.days.length > 7 ? `<p class="small muted">Y ${x.days.length - 7} días más</p>` : ''}${x.canPick ? btns(B('weekOpen', 'primary', 'Elegir horarios', `data-conv="${c.id}" data-from="${x.days[0].date}"`)) : ''}`);
 }
-const CARDS = { change: changeCard, extension: extCard, tasks: taskCard, term: termCard, period: periodCard, availability: availCard };
+const CARDS = { change: changeCard, extension: extCard, tasks: taskCard, term: termCard, period: periodCard, availability: availCard, paid: paidCard };
 function msgHtml(m, r, { cont = false, meta = true, sent = false, old = false } = {}) {
   if (m.kind === 'proposal') return proposalCard(m, r, old);
   if (CARDS[m.kind]) return CARDS[m.kind](m, r);
@@ -310,7 +322,7 @@ function msgHtml(m, r, { cont = false, meta = true, sent = false, old = false } 
   const t = meta ? `<div class="meta">${fmtTime(localParts(m.at).min)}${sent ? ' · Enviado' : ''}</div>` : '';
   const cls = `${m.mine ? 'mine' : 'theirs'} ${cont ? 'cont' : ''} ${meta ? '' : 'mid'}`;
   if (m.kind === 'audio') return voiceBubble(m, cls, t);
-  if (m.kind === 'image') return `<div class="bubble photo ${cls}"><button class="ph" data-act="viewPhoto" aria-label="Ver la foto en grande"><img src="${esc(m.image)}" alt="Foto enviada"/></button>${m.text ? esc(m.text) : ''}${t}</div>`;
+  if (m.kind === 'image') return `<div class="bubble photo ${cls}"><button class="ph" data-act="viewPhoto" aria-label="Ver la foto en grande"><img ${mediaAttr(m, m.image)} alt="Foto enviada"/></button>${m.text ? esc(m.text) : ''}${t}</div>`;
   return `<div class="bubble ${cls}">${esc(m.text)}${t}</div>`;
 }
 
@@ -367,12 +379,13 @@ act('chatPlus', (el) => {
   add(N.upcoming.length, 'edit', 'Cambiar una visita', () => pickVisit(r));
   add(client && N.next, 'list', 'Tareas', () => openTasks(N.next.id));
   add(!client && vis, 'list', 'Ver tareas', go(`/visitas/${vis?.id}`));
-  add(client && (N.ended || N.owed || N.failed), 'euro', 'Pagar', go(N.ended ? `/visitas/${N.ended.id}/cierre` : N.failed ? '/cuenta/pagos' : `${rel(R)}/pagos`));
+  add(N.direct && N.owed, 'euro', client ? 'Pagar' : 'Me ha pagado', () => openPay(R));
+  add(!N.direct && client && (N.ended || N.owed || N.failed), 'euro', 'Pagar', go(N.ended ? `/visitas/${N.ended.id}/cierre` : N.failed ? '/cuenta/pagos' : `${rel(R)}/pagos`));
   add(true, 'image', 'Foto', () => document.getElementById('chatFile')?.click());
   add(N.published, 'repeat', 'Días fijos', () => openFixed({ conv }));
   add(R && N.known, 'sun', 'Vacaciones', go(client ? '/mi-hogar/fuera' : '/profesional/ausencias'));
   add(R, 'file', 'Acuerdos', go(`${rel(R)}/acuerdo`));
-  add(R, 'help', 'Algo no va bien', go(`/ayuda/nueva${vis || N.ended ? `?visita=${(N.ended || vis).id}` : ''}`));
+  add(R && !N.direct, 'help', 'Algo no va bien', go(`/ayuda/nueva${vis || N.ended ? `?visita=${(N.ended || vis).id}` : ''}`));
   const first = 6, cell = (x, i) => `<button type="button" class="plus-i" data-i="${i}" ${i >= first && L.length > first + 1 ? 'hidden' : ''}><span>${icon(x.ic)}</span>${esc(x.label)}</button>`;
   const p = panel(`<h2 class="sr-only">¿Qué quieres hacer?</h2><div class="plus-g">${L.map(cell).join('')}</div>${L.length > first + 1 ? '<button type="button" class="btn ghost block" data-more>Ver más</button>' : ''}`, { label: 'Organizar, compartir y más' });
   p.el.addEventListener('click', (e) => {
@@ -430,10 +443,11 @@ export async function moreTime(id, name) {
 }
 
 act('chatMenu', (el) => {
-  const conv = el.dataset.conv;
+  const conv = el.dataset.conv, N = LAST[conv]?.now, end = N?.linked, sup = !caps().group;
   const p = panel(`<h2>Opciones</h2>
-    ${conv ? `<button class="option" data-x="report"><span class="ic">${icon('flag')}</span><span><b>Denunciar</b></span></button><button class="option" data-x="block"><span class="ic">${icon('ban')}</span><span><b>Bloquear</b><br><span class="small muted">No podréis escribiros. Las visitas confirmadas se mantienen.</span></span></button>` : ''}
-    <a class="option" href="/ayuda/nueva"><span class="ic">${icon('help')}</span><span><b>Hablar con soporte</b></span></a>`, { label: 'Opciones de la conversación' });
+    ${end ? `<button class="option" data-act="pairEnd" data-rel="${esc(N.relationId)}" data-name="${esc(other(LAST[conv]))}" data-close><span class="ic">${icon('close')}</span><span><b>Dejar de organizarnos</b></span></button>` : ''}
+    ${conv ? `${sup ? '<button class="option" data-x="report"><span class="ic">' + icon('flag') + '</span><span><b>Denunciar</b></span></button>' : ''}<button class="option" data-x="block"><span class="ic">${icon('ban')}</span><span><b>Bloquear</b><br><span class="small muted">No podréis escribiros. Las visitas confirmadas se mantienen.</span></span></button>` : ''}
+    ${sup ? `<a class="option" href="/ayuda/nueva"><span class="ic">${icon('help')}</span><span><b>Hablar con soporte</b></span></a>` : ''}`, { label: 'Opciones de la conversación' });
   p.el.querySelector('[data-x="report"]')?.addEventListener('click', async () => { const reason = await askText('¿Qué ha ocurrido? (lo verá soporte)'); if (reason == null) return; const r = await api(`/conversations/${conv}/report`, { method: 'POST', body: { reason } }); p.close(); toast(r.message); });
   p.el.querySelector('[data-x="block"]')?.addEventListener('click', async () => { if (!await confirmDlg('¿Bloquear esta conversación?')) return; await api(`/conversations/${conv}/block`, { method: 'POST' }); p.close(); rerender(); });
 });

@@ -97,8 +97,9 @@ test('Casas: notas privadas, saltar un día, pausar, pago apuntado a mano e invi
   assert.equal(paid.payments[addDays(fri, 7)].amountCents, 4000);
   // Nada externo entra en el saldo transferible.
   const before = JSON.stringify(await ok(ana, 'GET', '/api/pro/balance'));
-  const inv = await ok(ana, 'POST', `/api/pro/homes/${h.id}/invite`);
-  assert.match(inv.text, /Si prefieres seguir como hasta ahora/);
+  const inv = await ok(ana, 'POST', '/api/invites', { proHomeId: h.id, name: 'Luis', rateCents: 1500 });
+  assert.match(inv.text, /^Hola Luis, soy Ana\./);
+  assert.match(inv.path, /^\/unirse\/[0-9a-f]{40}$/);
   const notifs = (await ok(ana, 'GET', '/api/notifications')).items || [];
   assert.ok(!JSON.stringify(notifs).includes('Casa de Luis'), 'preparar la invitación no envía nada');
   assert.equal(JSON.stringify(await ok(ana, 'GET', '/api/pro/balance')), before, 'lo cobrado fuera no entra en el saldo de Chachat');

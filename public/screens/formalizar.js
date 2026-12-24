@@ -9,6 +9,7 @@ const OFFICIAL = 'https://www.seg-social.es';
 route('/relacion/:id/alta', async ({ params }) => {
   if (!S.me) { navigate('/acceso'); return { body: '' }; }
   const { relation: R } = await api(`/relations/${encodeURIComponent(params.id)}`);
+  if (!R.places.home) { navigate(`/relacion/${encodeURIComponent(params.id)}/contratacion`, { replace: true }); return { body: '' }; } // un local no es un hogar
   const isClient = R.role === 'client';
   const other = isClient ? R.profile.firstName : R.clientName;
   const spec = R.habitual?.spec;
