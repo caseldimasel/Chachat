@@ -30,7 +30,7 @@ A partir de ahí, cada fusión en `main` actualiza la app; el trabajo en otras r
 `Dockerfile` y `render.yaml`. Hay que guardar **entera** la carpeta `/data`: `db.json` y `media/` (fotos y audios). Detrás de un proxy, `TRUST_PROXY=1`.
 
 ### Si alguien olvida la clave
-Quien lleva el grupo: Cuenta → Quién tiene cuenta → Clave nueva, y le manda el enlace. Si la olvida quien lleva el grupo: añade el secreto `CHACHAT_RECUPERAR` (16 caracteres o más, inventados) en el proveedor, abre `/clave/<ese texto>` y elige otra. Sirve una sola vez.
+Quien lleva el grupo: Cuenta → Personas con cuenta → Clave nueva, y le manda el enlace. Si la olvida quien lleva el grupo: añade el secreto `CHACHAT_RECUPERAR` (16 caracteres o más, inventados) en el proveedor, abre `/clave/<ese texto>` y elige otra. Sirve una sola vez.
 
 ### Probarlo en este ordenador
 ```bash

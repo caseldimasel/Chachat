@@ -47,7 +47,7 @@ Campos que añade la organización desde el chat (sin colecciones nuevas):
 ## Compartir entre teléfonos (esquema 5)
 - `links[]`: `clientId, profileId, homeId, rateCents, proHomeId?, endedAt?`. Pareja conectada: visitas directas, sin comisión.
 - `invites[]`: `userId, side, homeId?, proHomeId?, rateCents, hash, expiresAt, usedAt?`. Solo se guarda la huella del enlace.
-- `users[].clave`: huella con sal (scrypt), nunca la clave. `users[].owner`: quien puso en marcha el grupo.
+- `secrets{userId: {salt, hash}}`: huella con sal (scrypt), nunca la clave. `users[].owner`: quien puso en marcha el grupo.
 - `requests.direct`, `visits.direct`, `visits.billing = 'directo'`: se paga fuera; `visits.cash` lleva quién lo dijo y quién lo confirmó.
 - Fotos y audios: `blob:<id>` en el mensaje y el archivo aparte (`data/media/` o la tabla `media`).
 - En Cloudflare (`server/filas.js`): tablas `col`, `item` y `media`; cada petición escribe solo las filas que cambian.
