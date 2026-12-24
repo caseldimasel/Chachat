@@ -69,7 +69,7 @@ try {
   await step('A1 · Portada compacta: una sola barra de búsqueda y perfiles debajo', async () => {
     await page.goto(base + '/'); await wait(800);
     await expectText('¿Dónde necesitas ayuda?');
-    await expectText('Cualquier día · Cualquier horario');
+    await expectText('Cualquier día y hora');
     await expectText('Ofrecer mis servicios');
     const t = await text();
     if (/undefined|NaN|\bnull\b|\[object Object\]|Invalid Date/.test(t)) throw new Error('Texto técnico visible en la portada');

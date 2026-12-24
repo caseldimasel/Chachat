@@ -132,3 +132,19 @@ test('145 · El calendario público no revela datos de otras reservas', async ()
   const txt = JSON.stringify(m.per);
   assert.ok(!/9:00|09:00|12:00/.test(txt.replace(/"start":\d+/g, '')), `los motivos no dicen a qué hora es la otra visita: ${txt}`);
 });
+
+test('Portada · Las categorías traen solo a quien hace esa tarea, con su precio y su primer día libre real', async () => {
+  const all = (await ok(null, 'GET', '/api/featured?limit=20')).profiles;
+  assert.ok(all.length && all.every((p) => p.taskRateCents === null), 'sin categoría, el precio es el habitual');
+  for (const task of ['habitual', 'plancha', 'especiales']) {
+    const list = (await ok(null, 'GET', `/api/featured?limit=20&task=${task}`)).profiles;
+    assert.ok(list.length);
+    for (const p of list) {
+      const s = (await ok(null, 'GET', `/api/profiles/${p.id}`)).profile.services.find((x) => x.taskId === task);
+      assert.ok(s, `${p.id} no hace ${task}`);
+      assert.equal(p.taskRateCents, s.rateCents);
+      assert.equal(p.freeDate, (await ok(null, 'GET', `/api/profiles/${p.id}/availability?dur=${p.minDurationMin}`)).nextFree?.date ?? null);
+    }
+  }
+  assert.equal((await ok(null, 'GET', '/api/featured?limit=20&task=inventada')).profiles.length, all.length, 'una tarea que no existe no filtra');
+});

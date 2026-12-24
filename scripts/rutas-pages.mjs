@@ -6,7 +6,7 @@
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
-const DIST = path.resolve('dist');
+const DIST = path.resolve(process.env.CHACHAT_DIST || 'dist');
 if (!fs.existsSync(path.join(DIST, 'index.html'))) { console.error('Falta dist/: ejecuta node scripts/build-web.mjs'); process.exit(1); }
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
 const srv = http.createServer((req, res) => {

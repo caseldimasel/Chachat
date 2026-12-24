@@ -7,12 +7,15 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const out = path.join(root, 'dist');
+// Con CHACHAT_DIST construye en esa carpeta, que tiene que ser nueva: ahí no se borra nada.
+const other = process.env.CHACHAT_DIST ? path.resolve(process.env.CHACHAT_DIST) : null;
+const out = other || path.join(root, 'dist');
+if (other && fs.existsSync(other)) { console.error(`${other} ya existe: elige una carpeta nueva`); process.exit(1); }
 const arg = process.argv.indexOf('--dominio');
 const domain = (arg > 0 ? process.argv[arg + 1] : process.env.CHACHAT_DOMAIN || '').trim().toLowerCase();
 if (domain && !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) { console.error(`Dominio no válido: ${domain}`); process.exit(1); }
 
-fs.rmSync(out, { recursive: true, force: true });
+if (!other) fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 // Interfaz: todo public/ salvo lo que solo sirve a la versión con servidor.
 const skip = new Set(['index.html', 'sw.js', 'manifest.webmanifest', '_headers']);
@@ -40,6 +43,10 @@ if (missing.length) { console.error('Faltan módulos en dist/:\n' + missing.join
 // Página de entrada con manifiesto y service worker (instalable como app).
 let html = fs.readFileSync(path.join(root, 'web', 'index.html'), 'utf8');
 html = html.replace('<script>window.CHACHAT_LOCAL = true;</script>', '<link rel="manifest" href="manifest.webmanifest" />\n  <script>window.CHACHAT_LOCAL = true; window.CHACHAT_PWA = true;</script>');
+// La entrada con el logo se escribe una sola vez, en public/index.html.
+const entry = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8').match(/<div id="intro"[\s\S]*?<\/svg><\/div>/)?.[0];
+if (!entry || !html.includes('<!-- entrada -->')) { console.error('Falta la entrada con el logo'); process.exit(1); }
+html = html.replace('<!-- entrada -->', entry.replaceAll('href="/marca/', 'href="public/marca/'));
 if (!html.includes('CHACHAT_PWA')) { console.error('No se encontró el marcador CHACHAT_LOCAL en web/index.html'); process.exit(1); }
 fs.writeFileSync(path.join(out, 'index.html'), html);
 fs.copyFileSync(path.join(root, 'web', 'manifest.webmanifest'), path.join(out, 'manifest.webmanifest'));
@@ -48,7 +55,7 @@ const files = [];
 const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); e.isDirectory() ? walk(p) : files.push(p); } };
 walk(out);
 const rel = files.map((p) => './' + path.relative(out, p).split(path.sep).join('/')).sort();
-const hash = createHash('sha256'); for (const p of files.sort()) hash.update(p).update(fs.readFileSync(p));
+const hash = createHash('sha256'); for (const p of files.sort()) hash.update(path.relative(out, p)).update(fs.readFileSync(p));
 let sw = fs.readFileSync(path.join(root, 'web', 'sw.js'), 'utf8');
 sw = sw.replace("const CACHE = 'chachat-web-dev';", `const CACHE = 'chachat-web-${hash.digest('hex').slice(0, 10)}';`).replace("const SHELL = ['./', './index.html'];", `const SHELL = ${JSON.stringify(['./', ...rel])};`);
 if (sw.includes('chachat-web-dev')) { console.error('No se pudo preparar web/sw.js'); process.exit(1); }

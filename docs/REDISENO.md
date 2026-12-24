@@ -47,7 +47,7 @@ Aplicado sobre el proyecto existente sin tocar modelo de datos, permisos, rutas,
 Solo ha llegado la imagen de portada. Para cerrar el rediseño hacen falta:
 
 - `marca/chachat.svg`, `marca/firma.svg`, `marca/isotipo.svg`, `marca/avatar.png`: los PNG actuales están recortados de la portada (válidos en pantalla, no en vectorial).
-- `fuentes/` (DM Sans): ahora se carga desde Google Fonts.
+- `fuentes/` (DM Sans): desde el 24/12/2026 va dentro de la app (`public/fuentes/`).
 - `fotos/`: el retrato de Ana está recortado de la portada (baja resolución). Elena, Lucía y el resto usan iniciales.
 - `pantallas/` (PNG 780 × 1688), `Funciones.md`, `referencias.html`, `chachat.css` y el manual en PDF: sin ellos no se ha podido comparar ruta por ruta a escala 50 %.
 

@@ -1,5 +1,11 @@
 # Estado de Chachat
 
+## Portada y entrada (24/12/2026)
+| Área | Estado | Dónde |
+|---|---|---|
+| Entrada: el logo se escribe y se convierte en la cabecera | 5 | `public/intro.js`, `public/index.html` |
+| Portada: titular con objeto animado, categorías que filtran, fotos grandes con «Libre mañana» y charla de ejemplo | 5 | `public/screens/home.js`, `public/screens/dibujos.js` |
+
 ## Compartir entre teléfonos (24/12/2026)
 | Área | Estado | Dónde |
 |---|---|---|

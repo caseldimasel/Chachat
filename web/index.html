@@ -9,14 +9,15 @@
   <link rel="icon" href="public/marca/favicon-32.png" sizes="32x32" type="image/png" />
   <link rel="icon" href="public/marca/favicon-16.png" sizes="16x16" type="image/png" />
   <link rel="apple-touch-icon" href="public/marca/avatar.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,700&display=swap" />
+  <link rel="preload" href="public/fuentes/dm-sans.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="public/marca/chachat-blanca.png" as="image" />
   <link rel="stylesheet" href="public/styles.css" />
+  <script src="public/antes.js"></script>
   <script>window.CHACHAT_LOCAL = true;</script>
 </head>
 <body>
   <a class="skip" href="#main">Saltar al contenido</a>
+  <!-- entrada -->
   <div id="app"><div class="boot" aria-busy="true"><span class="sr-only">Cargando…</span></div></div>
   <noscript><p style="padding:20px">Chachat necesita JavaScript para funcionar.</p></noscript>
   <script type="module" src="public/app.js"></script>

@@ -45,4 +45,8 @@ Cada decisión indica el porqué y si es reversible. Las que dependen de negocio
 | D-40 | Un local, una oficina o un piso turístico no llevan la guía de alta de empleada de hogar; se avisa y se remite a una gestoría | Ese régimen es del hogar familiar (RD 1620/2011) | Sí |
 | D-41 | El nombre con el que alguien apunta una casa en su agenda no se enseña al invitar | Es una nota suya | Sí |
 | D-42 | Para dejar de organizarse antes hay que cerrar o cancelar las visitas. Mensajes y pagos se conservan | Nada desaparece sin que lo sepan las dos | Sí |
+| D-43 | La portada abre con «Hoy no friegas.» y un objeto por tarea. Tocar una categoría filtra a las personas y se guarda para la búsqueda | Más divertida, y nada es solo decoración | Sí |
+| D-44 | El logo se escribe al entrar, una vez por sesión (unos 2 s). Se salta con un toque | Se disfruta sin estorbar | Sí |
+| D-45 | «Libre mañana» sale de la agenda real, igual que el primer hueco del perfil | No prometer huecos que no existen | Sí |
+| D-46 | La letra DM Sans va dentro de la app | Carga antes, funciona sin conexión y no avisa a terceros de cada visita | Sí |
 | D-10 | «Visto» solo cuando la profesional abre la visita con las tareas; nunca se infiere de «guardado» | Sección 15: no afirmar lecturas que no se han producido | — (por construir) |

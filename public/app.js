@@ -1,5 +1,6 @@
 // Arranque: configuración, sesión y pantallas.
 import { S, api, loadMe, flushSteps, render, store, navigate } from './core.js';
+import { closeIntro } from './intro.js';
 import { CONFIG } from './shared/config.js';
 import './screens/info.js';
 import './screens/search.js';
@@ -37,7 +38,7 @@ async function boot() {
   if (window.history.state?.depth == null) history.replaceState({ depth: 0, scroll: 0 }, '', location.href);
   await render({ scroll: history.state?.scroll || 0 });
 }
-boot();
+boot().finally(closeIntro);
 
 // App instalable: service worker en la versión con servidor y en la web estática publicada (dist/).
 // La vista previa sin servidor dentro de un marco no los admite, por eso allí no se registra.

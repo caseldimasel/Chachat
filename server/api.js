@@ -1217,13 +1217,16 @@ route('POST', '/api/search', (c) => {
 
 // Portada: profesionales publicadas, primero las de la zona elegida y las que tienen foto.
 route('GET', '/api/featured', (c) => {
-  const zone = zoneById(c.query?.zone);
-  const list = c.db.profiles.filter((p) => p.status === 'published').map((p) => {
+  const zone = zoneById(c.query?.zone), task = taskById(c.query?.task)?.id;
+  const list = c.db.profiles.filter((p) => p.status === 'published' && (!task || p.services.some((y) => y.taskId === task))).map((p) => {
     const near = zone ? Math.min(...p.areas.map((a) => (zoneById(a) ? distanceKm(zone, zoneById(a)) : 99))) : 0;
     return { p, near, pub: publicProfile(c.db, p) };
   });
   list.sort((a, b) => (zone ? Math.round(a.near) - Math.round(b.near) : 0) || (b.p.photo ? 1 : 0) - (a.p.photo ? 1 : 0) || b.pub.stats.reviewCount - a.pub.stats.reviewCount);
-  return { profiles: list.slice(0, Number(c.query?.limit) || 8).map((x) => ({ ...x.pub, nearKm: zone ? Math.round(x.near * 10) / 10 : null })) };
+  return { profiles: list.slice(0, Number(c.query?.limit) || 8).map((x) => ({
+    ...x.pub, nearKm: zone ? Math.round(x.near * 10) / 10 : null, taskRateCents: task ? rateFor(x.p, [task]) : null,
+    freeDate: nextFreeSlot(c.db, x.p, c.now)?.date || null, // el primer día con un hueco de verdad en su agenda
+  })) };
 });
 
 // ── Perfiles públicos

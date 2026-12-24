@@ -515,7 +515,7 @@ act('toggleFav', (el) => {
     if (S.me) try { if (on) await api('/favorites', { method: 'POST', body: { id } }); else await api(`/favorites/${id}`, { method: 'DELETE' }); } catch {}
   };
   apply(!was);
-  toast(was ? `${el.dataset.name} ya no está en Guardados` : `${el.dataset.name} guardada${S.me ? '' : ' en este dispositivo. Entra para sincronizar.'}`, { undo: () => apply(was) });
+  toast(was ? `${el.dataset.name} ya no está en Guardados` : `${el.dataset.name} ya está en Guardados${S.me ? '' : ' de este dispositivo'}`, { undo: () => apply(was) });
 });
 
 function altQueryFor(c) {

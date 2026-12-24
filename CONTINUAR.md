@@ -1,8 +1,14 @@
 # Continuar desde aquí
 
-> **Al empezar una sesión nueva**: lee este archivo, después ESTADO-CHACHAT.md, LANZAMIENTO.md y TAREAS-PENDIENTES.md. Ejecuta `npm test` (209/209) y `npm run compartir` antes de tocar nada.
+> **Al empezar una sesión nueva**: lee este archivo, después ESTADO-CHACHAT.md, LANZAMIENTO.md y TAREAS-PENDIENTES.md. Ejecuta `npm test` (210/210) y `npm run compartir` antes de tocar nada.
 
-## Última etapa (24/12/2026): compartir entre teléfonos
+## Última etapa (24/12/2026): portada nueva y entrada con el logo
+- Portada en `public/screens/home.js`, dibujos en `public/screens/dibujos.js`, entrada en `public/intro.js` y `public/antes.js`. Detalle en docs/MARCA.md; decisiones D-43 a D-46.
+- Se comprueba con `npm run portada` (13/13).
+- Para construir la web sin tocar `dist/`: `CHACHAT_DIST=carpeta-nueva node scripts/build-web.mjs`.
+- **Siguiente:** verla en móviles físicos (Safari de iPhone sobre todo).
+
+## Etapa anterior (24/12/2026): compartir entre teléfonos
 - Hecho y probado en local, sin activar: PLAN-CHAT-Y-CALENDARIO.md §6 y CONFIGURACION.md.
 - **Siguiente:** permiso del titular para activarlo, probarlo en dos móviles físicos y decidir D-29.
 

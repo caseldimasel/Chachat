@@ -9,6 +9,8 @@ import { fmtTime, fmtDayNum, fmtDateLong, addDays, nextMonday, cap, dayNameByIdx
 import { horas, plural, resumenSemanal, visitas, lista } from '../shared/textos.js';
 import { estimarTareas, preguntasPara, TAMANOS, VIVIENDAS, ESTADOS, PLANCHA, ORDEN } from '../shared/estimator.js';
 import { expandSpec } from '../shared/schedule.js';
+import { dibujo, LEMAS } from './dibujos.js';
+import { introDone, calm } from '../intro.js';
 import { draft, saveDraft, defaultDraft, specOf, whenIssue, freqUIOf, onceDates, FRANJAS, searchBody, clearSearchCache, calendarHtml, todayStr } from './search.js';
 
 // Estado de la pantalla (no se guarda): si el buscador está abierto, qué sección, texto escrito, recuento.
@@ -88,7 +90,7 @@ function whatSummary(d) {
 }
 function pillLines(d) {
   const z = zoneById(d.zoneId);
-  if (!z) return ['¿Dónde necesitas ayuda?', 'Cualquier día · Cualquier horario'];
+  if (!z) return ['¿Dónde necesitas ayuda?', isSet(d) ? `${tasksLabel(d, 2)} · ${whenPill(d) || 'Cualquier día'}` : 'Cualquier día y hora'];
   const parts = [whenPill(d) || 'Cualquier día', isSet(d) ? tasksLabel(d, 2) : '', isSet(d) && d.durMode !== 'chat' && startOf(d) == null ? horas(durOf(d)) : ''].filter(Boolean);
   return [z.kind === 'barrio' ? z.name : placeLabel(z), parts.join(' · ')];
 }
@@ -565,11 +567,86 @@ function openEstimator() {
 act('hsEst', () => openEstimator());
 
 // ───────── portada ─────────
-function faceCard(p) {
+const freeText = (date) => { const n = Math.round((localToMs(date, 0) - localToMs(todayStr(), 0)) / 86400000); return `Libre ${n <= 0 ? 'hoy' : n === 1 ? 'mañana' : n < 7 ? `el ${dayNameByIdx(weekday(date)).toLowerCase()}` : `el ${shortDay(date).replace(/^\S+ /, '')}`}`; };
+function faceCard(p, i) {
   const fav = S.favs.has(p.id);
-  const r = p.stats?.avg ? `<span aria-label="${(Math.round(p.stats.avg * 10) / 10).toFixed(1).replace('.', ',')} de 5, ${plural(p.stats.reviewCount, 'reseña', 'reseñas')}">★ ${(Math.round(p.stats.avg * 10) / 10).toFixed(1).replace('.', ',')} <span class="muted">(${p.stats.reviewCount})</span></span>` : '<span>Perfil nuevo</span>';
-  return `<article class="lp-face"><a href="/p/${p.id}"><span class="ph">${portrait(p, 0)}</span><b>${esc(p.displayName || p.firstName)}</b><span class="small muted lp-area">${esc(p.areas[0]?.name || '')}</span><span class="small"><b class="num">${money(p.rateCents)}</b>/h · ${r}</span></a>
+  const avg = p.stats?.avg && (Math.round(p.stats.avg * 10) / 10).toFixed(1).replace('.', ',');
+  const r = avg ? `<span class="nowrap" aria-label="${avg} de 5, ${plural(p.stats.reviewCount, 'reseña', 'reseñas')}">★ ${avg} <span class="muted">(${p.stats.reviewCount})</span></span>` : '<span class="muted">Nuevo</span>';
+  return `<article class="lp-face" style="--i:${i}"><a href="/p/${p.id}"><span class="ph">${portrait(p, 0)}${p.freeDate ? `<span class="lp-free">${freeText(p.freeDate)}</span>` : ''}</span><span class="lp-n"><b>${esc(p.displayName || p.firstName)}</b><span class="small">${r}</span></span><span class="small lp-n2"><span class="muted lp-area">${esc(p.areas[0]?.name || '')}</span><span class="nowrap"><b class="num">${money(p.taskRateCents ?? p.rateCents)}</b>/h</span></span></a>
     <button type="button" class="icon-btn fav lp-fav" data-act="toggleFav" data-id="${p.id}" data-name="${esc(p.firstName)}" aria-pressed="${fav}" aria-label="${fav ? 'Quitar de guardados' : 'Guardar'} a ${esc(p.displayName || p.firstName)}">${icon(fav ? 'heartFill' : 'heart')}</button></article>`;
+}
+// Quién hace cada cosa. La portada no comprueba días ni horas: eso se ve en los resultados.
+const WHO = { habitual: 'Te limpian la casa', fondo: 'Limpian a fondo', orden: 'Te lo ordenan todo', colada: 'Te hacen la colada', plancha: 'Te planchan la ropa', camas: 'Te hacen las camas', especiales: 'Para algo especial' };
+const oneTask = (d) => { const t = isSet(d) ? chosen(d) : []; return t.length === 1 ? t[0] : null; };
+const peopleTitle = (d) => WHO[oneTask(d)] || 'Te echan una mano';
+const peopleHtml = (d, people) => people.map(faceCard).join('') || `<p class="muted">Todavía no hay nadie aquí. <a href="/zonas">Ver zonas</a></p>`;
+const loadPeople = (d) => api(`/featured?limit=8${d.zoneId ? `&zone=${d.zoneId}` : ''}${oneTask(d) ? `&task=${oneTask(d)}` : ''}`).then((r) => r.profiles);
+function headHtml(d) {
+  const z = zoneById(d.zoneId);
+  return `<h2 id="h-people"><a href="${z ? '/resultados' : '/zonas'}" ${z ? 'data-act="hsSeeMore"' : ''}>${esc(peopleTitle(d))}<span class="lp-go">${icon('chev', 'sm')}</span></a></h2>${z ? `<p class="small muted">Cerca de ${esc(z.name)}</p>` : ''}`;
+}
+const catsHtml = (d) => { const on = new Set(isSet(d) ? chosen(d) : []); return SEARCH_TASKS.map((t) => `<button type="button" class="lp-cat" data-act="homeTask" data-v="${t.id}" aria-pressed="${on.has(t.id)}">${dibujo(t.id)}<span data-t="${esc(t.short)}">${esc(t.short)}</span></button>`).join(''); };
+
+// El titular: «Hoy no planchas.» y el objeto, que también se toca. Cambia solo un par de veces y se queda quieto.
+const TURN = ['habitual', 'plancha', 'colada', 'orden'];
+const L = { id: 'habitual', timer: null, left: 0 };
+const lemaIn = (id) => `<span class="l1"><span>${LEMAS[id][0]}</span></span><span class="l2"><span>${LEMAS[id][1]}</span></span>`;
+const objLabel = (id) => `Buscar ayuda con ${taskById(id).label}`;
+function setLema(id) {
+  const t = document.getElementById('lpFrase'), o = document.getElementById('lpObj');
+  if (!t || !o || L.id === id) return;
+  L.id = id; o.dataset.v = id; o.setAttribute('aria-label', objLabel(id));
+  if (calm()) { t.innerHTML = lemaIn(id); o.innerHTML = dibujo(id); return; }
+  const same = t.querySelector('.l1').textContent === LEMAS[id][0];
+  t.classList.toggle('igual', same); t.classList.add('sale'); o.classList.add('sale');
+  setTimeout(() => {
+    if (L.id !== id || !t.isConnected) return;
+    t.innerHTML = lemaIn(id); o.innerHTML = dibujo(id);
+    for (const x of [t, o]) { x.classList.remove('sale'); x.classList.add('llega'); setTimeout(() => L.id === id && x.classList.remove('llega'), 700); }
+  }, 190);
+}
+function stopLema() { clearInterval(L.timer); L.timer = null; }
+function playLema() {
+  stopLema();
+  if (calm() || oneTask(draft())) return;
+  L.left = 4;
+  L.timer = setInterval(() => {
+    const o = document.getElementById('lpObj');
+    if (!o) return stopLema();
+    if (document.hidden || window.scrollY > 200 || H.ov) return;
+    setLema(TURN[(TURN.indexOf(L.id) + 1) % TURN.length]);
+    if (--L.left <= 0) stopLema();
+  }, 2300);
+}
+let railSeq = 0;
+act('homeTask', async (el) => {
+  const v = el.dataset.v, d = draft(), on = oneTask(d) === v, seq = ++railSeq;
+  d.tasks = on ? defaultDraft().tasks : [v]; d.tasksSet = !on; delete d.svc; d.otras = null; saveDraft(d);
+  stopLema(); setLema(v); paintPill();
+  document.querySelectorAll('.lp-cat').forEach((b) => { const sel = !on && b.dataset.v === v; b.setAttribute('aria-pressed', sel); b.classList.toggle('bota', sel); if (sel) b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: calm() ? 'auto' : 'smooth' }); });
+  const head = document.getElementById('lpHead'), rail = document.getElementById('lpRail'), talk = document.getElementById('lpPor');
+  head.innerHTML = headHtml(d); rail.classList.add('cambia'); if (talk) talk.textContent = talkFor(d);
+  try { const people = await loadPeople(d); if (seq !== railSeq || !rail.isConnected) return; rail.innerHTML = peopleHtml(d, people); rail.scrollTo({ left: 0 }); rail.classList.add('nueva'); announce(`${plural(people.length, 'persona', 'personas')}. ${peopleTitle(d)}`); }
+  catch (e) { toast(e.message); } finally { if (seq === railSeq) rail.classList.remove('cambia'); }
+});
+// La charla de ejemplo se escribe sola al llegar a ella.
+const TALK = { orden: 'Por el armario.', colada: 'Por las toallas.', plancha: 'Por las camisas.', camas: 'Por las sábanas.', especiales: 'Por los cristales.' };
+const talkFor = (d) => TALK[oneTask(d)] || 'Por la cocina.';
+const talkHtml = (d) => `<div class="charla" id="lpCharla" role="img" aria-label="Ejemplo de conversación: preguntas si puede el jueves a las diez, responde que sí y la visita queda confirmada.">
+  <p class="yo" style="--t:0s">¿Puedes el jueves a las 10?</p>
+  <div class="tu-w"><span class="puntos" style="--t:.6s"><i></i><i></i><i></i></span><p class="tu" style="--t:1.55s">¡Claro! ¿Por dónde empiezo?</p></div>
+  <p class="yo" id="lpPor" style="--t:2.4s">${esc(talkFor(d))}</p>
+  <div class="ok" style="--t:3.2s"><span class="ok-i">${icon('check')}</span><span><b>Jueves, 10:00–13:00</b><br><span class="small muted">Visita confirmada</span></span><span class="confeti">${Array.from({ length: 14 }, (_, i) => `<i style="--a:${Math.round(i * 25.7)}deg;--l:${52 + (i * 37) % 46}px;--g:${(i * 83) % 360}deg"></i>`).join('')}</span></div></div>`;
+function mountHome(app) {
+  const hero = app.querySelector('.lp-hero'), find = app.querySelector('.lp-find'), talk = app.querySelector('#lpCharla');
+  if (!hero || !('IntersectionObserver' in window)) return;
+  new IntersectionObserver(([e]) => find.classList.toggle('pegada', !e.isIntersecting && e.boundingClientRect.top < 0), { rootMargin: '-70px 0px 0px' }).observe(hero);
+  if (!calm() && talk.getBoundingClientRect().top > innerHeight * 0.8) {
+    talk.classList.add('espera');
+    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { io.disconnect(); talk.classList.replace('espera', 'habla'); } }, { threshold: 0.35 });
+    io.observe(talk);
+  }
+  introDone.then(() => { if (hero.isConnected) playLema(); });
 }
 // Un único módulo personal: próxima visita > seguir con la búsqueda > repetir con alguien.
 function personalModule(summary, d) {
@@ -604,42 +681,38 @@ route('/buscar', async () => {
   if (S.me) tasks.push(api('/home-summary').then((r) => (summary = r)).catch(() => {}));
   if (S.me && H.homes == null) tasks.push(api('/homes').then((r) => (H.homes = r.homes)).catch(() => (H.homes = [])));
   let people = [];
-  tasks.push(api(`/featured?limit=8${d.zoneId ? `&zone=${d.zoneId}` : ''}`).then((r) => (people = r.profiles)).catch(() => {}));
+  tasks.push(loadPeople(d).then((r) => (people = r)).catch(() => {}));
   await Promise.all(tasks);
-  const z = zoneById(d.zoneId);
+  L.id = oneTask(d) || (TURN.includes(L.id) ? L.id : TURN[0]);
   const isPro = S.me?.roles?.includes('pro');
-  const right = isPro ? '<button type="button" class="lp-enter" data-act="switchMode" data-m="pro">Modo profesional</button>' : '<a class="lp-offer" href="/profesional">Ofrecer mis servicios</a>';
-  // La portada no comprueba días, horas ni tareas: solo dice dónde trabaja cada persona. Quién encaja
-  // con todo lo pedido se ve en los resultados, que sí lo comprueban.
-  const featTitle = z ? `Trabajan en ${z.name}` : 'Personas que ayudan en casa';
-  const searched = !!(d.zoneId && d.freq);
+  const right = isPro ? '<button type="button" class="lp-offer" data-act="switchMode" data-m="pro">Modo profesional</button>' : '<a class="lp-offer" href="/profesional">Ofrecer mis servicios</a>';
   const body = `
-  <section class="lp-hero lp-compact" aria-labelledby="h-home">
-    <div class="lp-top"><a href="/buscar" class="lp-brand" aria-label="Chachat, inicio">${logo({ white: false, width: 104, title: '' })}</a>${right}</div>
+  <section class="lp-hero" aria-labelledby="h-home">
+    <div class="lp-top"><a href="/buscar" class="lp-brand" aria-label="Chachat, inicio">${logo({ white: true, width: 130, title: '' })}</a>${right}</div>
     <h1 id="h-home" class="sr-only">Busca ayuda para tu casa</h1>
-    <div class="hs-pill" id="hsPill" role="search">${pillHtml(d)}</div>
+    <div class="lp-lema"><p class="lp-frase" id="lpFrase" aria-hidden="true">${lemaIn(L.id)}</p>
+      <button type="button" class="lp-obj" id="lpObj" data-act="homeTask" data-v="${L.id}" aria-label="${esc(objLabel(L.id))}">${dibujo(L.id)}</button></div>
   </section>
+  <div class="lp-find"><div class="hs-pill" id="hsPill" role="search">${pillHtml(d)}</div></div>
+  <div class="lp-cats" role="group" aria-label="¿Qué necesitas?">${catsHtml(d)}</div>
+  ${summary.next ? personalModule(summary, d) : ''}
   <section class="lp-sec lp-first" aria-labelledby="h-people">
-    <div class="lp-head"><h2 id="h-people">${esc(featTitle)}</h2><a href="${d.zoneId ? '/resultados' : '/zonas'}" class="lp-more" ${d.zoneId ? 'data-act="hsSeeMore"' : ''}>${searched ? 'Quién puede venir' : 'Ver más'}</a></div>
-    ${searched && people.length ? '<p class="xs muted lp-note" style="margin-top:-4px">Aún sin comprobar tus días y horas: eso lo verás en los resultados.</p>' : ''}
-    <div class="lp-rail">${people.map(faceCard).join('') || '<p class="muted">Todavía no hay perfiles publicados aquí. <a href="/zonas">Ver zonas</a></p>'}</div>
+    <div id="lpHead">${headHtml(d)}</div>
+    <div class="lp-rail" id="lpRail">${peopleHtml(d, people)}</div>
     ${people.some((p) => p.example) ? '<p class="xs muted lp-note">Perfiles de ejemplo: personas y opiniones inventadas.</p>' : ''}
   </section>
-  ${personalModule(summary, d)}
-  <section class="lp-sec" aria-labelledby="h-how">
-    <h2 id="h-how">Así funciona</h2>
-    <ol class="lp-steps">
-      <li><span class="n">01</span><div><b>Busca</b><p>Precio, zona y opiniones, a la vista.</p></div></li>
-      <li><span class="n">02</span><div><b>Habla</b><p>Es gratis y no te compromete.</p></div></li>
-      <li><span class="n">03</span><div><b>Reserva</b><p>Ves el total antes. Se cobra al terminar.</p></div></li>
-    </ol>
+  ${summary.next ? '' : personalModule(summary, d)}
+  <section class="lp-sec lp-talk" aria-labelledby="h-how">
+    <h2 id="h-how">Primero, habláis</h2>
+    ${talkHtml(d)}
+    <p class="lp-talk-f"><span class="small muted">Ejemplo</span><a href="/como-funciona">Cómo funciona</a></p>
   </section>
   <section class="lp-sec"><a class="lp-pro" href="/profesional">
-    <span class="lp-pro-t"><b>¿Ayudas en casas?</b><span>Tú pones zona, horario y precio.</span></span><span class="lp-pro-b">Empezar ${icon('chev', 'sm')}</span></a>
-    <a class="lp-stable" href="/continuidad"><span class="ic">${icon('shield')}</span><span class="t"><b>¿Buscas a alguien de forma estable?</b><span>Acordad horario, tareas y pago.</span></span>${icon('chev')}</a>
+    <span class="lp-pro-t"><b>¿Ayudas en casas?</b><span>Tú pones horario y precio.</span><span class="lp-pro-b">Empezar</span></span>${dibujo('llaves')}</a>
+    <a class="lp-stable" href="/continuidad"><b>¿Buscas a alguien fijo?</b>${icon('chev')}</a>
   </section>
-  <footer class="lp-foot">${logo({ white: false, width: 120, title: 'Chachat' })}<p class="small muted">Encuentra u ofrece ayuda en casa. Habla, acuerda el horario y reserva en Chachat.</p>
-  <nav class="info-links" aria-label="Información"><a href="/como-funciona">Cómo funciona</a><a href="/ayuda">Ayuda</a><a href="/seguridad">Seguridad</a><a href="/precios">Precios</a><a href="/zonas">Zonas</a><a href="/contacto">Contacto</a><a href="/legal">Legal</a></nav></footer>`;
-  return { title: 'Buscar', header: '', body, mainClass: 'lp' };
+  <footer class="lp-foot">${logo({ white: false, width: 120, title: 'Chachat' })}
+  <nav class="info-links" aria-label="Información"><a href="/ayuda">Ayuda</a><a href="/seguridad">Seguridad</a><a href="/precios">Precios</a><a href="/zonas">Zonas</a><a href="/contacto">Contacto</a><a href="/legal">Legal</a></nav></footer>`;
+  return { title: 'Buscar', header: '', body, mainClass: 'lp', mount: mountHome };
 });
 act('hsSeeMore', () => { const d = draft(); if (specOf(d).type === 'none') { d.explore = true; if (!d.freq) d.freq = 'none'; saveDraft(d); } navigate('/resultados'); });
